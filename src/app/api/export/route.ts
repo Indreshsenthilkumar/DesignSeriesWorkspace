@@ -198,9 +198,9 @@ export const GET = handler(async (request: Request) => {
         },
       });
       csv = toCsv(
-        ["Title", "Assignee", "Roll No", "Domain", "Assigned by", "Priority", "Status", "Due", "Points", "Created", "Completed"],
+        ["Title", "Description", "Assignee", "Roll No", "Domain", "Assigned by", "Priority", "Status", "Due", "Points", "Created", "Completed"],
         rows.map((r) => [
-          r.title, r.assignee?.name ?? "—", r.assignee?.rollNo ?? "", r.assignee?.domain ?? "",
+          r.title, r.description, r.assignee?.name ?? "—", r.assignee?.rollNo ?? "", r.assignee?.domain ?? "",
           r.author.name, r.priority, r.status, r.dueDate ?? "", r.points,
           r.createdAt.toISOString(), r.completedAt ? r.completedAt.toISOString() : "",
         ])

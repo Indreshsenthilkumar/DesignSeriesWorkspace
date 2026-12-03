@@ -146,14 +146,16 @@ export function AnnouncementConsole({
                       />
                     </div>
 
-                    <p className="mt-2.5 whitespace-pre-wrap text-[12.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                    <p className="mt-2.5 whitespace-pre-wrap break-words text-[12.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
                       {item.body}
                     </p>
 
                     <div className="mt-3 flex flex-wrap items-center gap-1.5">
                       <Badge tone={tone}>{item.category.toLowerCase()}</Badge>
                       <Badge tone="slate" icon="users">
-                        {item.audience === "ALL" ? "Everyone" : `${item.audience.toLowerCase()}: ${item.audienceValue}`}
+                        {item.audience === "ALL"
+                          ? "Everyone"
+                          : `${item.audience.toLowerCase()}: ${item.audienceValue.replace(/â\x80\x93|â€\s*|â€“/g, "–").replace(/Â·/g, "·")}`}
                       </Badge>
                       <Badge tone={readRate >= 60 ? "green" : readRate >= 25 ? "amber" : "slate"} icon="eye">
                         {item.readCount} read{audienceSize > 0 ? ` · ${readRate}%` : ""}

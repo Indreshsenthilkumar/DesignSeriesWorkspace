@@ -28,6 +28,7 @@ export default async function TasksPage() {
       priority: true,
       dueDate: true,
       points: true,
+      createdAt: true,
       author: { select: { name: true } },
     },
   });
@@ -40,6 +41,7 @@ export default async function TasksPage() {
     priority: task.priority,
     dueDate: task.dueDate,
     points: task.points,
+    createdAt: task.createdAt.toISOString(),
     authorName: task.author.name,
   }));
 

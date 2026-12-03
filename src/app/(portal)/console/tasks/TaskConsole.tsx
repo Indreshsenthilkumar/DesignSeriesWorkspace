@@ -27,9 +27,17 @@ export type ConsoleTaskRow = {
   priority: string;
   dueDate: string | null;
   points: number;
+  createdAt: string;
   assignee: { id: string; name: string; rollNo: string; domain: string; year: string } | null;
   authorName: string;
 };
+
+function formatAssignedDay(iso: string, style: "short" | "medium" | "long" = "short"): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return formatDay(toDayKey(d), style);
+}
 
 export type Candidate = {
   id: string;
@@ -54,8 +62,14 @@ export function TaskConsole({
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("OPEN");
   const [creating, setCreating] = useState(false);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ConsoleTaskRow | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+
+  const selectedTask = useMemo(
+    () => (selectedTaskId ? tasks.find((t) => t.id === selectedTaskId) ?? null : null),
+    [tasks, selectedTaskId]
+  );
 
   const today = toDayKey();
 
@@ -65,7 +79,7 @@ export function TaskConsole({
       if (status === "OPEN" && task.status === "DONE") return false;
       if (status !== "OPEN" && status !== "ALL" && task.status !== status) return false;
       if (!q) return true;
-      return `${task.title} ${task.assignee?.name ?? ""} ${task.assignee?.rollNo ?? ""}`
+      return `${task.title} ${task.description} ${task.authorName} ${task.assignee?.name ?? ""} ${task.assignee?.rollNo ?? ""}`
         .toLowerCase()
         .includes(q);
     });
@@ -160,13 +174,13 @@ export function TaskConsole({
             <Table>
               <THead>
                 <TR>
-                  <TH>Task</TH>
-                  <TH>Assignee</TH>
-                  <TH>Priority</TH>
-                  <TH>Due</TH>
-                  <TH numeric>Points</TH>
-                  <TH>Status</TH>
-                  <TH />
+                  <TH className="px-2.5">Task &amp; Description</TH>
+                  <TH className="px-2.5">Assignee</TH>
+                  <TH className="px-2.5">Priority</TH>
+                  <TH className="px-2.5">Dates</TH>
+                  <TH numeric className="px-2.5">Pts</TH>
+                  <TH className="px-2.5">Status</TH>
+                  <TH className="px-2.5" />
                 </TR>
               </THead>
               <TBody>
@@ -174,55 +188,85 @@ export function TaskConsole({
                   const overdue = task.status !== "DONE" && task.dueDate && task.dueDate < today;
                   return (
                     <TR key={task.id} interactive>
-                      <TD>
-                        <span className="block max-w-[280px] truncate font-semibold" style={{ color: "var(--text-strong)" }}>
-                          {task.title}
-                        </span>
-                        <span className="block text-[11px]" style={{ color: "var(--text-faint)" }}>
-                          by {task.authorName}
-                        </span>
+                      <TD className="px-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTaskId(task.id)}
+                          className="group block max-w-[230px] w-full text-left cursor-pointer focus:outline-none"
+                        >
+                          <span className="font-semibold break-words line-clamp-2 group-hover:underline" style={{ color: "var(--text-strong)" }}>
+                            {task.title}
+                          </span>
+                          {task.description ? (
+                            <span className="mt-0.5 line-clamp-2 text-[11px] leading-snug break-words" style={{ color: "var(--text-muted)" }}>
+                              {task.description}
+                            </span>
+                          ) : null}
+                          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[10.5px]" style={{ color: "var(--text-faint)" }}>
+                            <span>by {task.authorName}</span>
+                            {task.description ? (
+                              <span className="font-semibold" style={{ color: "var(--color-brand-blue)" }}>
+                                View description
+                              </span>
+                            ) : null}
+                          </span>
+                        </button>
                       </TD>
-                      <TD>
+                      <TD className="px-2.5 max-w-[190px]">
                         {task.assignee ? (
-                          <Link href={`/console/people/${task.assignee.id}`}>
+                          <Link href={`/console/people/${task.assignee.id}`} className="block min-w-0">
                             <PersonCell
                               name={task.assignee.name}
                               seed={task.assignee.id}
                               meta={`${task.assignee.rollNo} · ${shortYear(task.assignee.year)}`}
-                              size={28}
+                              size={26}
                             />
                           </Link>
                         ) : (
                           <span style={{ color: "var(--text-faint)" }}>Unassigned</span>
                         )}
                       </TD>
-                      <TD>
+                      <TD className="px-2.5">
                         <StatusBadge status={task.priority} />
                       </TD>
-                      <TD>
-                        <span className="text-[12px]" style={{ color: overdue ? "var(--color-brand-red)" : "var(--text-muted)" }}>
-                          {task.dueDate ? formatDay(task.dueDate, "medium") : "—"}
-                          {overdue ? " · late" : ""}
-                        </span>
+                      <TD className="px-2.5">
+                        <div className="flex flex-col gap-0.5 text-[11px] whitespace-nowrap">
+                          <span style={{ color: "var(--text-faint)" }}>
+                            Assigned {formatAssignedDay(task.createdAt, "short")}
+                          </span>
+                          <span style={{ color: overdue ? "var(--color-brand-red)" : "var(--text-muted)", fontWeight: overdue ? 600 : 400 }}>
+                            {task.dueDate ? `Due ${formatDay(task.dueDate, "short")}` : "No due date"}
+                            {overdue ? " · late" : ""}
+                          </span>
+                        </div>
                       </TD>
-                      <TD numeric>{task.points}</TD>
-                      <TD>
+                      <TD numeric className="px-2.5">{task.points}</TD>
+                      <TD className="px-2.5">
                         <StatusBadge status={task.status} />
                       </TD>
-                      <TD>
+                      <TD className="px-2.5" onClick={(e) => e.stopPropagation()}>
                         <span className="flex justify-end gap-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            icon="eye"
+                            onClick={() => setSelectedTaskId(task.id)}
+                            aria-label="View task details"
+                            title="View full description & details"
+                          />
                           {task.status !== "DONE" ? (
                             <Button
                               size="sm"
                               variant="success"
                               icon="check"
+                              className="whitespace-nowrap"
                               loading={busy === task.id}
                               onClick={() => setTaskStatus(task, "DONE")}
                             >
                               Sign off
                             </Button>
                           ) : (
-                            <Button size="sm" variant="ghost" loading={busy === task.id} onClick={() => setTaskStatus(task, "IN_PROGRESS")}>
+                            <Button size="sm" variant="ghost" className="whitespace-nowrap" loading={busy === task.id} onClick={() => setTaskStatus(task, "IN_PROGRESS")}>
                               Reopen
                             </Button>
                           )}
@@ -237,47 +281,98 @@ export function TaskConsole({
           </TableWrap>
 
           <ul className="grid gap-2.5 sm:grid-cols-2 lg:hidden">
-            {filtered.map((task) => (
-              <li key={task.id} className="surface-flat p-3.5">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-[13px] font-semibold leading-snug" style={{ color: "var(--text-strong)" }}>
-                    {task.title}
-                  </p>
-                  <StatusBadge status={task.status} />
-                </div>
-                {task.assignee ? (
-                  <div className="mt-2.5">
-                    <PersonCell name={task.assignee.name} seed={task.assignee.id} meta={task.assignee.domain} size={28} />
+            {filtered.map((task) => {
+              const overdue = task.status !== "DONE" && task.dueDate && task.dueDate < today;
+              return (
+                <li
+                  key={task.id}
+                  onClick={() => setSelectedTaskId(task.id)}
+                  className="surface-flat p-3.5 cursor-pointer transition-colors hover:border-[var(--line-strong)]"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-[13px] font-semibold leading-snug break-words" style={{ color: "var(--text-strong)" }}>
+                      {task.title}
+                    </p>
+                    <StatusBadge status={task.status} />
                   </div>
-                ) : null}
-                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                  <StatusBadge status={task.priority} />
-                  <Badge tone="slate" icon="trophy">
-                    {task.points}
-                  </Badge>
-                  {task.dueDate ? (
-                    <Badge tone={task.dueDate < today && task.status !== "DONE" ? "red" : "slate"} icon="calendar">
-                      {formatDay(task.dueDate, "short")}
+                  {task.description ? (
+                    <div className="mt-1.5">
+                      <p className="line-clamp-2 whitespace-pre-line text-[11.5px] leading-relaxed break-words" style={{ color: "var(--text-muted)" }}>
+                        {task.description}
+                      </p>
+                      <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold" style={{ color: "var(--color-brand-blue)" }}>
+                        View full description
+                        <Icon name="chevron-right" className="h-3 w-3" />
+                      </span>
+                    </div>
+                  ) : null}
+                  {task.assignee ? (
+                    <div className="mt-2.5" onClick={(e) => e.stopPropagation()}>
+                      <Link href={`/console/people/${task.assignee.id}`}>
+                        <PersonCell name={task.assignee.name} seed={task.assignee.id} meta={task.assignee.domain} size={28} />
+                      </Link>
+                    </div>
+                  ) : null}
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                    <StatusBadge status={task.priority} />
+                    <Badge tone="slate" icon="trophy">
+                      {task.points}
                     </Badge>
-                  ) : null}
-                  {task.status !== "DONE" ? (
-                    <Button
-                      size="sm"
-                      variant="success"
-                      icon="check"
-                      className="ml-auto"
-                      loading={busy === task.id}
-                      onClick={() => setTaskStatus(task, "DONE")}
-                    >
-                      Sign off
-                    </Button>
-                  ) : null}
-                </div>
-              </li>
-            ))}
+                    <Badge tone="slate" icon="clock">
+                      Assigned: {formatAssignedDay(task.createdAt, "short")}
+                    </Badge>
+                    {task.dueDate ? (
+                      <Badge tone={overdue ? "red" : "slate"} icon="calendar">
+                        Due: {formatDay(task.dueDate, "short")}
+                      </Badge>
+                    ) : (
+                      <Badge tone="slate" icon="calendar">
+                        Due: None
+                      </Badge>
+                    )}
+                    {task.status !== "DONE" ? (
+                      <Button
+                        size="sm"
+                        variant="success"
+                        icon="check"
+                        className="ml-auto"
+                        loading={busy === task.id}
+                        onClick={() => setTaskStatus(task, "DONE")}
+                      >
+                        Sign off
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon="eye"
+                        className="ml-auto"
+                        onClick={() => setSelectedTaskId(task.id)}
+                      >
+                        View
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </>
       )}
+
+      {selectedTask ? (
+        <AdminTaskDetailModal
+          task={selectedTask}
+          busy={busy === selectedTask.id}
+          today={today}
+          onClose={() => setSelectedTaskId(null)}
+          onSetStatus={setTaskStatus}
+          onDelete={() => {
+            setDeleting(selectedTask);
+            setSelectedTaskId(null);
+          }}
+        />
+      ) : null}
 
       {creating ? (
         <AssignDialog students={students} options={options} onClose={() => setCreating(false)} />
@@ -296,6 +391,155 @@ export function TaskConsole({
 
       <MobileFAB onClick={() => setCreating(true)} label="Assign task" />
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function AdminTaskDetailModal({
+  task,
+  busy,
+  today,
+  onClose,
+  onSetStatus,
+  onDelete,
+}: {
+  task: ConsoleTaskRow;
+  busy: boolean;
+  today: string;
+  onClose: () => void;
+  onSetStatus: (task: ConsoleTaskRow, next: TaskStatus) => void;
+  onDelete: () => void;
+}) {
+  const overdue = task.status !== "DONE" && task.dueDate && task.dueDate < today;
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title="Assigned Task Details"
+      footer={
+        <>
+          <Button
+            variant="ghost"
+            icon="trash"
+            onClick={onDelete}
+            disabled={busy}
+            className="mr-auto"
+            style={{ color: "var(--color-brand-red)" }}
+          >
+            Delete
+          </Button>
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            Close
+          </Button>
+          {task.status !== "DONE" ? (
+            <Button
+              variant="success"
+              icon="check"
+              loading={busy}
+              onClick={() => onSetStatus(task, "DONE")}
+            >
+              Sign off ({task.points} pts)
+            </Button>
+          ) : (
+            <Button
+              variant="secondary"
+              loading={busy}
+              onClick={() => onSetStatus(task, "IN_PROGRESS")}
+            >
+              Reopen task
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-1.5 mb-2">
+            <StatusBadge status={task.status} />
+            <StatusBadge status={task.priority} />
+            <Badge tone="amber" icon="trophy">
+              {task.points} points
+            </Badge>
+          </div>
+          <h3 className="text-[16px] sm:text-[17px] font-bold leading-snug whitespace-pre-wrap break-words" style={{ color: "var(--text-strong)" }}>
+            {task.title}
+          </h3>
+        </div>
+
+        {/* Assignee & Dates grid */}
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border p-3.5" style={{ borderColor: "var(--line-soft)", background: "var(--surface-sunken)" }}>
+          <div>
+            <dt className="text-[10.5px] font-bold uppercase tracking-wider mb-1" style={{ color: "var(--text-faint)" }}>
+              Assigned to
+            </dt>
+            <dd>
+              {task.assignee ? (
+                <Link href={`/console/people/${task.assignee.id}`} className="inline-block hover:opacity-80">
+                  <PersonCell
+                    name={task.assignee.name}
+                    seed={task.assignee.id}
+                    meta={`${task.assignee.rollNo} · ${task.assignee.domain || shortYear(task.assignee.year)}`}
+                    size={30}
+                  />
+                </Link>
+              ) : (
+                <span className="text-[13px]" style={{ color: "var(--text-muted)" }}>Unassigned</span>
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[10.5px] font-bold uppercase tracking-wider mb-1" style={{ color: "var(--text-faint)" }}>
+              Assigned by
+            </dt>
+            <dd className="flex items-center gap-1.5 text-[13px] font-semibold" style={{ color: "var(--text-strong)" }}>
+              <Icon name="user" className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
+              {task.authorName}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+              Assigned date
+            </dt>
+            <dd className="mt-0.5 flex items-center gap-1.5 text-[13px] font-semibold" style={{ color: "var(--text-strong)" }}>
+              <Icon name="clock" className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
+              {formatAssignedDay(task.createdAt, "long")}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+              Due date
+            </dt>
+            <dd
+              className="mt-0.5 flex items-center gap-1.5 text-[13px] font-semibold"
+              style={{ color: overdue ? "var(--color-brand-red)" : "var(--text-strong)" }}
+            >
+              <Icon name="calendar" className="h-3.5 w-3.5 shrink-0" />
+              {task.dueDate ? `${formatDay(task.dueDate, "long")}${overdue ? " (Overdue)" : ""}` : "No due date"}
+            </dd>
+          </div>
+        </dl>
+
+        {/* Full Description */}
+        <div>
+          <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+            Full Description &amp; Instructions
+          </h4>
+          <div
+            className="rounded-xl border p-3.5 text-[13.5px] leading-relaxed whitespace-pre-wrap break-words"
+            style={{
+              borderColor: "var(--line-soft)",
+              background: "var(--surface-inset)",
+              color: task.description ? "var(--text-default)" : "var(--text-faint)",
+            }}
+          >
+            {task.description || "No description was added when assigning this task."}
+          </div>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

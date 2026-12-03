@@ -106,6 +106,7 @@ export const POST = handler(async (request: Request) => {
 const updateSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(2).max(120).optional(),
+  email: z.string().trim().email("Invalid email address").max(160).optional(),
   department: z.string().trim().max(160).optional(),
   year: z.string().trim().max(80).optional(),
   mobile: z.string().trim().max(20).optional(),
@@ -126,15 +127,32 @@ const updateSchema = z.object({
 
 export const PATCH = handler(async (request: Request) => {
   const admin = await requireCanManageUsers();
-  const { id, resetPassword, ...changes } = updateSchema.parse(await request.json());
+  const { id, resetPassword, email, ...changes } = updateSchema.parse(await request.json());
 
   const target = await prisma.user.findUnique({
     where: { id },
-    select: { id: true, name: true, role: true },
+    select: { id: true, name: true, email: true, role: true },
   });
   if (!target) return fail("That account no longer exists.", 404);
 
   const data: Record<string, unknown> = { ...changes };
+  if (email !== undefined) {
+    const normalizedEmail = email.toLowerCase().trim();
+    if (normalizedEmail !== target.email.toLowerCase()) {
+      const clash = await prisma.user.findFirst({
+        where: {
+          email: { equals: normalizedEmail, mode: "insensitive" },
+          id: { not: id },
+        },
+        select: { id: true },
+      });
+      if (clash) {
+        return fail("Another account already uses that email address.", 409);
+      }
+    }
+    data.email = normalizedEmail;
+  }
+
   if (resetPassword) {
     data.passwordHash = await hashPassword(resetPassword);
     data.mustChangePassword = true;
@@ -142,7 +160,7 @@ export const PATCH = handler(async (request: Request) => {
 
   await prisma.user.update({ where: { id }, data });
   await audit(admin.id, "USER_UPDATE", "User", id, {
-    fields: Object.keys(changes),
+    fields: Object.keys(data),
     passwordReset: Boolean(resetPassword),
   });
 

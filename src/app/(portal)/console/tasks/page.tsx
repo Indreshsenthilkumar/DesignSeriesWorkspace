@@ -26,7 +26,7 @@ export default async function ConsoleTasksPage() {
       take: 250,
       select: {
         id: true, title: true, description: true, status: true, priority: true,
-        dueDate: true, points: true,
+        dueDate: true, points: true, createdAt: true,
         assignee: { select: { id: true, name: true, rollNo: true, domain: true, year: true } },
         author: { select: { name: true } },
       },
@@ -47,6 +47,7 @@ export default async function ConsoleTasksPage() {
     priority: task.priority,
     dueDate: task.dueDate,
     points: task.points,
+    createdAt: task.createdAt.toISOString(),
     assignee: task.assignee,
     authorName: task.author.name,
   }));

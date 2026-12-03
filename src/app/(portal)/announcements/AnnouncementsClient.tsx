@@ -42,6 +42,21 @@ const CATEGORY_TONE: Record<string, "blue" | "red" | "amber" | "green" | "slate"
   RESULT: "blue",
 };
 
+const CATEGORY_LABEL: Record<string, string> = {
+  GENERAL: "General",
+  URGENT: "Urgent",
+  EVENT: "Event",
+  DEADLINE: "Deadline",
+  RESULT: "Result",
+};
+
+function cleanDisplayText(val: string): string {
+  return (val || "")
+    .replace(/â\x80\x93|â€\s*|â€“/g, "–")
+    .replace(/Â·/g, "·")
+    .trim();
+}
+
 export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
   const router = useRouter();
   const toast = useToast();
@@ -140,90 +155,147 @@ export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
           description="There are no announcements in this category yet."
         />
       ) : (
-        <ul className="flex flex-col gap-2.5">
+        <ul className="flex flex-col gap-3">
           {filtered.map((item) => {
             const isRead = item.read || locallyRead.has(item.id);
             const isOpen = openId === item.id;
             const tone = CATEGORY_TONE[item.category] ?? "blue";
+            const previewText = item.body.replace(/\s+/g, " ").trim();
+            const audienceLabel = cleanDisplayText(item.audienceValue);
 
             return (
               <li
                 key={item.id}
                 data-accent={tone}
-                className="overflow-hidden rounded-[13px] border transition-colors"
+                className="overflow-hidden rounded-[16px] border transition-all shadow-xs"
                 style={{
-                  borderColor: isOpen ? "var(--tone)" : "var(--line-soft)",
+                  borderColor: isOpen ? "var(--tone)" : "var(--line-default)",
                   background: "var(--surface-raised)",
                 }}
               >
-                <button
-                  onClick={() => setOpenId(isOpen ? null : item.id)}
-                  aria-expanded={isOpen}
-                  className="flex w-full items-start gap-3 p-4 text-left"
-                >
-                  <span
-                    className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px]"
-                    style={{ background: "var(--tone-soft)", color: "var(--tone)" }}
-                  >
-                    <Icon name={CATEGORY_ICON[item.category] ?? "info"} className="h-[18px] w-[18px]" />
-                  </span>
+                <div className="flex items-stretch">
+                  {(!isRead || item.pinned || isOpen) ? (
+                    <span className="w-[3.5px] shrink-0" style={{ background: "var(--tone)" }} />
+                  ) : null}
 
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-2">
-                      {!isRead ? (
-                        <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: "var(--tone)" }} />
-                      ) : null}
+                  <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => setOpenId(isOpen ? null : item.id)}
+                      aria-expanded={isOpen}
+                      className="flex w-full items-start gap-3.5 p-4 sm:p-4.5 text-left transition-colors hover:bg-[var(--surface-sunken)]/40 cursor-pointer"
+                    >
                       <span
-                        className={cn("text-[14px] leading-snug", isRead ? "font-medium" : "font-bold")}
-                        style={{ color: "var(--text-strong)", opacity: isRead ? 0.82 : 1 }}
+                        className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px]"
+                        style={{ background: "var(--tone-soft)", color: "var(--tone)" }}
                       >
-                        {item.title}
+                        <Icon name={CATEGORY_ICON[item.category] ?? "info"} className="h-[18px] w-[18px]" />
                       </span>
-                      {item.pinned ? <Badge tone="amber" icon="pin">Pinned</Badge> : null}
-                    </span>
 
-                    <span
-                      className={cn("mt-1.5 block text-[12.5px] leading-relaxed", !isOpen && "line-clamp-2")}
-                      style={{ color: "var(--text-muted)" }}
-                    >
-                      {item.body}
-                    </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                          {!isRead ? (
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full"
+                              style={{ background: "var(--tone)" }}
+                              title="Unread"
+                            />
+                          ) : null}
+                          <span
+                            className={cn(
+                              "text-[14.5px] sm:text-[15px] leading-snug break-words",
+                              isRead ? "font-semibold" : "font-bold"
+                            )}
+                            style={{ color: "var(--text-strong)" }}
+                          >
+                            {item.title}
+                          </span>
+                          <Badge tone={tone}>{CATEGORY_LABEL[item.category] ?? item.category}</Badge>
+                          {item.pinned ? <Badge tone="amber" icon="pin">Pinned</Badge> : null}
+                        </span>
 
-                    <span className="mt-2 flex flex-wrap items-center gap-2 text-[11px]" style={{ color: "var(--text-faint)" }}>
-                      <span className="font-semibold">{item.authorName}</span>
-                      <span>·</span>
-                      <span>{relativeTime(item.createdAt)}</span>
-                      {item.audience !== "ALL" ? (
-                        <>
+                        {!isOpen ? (
+                          <span
+                            className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed break-words"
+                            style={{ color: "var(--text-muted)" }}
+                          >
+                            {previewText}
+                          </span>
+                        ) : null}
+
+                        <span
+                          className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]"
+                          style={{ color: "var(--text-faint)" }}
+                        >
+                          <span className="font-semibold text-[var(--text-muted)]">{item.authorName}</span>
                           <span>·</span>
-                          <span>{item.audienceValue}</span>
-                        </>
-                      ) : null}
-                    </span>
-                  </span>
+                          <span>{relativeTime(item.createdAt)}</span>
+                          {item.audience !== "ALL" && audienceLabel ? (
+                            <>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-1">
+                                <Icon name="users" className="h-3 w-3" />
+                                {audienceLabel}
+                              </span>
+                            </>
+                          ) : null}
+                          {!isOpen && item.link ? (
+                            <>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-1 font-medium" style={{ color: "var(--accent)" }}>
+                                <Icon name="link" className="h-3 w-3" />
+                                Resource attached
+                              </span>
+                            </>
+                          ) : null}
+                        </span>
+                      </span>
 
-                  <Icon
-                    name="chevron-down"
-                    className="mt-1 h-4 w-4 shrink-0 transition-transform"
-                    style={{ color: "var(--text-faint)", transform: isOpen ? "rotate(180deg)" : "none" }}
-                  />
-                </button>
+                      <span className="mt-1 flex shrink-0 items-center gap-1 text-[11.5px] font-medium" style={{ color: isOpen ? "var(--tone)" : "var(--text-faint)" }}>
+                        <span className="hidden sm:inline">{isOpen ? "Hide" : "Read"}</span>
+                        <Icon
+                          name="chevron-down"
+                          className="h-4 w-4 transition-transform duration-200"
+                          style={{ transform: isOpen ? "rotate(180deg)" : "none" }}
+                        />
+                      </span>
+                    </button>
 
-                {isOpen && item.link ? (
-                  <div className="border-t px-4 py-3" style={{ borderColor: "var(--line-soft)" }}>
-                    <a
-                      href={item.link}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold"
-                      style={{ color: "var(--accent)" }}
-                    >
-                      <Icon name="link" className="h-3.5 w-3.5" />
-                      Open the linked resource
-                      <Icon name="arrow-up-right" className="h-3.5 w-3.5" />
-                    </a>
+                    {isOpen ? (
+                      <div
+                        className="border-t px-4 py-4 sm:px-5 sm:py-4.5"
+                        style={{ borderColor: "var(--line-soft)", background: "var(--surface-sunken)" }}
+                      >
+                        <div
+                          className="rounded-xl border p-3.5 sm:p-4 text-[13.5px] leading-[1.68] whitespace-pre-wrap break-words"
+                          style={{
+                            borderColor: "var(--line-soft)",
+                            background: "var(--surface-raised)",
+                            color: "var(--text-default)",
+                          }}
+                        >
+                          {item.body}
+                        </div>
+
+                        {item.link ? (
+                          <div className="mt-3 flex flex-wrap items-center gap-2">
+                            <a
+                              href={item.link}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line-default)] bg-[var(--surface-raised)] px-3.5 py-1.5 text-[12.5px] font-semibold transition-all hover:border-[var(--color-brand-blue)] hover:bg-[var(--color-brand-blue-050)] active:scale-95 shadow-xs"
+                              style={{ color: "var(--color-brand-blue)" }}
+                            >
+                              <Icon name="link" className="h-3.5 w-3.5" />
+                              Open linked resource
+                              <Icon name="arrow-up-right" className="h-3.5 w-3.5" />
+                            </a>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
-                ) : null}
+                </div>
               </li>
             );
           })}

@@ -1,12 +1,22 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Modal } from "@/components/ui/Modal";
 import { WORKLOG_SLOTS } from "@/lib/constants";
 import { formatDay, rangeOfDays, endOfMonth, toDayKey, fromDayKey, monthLabel } from "@/lib/dates";
 import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/Badge";
+import { Field, Textarea } from "@/components/ui/Field";
+import { useToast } from "@/components/ui/Toast";
+
+const QUICK_REMARKS = [
+  "Good detail — keep logging the blockers too.",
+  "Clear progress. Link the task next time.",
+  "Too vague. Say what you actually changed and why.",
+  "Nice work this week.",
+];
 
 export type GridRow = {
   studentId: string;
@@ -43,11 +53,20 @@ export function WorklogMonthlyGrid({
   onMonthChange: (m: string) => void;
   options?: { domains: string[]; years: string[] };
 }) {
+  const router = useRouter();
+  const toast = useToast();
+
   const [popover, setPopover] = useState<{
     studentName: string;
+    rollNo: string;
+    domain: string;
     date: string;
     log: GridRow["logs"][string];
   } | null>(null);
+  const [localOverrides, setLocalOverrides] = useState<
+    Record<string, { status: string; mentorRemark: string }>
+  >({});
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   // ── Filters state ────────────────────────────────────────────────────────
   const [query, setQuery] = useState("");
@@ -506,7 +525,9 @@ export function WorklogMonthlyGrid({
 
                     {/* Day Cells */}
                     {days.map((day) => {
-                      const log = row.logs[day];
+                      const rawLog = row.logs[day];
+                      const override = rawLog ? localOverrides[rawLog.id] : undefined;
+                      const log = rawLog && override ? { ...rawLog, ...override } : rawLog;
                       const isSun = fromDayKey(day).getDay() === 0;
                       const isFuture = day > today;
 
@@ -570,6 +591,8 @@ export function WorklogMonthlyGrid({
                               log &&
                               setPopover({
                                 studentName: row.name,
+                                rollNo: row.rollNo,
+                                domain: row.domain,
                                 date: day,
                                 log,
                               })
@@ -611,13 +634,55 @@ export function WorklogMonthlyGrid({
         </table>
       </div>
 
-      {/* Detail Popover Modal */}
+      {/* Detail & Review Modal */}
       {popover ? (
         <LogDetailModal
           studentName={popover.studentName}
+          rollNo={popover.rollNo}
+          domain={popover.domain}
           date={popover.date}
           log={popover.log}
+          busy={busyId === popover.log.id}
           onClose={() => setPopover(null)}
+          onReview={async (nextStatus, remark) => {
+            setBusyId(popover.log.id);
+            try {
+              const response = await fetch("/api/worklog", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  id: popover.log.id,
+                  status: nextStatus,
+                  mentorRemark: remark,
+                }),
+              });
+              const payload = await response.json();
+              if (!payload.ok) {
+                toast.error("Could not save the review", payload.error);
+                return;
+              }
+              setLocalOverrides((prev) => ({
+                ...prev,
+                [popover.log.id]: { status: nextStatus, mentorRemark: remark },
+              }));
+              toast.success(
+                nextStatus === "REVIEWED"
+                  ? "Signed off"
+                  : nextStatus === "FLAGGED"
+                    ? "Sent back for revision"
+                    : "Reopened for review",
+                nextStatus === "FLAGGED"
+                  ? "The student sees your remark on their worklog page."
+                  : undefined
+              );
+              setPopover(null);
+              router.refresh();
+            } catch {
+              toast.error("Network problem", "Could not update worklog status.");
+            } finally {
+              setBusyId(null);
+            }
+          }}
         />
       ) : null}
     </div>
@@ -655,32 +720,77 @@ function FlagIcon({ className }: { className?: string }) {
 
 function LogDetailModal({
   studentName,
+  rollNo,
+  domain,
   date,
   log,
+  busy,
   onClose,
+  onReview,
 }: {
   studentName: string;
+  rollNo: string;
+  domain: string;
   date: string;
   log: GridRow["logs"][string];
+  busy: boolean;
   onClose: () => void;
+  onReview: (status: "SUBMITTED" | "REVIEWED" | "FLAGGED", remark: string) => void;
 }) {
+  const [remark, setRemark] = useState(log.mentorRemark || "");
+
   return (
     <Modal
       open
       onClose={onClose}
       size="lg"
       title={`${studentName} — ${formatDay(date, "long")}`}
-      description="Worklog detail"
+      description={[rollNo, domain].filter(Boolean).join(" · ") || "Worklog review"}
       footer={
-        <Button variant="secondary" onClick={onClose}>
-          Close
-        </Button>
+        <div className="flex w-full flex-wrap items-center justify-end gap-2">
+          <Button
+            variant="danger"
+            icon="flag"
+            loading={busy}
+            disabled={remark.trim().length < 4}
+            onClick={() => onReview("FLAGGED", remark.trim())}
+            title={remark.trim().length < 4 ? "Write at least 4 characters in remark before flagging" : undefined}
+          >
+            Flag for revision
+          </Button>
+          {log.status !== "SUBMITTED" ? (
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => onReview("SUBMITTED", remark.trim())}
+            >
+              Reopen
+            </Button>
+          ) : null}
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            Close
+          </Button>
+          <Button
+            variant="success"
+            icon="check"
+            loading={busy}
+            onClick={() => onReview("REVIEWED", remark.trim())}
+          >
+            Sign off
+          </Button>
+        </div>
       }
     >
-      <div className="flex flex-col gap-3">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={log.status} />
+          {rollNo ? (
+            <span className="text-[12px] font-medium" style={{ color: "var(--text-muted)" }}>
+              {rollNo} {domain ? `· ${domain}` : ""}
+            </span>
+          ) : null}
         </div>
+
         <dl className="flex flex-col gap-2.5">
           {WORKLOG_SLOTS.map((slot) => {
             const value = log[slot.key as keyof typeof log] as string;
@@ -699,7 +809,7 @@ function LogDetailModal({
                   </span>
                 </dt>
                 <dd
-                  className="mt-1.5 text-[12.5px] leading-relaxed"
+                  className="mt-1.5 whitespace-pre-wrap break-words text-[12.5px] leading-relaxed"
                   style={{ color: "var(--text-default)" }}
                 >
                   {value}
@@ -709,26 +819,38 @@ function LogDetailModal({
           })}
         </dl>
 
-        {log.mentorRemark ? (
-          <div
-            data-accent={log.status === "FLAGGED" ? "red" : "green"}
-            className="flex items-start gap-2.5 rounded-[10px] p-3"
-            style={{ background: "var(--tone-soft)" }}
-          >
-            <Icon name="user" className="mt-px h-4 w-4 shrink-0" style={{ color: "var(--tone)" }} />
-            <div>
-              <p
-                className="text-[11px] font-bold uppercase tracking-[0.07em]"
-                style={{ color: "var(--tone)" }}
-              >
-                Mentor remark
-              </p>
-              <p className="mt-1 text-[12.5px] leading-relaxed" style={{ color: "var(--tone)" }}>
-                {log.mentorRemark}
-              </p>
-            </div>
-          </div>
-        ) : null}
+        <Field
+          label="Mentor remark"
+          htmlFor="monthly-review-remark"
+          help="Required to flag a log for revision (min 4 characters). Optional when you sign off."
+        >
+          <Textarea
+            id="monthly-review-remark"
+            value={remark}
+            onChange={(e) => setRemark(e.target.value)}
+            rows={3}
+            placeholder="What was good, and what should change next time?"
+          />
+        </Field>
+
+        <div className="flex flex-wrap gap-1.5">
+          {QUICK_REMARKS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => setRemark(preset)}
+              className="rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors hover:border-[var(--accent)] cursor-pointer"
+              style={{ borderColor: "var(--line-default)", color: "var(--text-muted)" }}
+            >
+              {preset}
+            </button>
+          ))}
+        </div>
+
+        <p className="flex items-start gap-2 text-[11.5px]" style={{ color: "var(--text-faint)" }}>
+          <Icon name="info" className="mt-px h-3.5 w-3.5 shrink-0" />
+          Flagging sends the log back to the student for revision so they can update and resubmit it.
+        </p>
       </div>
     </Modal>
   );

@@ -851,6 +851,7 @@ export function ManageDialog({
 
   const [form, setForm] = useState({
     name: person.name,
+    email: person.email,
     department: person.department || "",
     year: person.year,
     domain: person.domain,
@@ -886,6 +887,12 @@ export function ManageDialog({
   const assignableRoles = ROLES;
 
   const save = async () => {
+    const trimmedEmail = form.email.trim().toLowerCase();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      toast.warning("Invalid email address", "Enter a valid email address before saving.");
+      return;
+    }
+
     if (resetPassword && resetPassword.length < 10) {
       toast.warning("Password too short", "Use at least 10 characters.");
       return;
@@ -904,6 +911,7 @@ export function ManageDialog({
         body: JSON.stringify({
           id: person.id,
           ...form,
+          email: trimmedEmail,
           ...permissions,
           portalNavDisabled,
           ...(resetPassword ? { resetPassword } : {}),
@@ -978,6 +986,15 @@ export function ManageDialog({
             ) : null}
             <Field label={form.role === "MENTOR" ? "Faculty Name" : "Full name"} htmlFor="m-name">
               <Input id="m-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            </Field>
+            <Field label="Email address" htmlFor="m-email">
+              <Input
+                id="m-email"
+                type="email"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                placeholder="name@bitsathy.ac.in"
+              />
             </Field>
             <Field label="Mobile" htmlFor="m-mobile">
               <Input id="m-mobile" value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} />

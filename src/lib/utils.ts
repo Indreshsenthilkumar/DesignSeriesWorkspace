@@ -22,8 +22,12 @@ export function titleCase(value: string): string {
 
 /** Shortens "2024-2028 - III[Byts-B]" to "III · Byts-B". */
 export function shortYear(year: string): string {
-  const match = year.match(/-\s*([IVX]+)\s*\[?([^\]]*)\]?/);
-  if (!match) return year.trim();
+  const cleaned = (year || "")
+    .replace(/â\x80\x93|â€\s*|â€“/g, "–")
+    .replace(/Â·/g, "·")
+    .trim();
+  const match = cleaned.match(/-\s*([IVX]+)\s*\[?([^\]]*)\]?/);
+  if (!match) return cleaned;
   const [, roman, batch] = match;
   return batch ? `${roman} · ${batch}` : roman;
 }
