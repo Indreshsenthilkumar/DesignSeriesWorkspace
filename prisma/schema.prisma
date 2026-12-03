@@ -69,6 +69,7 @@ model User {
   assignedTickets      SupportTicket[]    @relation("TicketAssignee")
   ticketMessages       TicketMessage[]    @relation("MessageSender")
   ticketActivities     TicketActivity[]   @relation("ActivityActor")
+  dataExportJobs       DataExportJob[]
 
   @@index([role])
   @@index([year])
@@ -508,5 +509,28 @@ model RewardTransaction {
   @@index([category])
   @@index([ruleCode])
   @@index([createdAt])
+}
+
+model DataExportJob {
+  id               String    @id @default(cuid())
+  userId           String
+  format           String    // "ZIP" | "JSON" | "CSV" | "HTML"
+  categories       String    // JSON array of selected category keys
+  dateFrom         String    @default("")
+  dateTo           String    @default("")
+  status           String    @default("PENDING") // "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED"
+  estimatedBytes   Int       @default(0)
+  recordCount      Int       @default(0)
+  errorMessage     String    @default("")
+  downloadToken    String    @unique
+  expiresAt        DateTime
+  downloadCount    Int       @default(0)
+  lastDownloadedAt DateTime?
+  completedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
 }
 

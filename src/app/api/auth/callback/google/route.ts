@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { createSession } from "@/lib/auth";
+import { audit } from "@/lib/api";
+import { parseUserAgent } from "@/lib/device";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -105,6 +107,16 @@ export async function GET(request: Request) {
       email: user.email,
       name: user.name,
       role: user.role,
+    });
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date() },
+    });
+
+    await audit(user.id, "LOGIN", "User", user.id, {
+      loginMethod: "GOOGLE_OAUTH",
+      ...parseUserAgent(request.headers.get("user-agent")),
     });
 
     // 5. Redirect based on role

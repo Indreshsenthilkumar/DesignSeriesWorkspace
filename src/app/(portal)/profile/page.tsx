@@ -13,8 +13,10 @@ import { prisma } from "@/lib/prisma";
 import { attendanceSummary, leaderboardRank } from "@/lib/queries";
 import { StudentLinkedinSection } from "@/components/features/StudentLinkedinSection";
 import { matchesMentor } from "@/lib/leaves";
+import { getExportSummary, listUserExportJobs } from "@/lib/user-export";
 import { cn, titleCase } from "@/lib/utils";
 
+import { DownloadInfoCard } from "./DownloadInfoCard";
 import { PasswordForm, ProfileLinksForm, ProfilePreferencesCard } from "./ProfileClient";
 
 export const metadata: Metadata = { title: "Profile" };
@@ -23,7 +25,7 @@ export const dynamic = "force-dynamic";
 export default async function ProfilePage() {
   const user = await requireUser();
 
-  const [attendance, rank, worklogCount, taskCount, passCount, linkedinCount, linkedinPosts] = await Promise.all([
+  const [attendance, rank, worklogCount, taskCount, passCount, linkedinCount, linkedinPosts, exportSummary, exportJobs] = await Promise.all([
     attendanceSummary(user.id, { days: 30, joinedAt: user.createdAt }),
     leaderboardRank(user.id),
     prisma.worklog.count({ where: { userId: user.id } }),
@@ -44,6 +46,8 @@ export default async function ProfilePage() {
         createdAt: true,
       },
     }),
+    getExportSummary(user.id),
+    listUserExportJobs(user.id),
   ]);
 
 
@@ -378,6 +382,9 @@ export default async function ProfilePage() {
           </div>
         </div>
       </div>
+
+      {/* Full-Width Download Your Information Section */}
+      <DownloadInfoCard initialSummary={exportSummary} initialJobs={exportJobs} />
     </div>
   );
 }

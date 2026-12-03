@@ -34,8 +34,35 @@ export const PATCH = handler(async (request: Request) => {
   const user = await requireApiUser();
   const data = schema.parse(await request.json());
 
+  const previous = await prisma.user.findUnique({
+    where: { id: user.id },
+    select: { mobile: true, linkedin: true, github: true },
+  });
+
   await prisma.user.update({ where: { id: user.id }, data });
-  await audit(user.id, "PROFILE_UPDATE", "User", user.id, data);
+
+  const previousValues: Record<string, string> = {};
+  const newValues: Record<string, string> = {};
+  const changedFields: string[] = [];
+
+  for (const key of ["mobile", "linkedin", "github"] as const) {
+    const prevVal = previous?.[key] ?? "";
+    const nextVal = data[key] ?? "";
+    if (prevVal !== nextVal) {
+      changedFields.push(key);
+      previousValues[key] = prevVal;
+      newValues[key] = nextVal;
+    }
+  }
+
+  await audit(user.id, "PROFILE_UPDATE", "User", user.id, {
+    initiatedBy: "USER",
+    actorRole: user.role,
+    changedFields,
+    previousValues,
+    newValues,
+    ...data,
+  });
 
   return ok(data);
 });

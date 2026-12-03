@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
-import { createSession, verifyPassword, hashPassword } from "@/lib/auth";
+import { createSession, verifyPassword } from "@/lib/auth";
+import { parseUserAgent } from "@/lib/device";
 import { prisma } from "@/lib/prisma";
 
 const schema = z.object({
@@ -58,7 +59,16 @@ export const POST = handler(async (request: Request) => {
   const isDefaultMatch = password.trim() === "designseries@2026";
 
   const valid = isRollNoMatch || isHashMatch || isDefaultMatch;
-  if (!valid) return fail(GENERIC, 401);
+  const deviceMeta = parseUserAgent(request.headers.get("user-agent"));
+
+  if (!valid) {
+    await audit(user.id, "LOGIN_FAILED", "User", user.id, {
+      loginMethod: "PASSWORD",
+      reason: "INVALID_CREDENTIALS",
+      ...deviceMeta,
+    });
+    return fail(GENERIC, 401);
+  }
 
   await createSession({ sub: user.id, email: user.email, name: user.name, role: user.role });
 
@@ -67,7 +77,10 @@ export const POST = handler(async (request: Request) => {
     data: { lastLoginAt: new Date() },
   });
 
-  await audit(user.id, "LOGIN", "User", user.id);
+  await audit(user.id, "LOGIN", "User", user.id, {
+    loginMethod: "PASSWORD",
+    ...deviceMeta,
+  });
 
   return ok({
     id: user.id,

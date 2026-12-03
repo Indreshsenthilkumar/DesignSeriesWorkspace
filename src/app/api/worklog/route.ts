@@ -70,7 +70,7 @@ export const POST = handler(async (request: Request) => {
 
   const existing = await prisma.worklog.findUnique({
     where: { userId_date: { userId: user.id, date: data.date } },
-    select: { id: true },
+    select: { id: true, s1: true, s2: true, s3: true, s4: true, s5: true, status: true },
   });
 
   const worklog = await prisma.worklog.upsert({
@@ -126,6 +126,13 @@ export const POST = handler(async (request: Request) => {
 
   await audit(user.id, existing ? "WORKLOG_UPDATE" : "WORKLOG_CREATE", "Worklog", worklog.id, {
     date: data.date,
+    initiatedBy: "USER",
+    ...(existing
+      ? {
+          previousValues: { s1: existing.s1, s2: existing.s2, s3: existing.s3, s4: existing.s4, s5: existing.s5, status: existing.status },
+          newValues: { s1: data.s1, s2: data.s2, s3: data.s3, s4: data.s4, s5: data.s5, status: "SUBMITTED" },
+        }
+      : { newValues: { s1: data.s1, s2: data.s2, s3: data.s3, s4: data.s4, s5: data.s5, status: "SUBMITTED" } }),
   });
 
   return ok({ id: worklog.id, date: worklog.date, created: !existing });
@@ -144,7 +151,10 @@ export const PATCH = handler(async (request: Request) => {
   const reviewer = await requireApiPermission("permWorklogs");
   const { id, status, mentorRemark } = reviewSchema.parse(await request.json());
 
-  const worklog = await prisma.worklog.findUnique({ where: { id }, select: { id: true, userId: true } });
+  const worklog = await prisma.worklog.findUnique({
+    where: { id },
+    select: { id: true, userId: true, date: true, status: true, mentorRemark: true },
+  });
   if (!worklog) return fail("That worklog no longer exists.", 404);
 
   await prisma.worklog.update({
@@ -157,7 +167,16 @@ export const PATCH = handler(async (request: Request) => {
     },
   });
 
-  await audit(reviewer.id, "WORKLOG_REVIEW", "Worklog", id, { status });
+  await audit(reviewer.id, "WORKLOG_REVIEW", "Worklog", id, {
+    userId: worklog.userId,
+    date: worklog.date,
+    status,
+    previousStatus: worklog.status,
+    newStatus: status,
+    previousRemark: worklog.mentorRemark,
+    newRemark: mentorRemark,
+    actorRole: reviewer.role,
+  });
 
   return ok({ id, status });
 });

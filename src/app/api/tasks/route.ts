@@ -123,7 +123,14 @@ export const PATCH = handler(async (request: Request) => {
     ]);
   }
 
-  await audit(user.id, "TASK_STATUS", "Task", id, { status });
+  await audit(user.id, "TASK_STATUS", "Task", id, {
+    assigneeId: task.assigneeId,
+    title: task.title,
+    status,
+    previousStatus: task.status,
+    newStatus: status,
+    actorRole: user.role,
+  });
 
   return ok({ id, status });
 });
@@ -134,8 +141,17 @@ export const DELETE = handler(async (request: Request) => {
   const author = await requireApiPermission("permMentorTasks");
   const { id } = z.object({ id: z.string().min(1) }).parse(await request.json());
 
+  const existing = await prisma.task.findUnique({
+    where: { id },
+    select: { id: true, title: true, assigneeId: true, status: true },
+  });
   await prisma.task.delete({ where: { id } });
-  await audit(author.id, "TASK_DELETE", "Task", id);
+  await audit(author.id, "TASK_DELETE", "Task", id, {
+    title: existing?.title ?? "",
+    assigneeId: existing?.assigneeId ?? "",
+    previousStatus: existing?.status ?? "",
+    actorRole: author.role,
+  });
 
   return ok({ deleted: id });
 });

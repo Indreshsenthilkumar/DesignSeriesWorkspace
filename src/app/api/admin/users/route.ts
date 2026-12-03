@@ -131,7 +131,12 @@ export const PATCH = handler(async (request: Request) => {
 
   const target = await prisma.user.findUnique({
     where: { id },
-    select: { id: true, name: true, email: true, role: true },
+    select: {
+      id: true, name: true, email: true, department: true, year: true,
+      mobile: true, domain: true, mentorName: true, gender: true, legend: true,
+      designation: true, linkedin: true, github: true, role: true, systemStatus: true,
+      portalNavDisabled: true, rewardPointsEnabled: true,
+    },
   });
   if (!target) return fail("That account no longer exists.", 404);
 
@@ -153,14 +158,33 @@ export const PATCH = handler(async (request: Request) => {
     data.email = normalizedEmail;
   }
 
+  const previousValues: Record<string, unknown> = {};
+  const newValues: Record<string, unknown> = {};
+  const changedFields: string[] = [];
+
+  for (const [k, nextVal] of Object.entries(data)) {
+    const prevVal = target[k as keyof typeof target];
+    if (prevVal !== undefined && prevVal !== nextVal) {
+      changedFields.push(k);
+      previousValues[k] = prevVal;
+      newValues[k] = nextVal;
+    }
+  }
+
   if (resetPassword) {
     data.passwordHash = await hashPassword(resetPassword);
     data.mustChangePassword = true;
+    changedFields.push("password");
   }
 
   await prisma.user.update({ where: { id }, data });
   await audit(admin.id, "USER_UPDATE", "User", id, {
-    fields: Object.keys(data),
+    initiatedBy: admin.id === id ? "SELF_ADMIN" : "ADMIN",
+    actorRole: admin.role,
+    fields: Object.keys(data).filter((k) => k !== "passwordHash"),
+    changedFields,
+    previousValues,
+    newValues,
     passwordReset: Boolean(resetPassword),
   });
 

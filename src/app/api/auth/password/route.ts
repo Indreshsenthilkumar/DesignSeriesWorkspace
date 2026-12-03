@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
 import { hashPassword, requireApiUser, verifyPassword } from "@/lib/auth";
+import { parseUserAgent } from "@/lib/device";
 import { prisma } from "@/lib/prisma";
 
 const schema = z
@@ -42,7 +43,11 @@ export const POST = handler(async (request: Request) => {
     data: { passwordHash: await hashPassword(newPassword), mustChangePassword: false },
   });
 
-  await audit(user.id, "PASSWORD_CHANGE", "User", user.id);
+  await audit(user.id, "PASSWORD_CHANGE", "User", user.id, {
+    initiatedBy: "USER",
+    actorRole: user.role,
+    ...parseUserAgent(request.headers.get("user-agent")),
+  });
 
   return ok({ changed: true });
 });

@@ -189,7 +189,7 @@ export const PUT = handler(async (request: Request) => {
   // Check previous hours to handle reward points adjustment
   const existingRows = await prisma.attendance.findMany({
     where: { userId, date },
-    select: { id: true, hour: true },
+    select: { id: true, hour: true, status: true, reason: true },
   });
   const hadFullDay = existingRows.length >= ATTENDANCE_HOURS.length;
   const uniqueHours = Array.from(new Set(hours)).sort((a, b) => a - b);
@@ -249,9 +249,16 @@ export const PUT = handler(async (request: Request) => {
   });
 
   await audit(caller.id, isSelf ? "ATTENDANCE_USER_EDIT" : "ATTENDANCE_MANUAL", "Attendance", `${userId}:${date}`, {
+    userId,
+    date,
+    previousHours: existingRows.map((r) => r.hour).sort((a, b) => a - b),
+    previousStatus: existingRows[0]?.status ?? null,
+    previousReason: existingRows[0]?.reason ?? "",
     hours: uniqueHours,
     status: isSelf ? "PRESENT" : status,
+    reason: reason.trim() || (isSelf ? "Missed OTP Attendance Log" : "Added by admin"),
     isSelf,
+    actorRole: caller.role,
   });
 
   return ok({ userId, date, hours: uniqueHours, status });
