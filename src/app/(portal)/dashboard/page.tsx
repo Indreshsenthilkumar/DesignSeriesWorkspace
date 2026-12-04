@@ -698,7 +698,7 @@ async function MentorDashboard({
                         {truncate(item.body, 96)}
                       </span>
                       <span className="mt-1.5 block text-[10.5px] font-medium" style={{ color: "var(--text-faint)" }}>
-                        {relativeTime(item.createdAt)} · {item.author.name.split(" ")[0]}
+                        {relativeTime(item.createdAt)} · {item.read ? "Read" : "Unread"}
                       </span>
                     </Link>
                   </li>
@@ -1102,7 +1102,7 @@ async function StudentDashboard({
                         {truncate(item.body, 96)}
                       </span>
                       <span className="mt-1.5 block text-[10.5px] font-medium" style={{ color: "var(--text-faint)" }}>
-                        {relativeTime(item.createdAt)} · {item.author.name.split(" ")[0]}
+                        {relativeTime(item.createdAt)} · {item.read ? "Read" : "Unread"}
                       </span>
                     </Link>
                   </li>

@@ -3,10 +3,11 @@ import type { Metadata } from "next";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { requirePermission } from "@/lib/auth";
+import { doesUserMatchTargets, parseAudienceTargets, summarizeAudienceTargets } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
 import { filterOptions } from "@/lib/queries";
 
-import { AnnouncementConsole, type PublishedRow } from "./AnnouncementConsole";
+import { AnnouncementConsole, type AudienceMember, type PublishedRow } from "./AnnouncementConsole";
 
 export const metadata: Metadata = { title: "Announcements" };
 export const dynamic = "force-dynamic";
@@ -14,47 +15,78 @@ export const dynamic = "force-dynamic";
 export default async function ConsoleAnnouncementsPage() {
   await requirePermission("permNotifications");
 
-  const [notifications, options, audienceSize] = await Promise.all([
+  const [notifications, options, activeUsers] = await Promise.all([
     prisma.notification.findMany({
       orderBy: [{ pinned: "desc" }, { createdAt: "desc" }],
       take: 80,
       select: {
-        id: true, title: true, body: true, category: true, audience: true,
-        audienceValue: true, pinned: true, link: true, createdAt: true,
+        id: true,
+        title: true,
+        body: true,
+        category: true,
+        audience: true,
+        audienceValue: true,
+        audienceTargets: true,
+        pinned: true,
+        link: true,
+        createdAt: true,
         author: { select: { name: true } },
         _count: { select: { reads: true } },
       },
     }),
     filterOptions(),
-    prisma.user.count({ where: { systemStatus: "ACTIVE" } }),
+    prisma.user.findMany({
+      where: { systemStatus: "ACTIVE" },
+      orderBy: [{ name: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        rollNo: true,
+        department: true,
+        year: true,
+        domain: true,
+        role: true,
+      },
+    }),
   ]);
 
-  const rows: PublishedRow[] = notifications.map((item) => ({
-    id: item.id,
-    title: item.title,
-    body: item.body,
-    category: item.category,
-    audience: item.audience,
-    audienceValue: item.audienceValue,
-    pinned: item.pinned,
-    link: item.link,
-    createdAt: item.createdAt.toISOString(),
-    authorName: item.author.name,
-    readCount: item._count.reads,
-  }));
+  const members: AudienceMember[] = activeUsers;
 
+  const rows: PublishedRow[] = notifications.map((item) => {
+    const targets = parseAudienceTargets(item);
+    const targetedCount = members.filter((u) => doesUserMatchTargets(u, targets)).length;
+    const summaryInfo = summarizeAudienceTargets(targets);
+
+    return {
+      id: item.id,
+      title: item.title,
+      body: item.body,
+      category: item.category,
+      audience: item.audience,
+      audienceValue: item.audienceValue,
+      audienceTargets: targets,
+      audienceSummary: summaryInfo.summary,
+      pinned: item.pinned,
+      link: item.link,
+      createdAt: item.createdAt.toISOString(),
+      authorName: item.author.name,
+      readCount: item._count.reads,
+      targetCount: Math.max(targetedCount, item._count.reads),
+    };
+  });
+
+  const audienceSize = members.length;
   const pinned = rows.filter((r) => r.pinned).length;
+  const totalTargeted = rows.reduce((sum, r) => sum + r.targetCount, 0);
   const totalReads = rows.reduce((sum, r) => sum + r.readCount, 0);
   const avgReadRate =
-    rows.length > 0 && audienceSize > 0
-      ? Math.round((totalReads / (rows.length * audienceSize)) * 100)
-      : 0;
+    totalTargeted > 0 ? Math.min(100, Math.round((totalReads / totalTargeted) * 100)) : 0;
 
   return (
     <div>
       <PageHeader
         title="Announcements"
-        description="Publish notices to the whole programme or to a single year, domain or role. Everything you publish is live the moment you hit publish — read receipts are tracked per student."
+        description="Publish notices to everyone, combine multiple years, domains, or roles, or target specific students — and inspect live read & unread receipts."
       />
 
       <StatGrid>
@@ -66,13 +98,14 @@ export default async function ConsoleAnnouncementsPage() {
           value={`${avgReadRate}%`}
           icon="eye"
           tone={avgReadRate >= 60 ? "green" : avgReadRate >= 30 ? "amber" : "red"}
-          caption="Across everything published"
+          caption="Across targeted recipients"
         />
       </StatGrid>
 
       <AnnouncementConsole
         published={rows}
         options={{ years: options.years, domains: options.domains }}
+        members={members}
         audienceSize={audienceSize}
       />
     </div>

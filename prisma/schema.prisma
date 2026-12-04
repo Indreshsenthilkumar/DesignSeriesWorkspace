@@ -182,18 +182,19 @@ model ActivityPass {
 }
 
 model Notification {
-  id            String             @id @default(cuid())
-  title         String
-  body          String
-  category      String             @default("GENERAL")
-  audience      String             @default("ALL")
-  audienceValue String             @default("")
-  pinned        Boolean            @default(false)
-  link          String             @default("")
-  authorId      String
-  createdAt     DateTime           @default(now())
-  author        User               @relation("NotificationAuthor", fields: [authorId], references: [id], onDelete: Cascade)
-  reads         NotificationRead[]
+  id              String             @id @default(cuid())
+  title           String
+  body            String
+  category        String             @default("GENERAL")
+  audience        String             @default("ALL")
+  audienceValue   String             @default("")
+  audienceTargets String             @default("")
+  pinned          Boolean            @default(false)
+  link            String             @default("")
+  authorId        String
+  createdAt       DateTime           @default(now())
+  author          User               @relation("NotificationAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  reads           NotificationRead[]
 
   @@index([createdAt])
 }

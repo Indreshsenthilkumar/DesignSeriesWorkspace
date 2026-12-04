@@ -1,19 +1,35 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, CardHeader } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/Field";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { ConfirmDialog, Modal } from "@/components/ui/Modal";
 import { MobileFAB } from "@/components/ui/MobileFAB";
 import { useToast } from "@/components/ui/Toast";
-import { NOTIFICATION_CATEGORY, ROLES, ROLE_LABEL } from "@/lib/constants";
+import { NOTIFICATION_CATEGORY, ROLES, ROLE_LABEL, type Role } from "@/lib/constants";
 import { relativeTime } from "@/lib/dates";
+import {
+  doesUserMatchTargets,
+  normalizeAudienceTargets,
+  type NotificationAudienceTargets,
+} from "@/lib/notifications";
+import { cn, shortYear, titleCase } from "@/lib/utils";
+
+export type AudienceMember = {
+  id: string;
+  name: string;
+  rollNo: string;
+  department: string;
+  year: string;
+  domain: string;
+  role: string;
+};
 
 export type PublishedRow = {
   id: string;
@@ -22,11 +38,27 @@ export type PublishedRow = {
   category: string;
   audience: string;
   audienceValue: string;
+  audienceTargets: NotificationAudienceTargets;
+  audienceSummary: string;
   pinned: boolean;
   link: string;
   createdAt: string;
   authorName: string;
   readCount: number;
+  targetCount: number;
+};
+
+type InfoPayload = {
+  id: string;
+  title: string;
+  createdAt: string;
+  audienceSummary: string;
+  totalTargeted: number;
+  readCount: number;
+  unreadCount: number;
+  readRate: number;
+  readUsers: Array<AudienceMember & { readAt: string }>;
+  unreadUsers: AudienceMember[];
 };
 
 const CATEGORY_ICON: Record<string, IconName> = {
@@ -45,22 +77,59 @@ const CATEGORY_TONE: Record<string, "blue" | "red" | "amber" | "green" | "slate"
   RESULT: "blue",
 };
 
+function formatReadTime(iso: string): string {
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(new Date(iso));
+}
+
 export function AnnouncementConsole({
   published,
   options,
+  members,
   audienceSize,
 }: {
   published: PublishedRow[];
   options: { years: string[]; domains: string[] };
-  /** Total active accounts, used for the read-rate figure. */
+  members: AudienceMember[];
   audienceSize: number;
 }) {
   const router = useRouter();
   const toast = useToast();
 
   const [composing, setComposing] = useState(false);
+  const [editing, setEditing] = useState<PublishedRow | null>(null);
+  const [infoItem, setInfoItem] = useState<PublishedRow | null>(null);
   const [deleting, setDeleting] = useState<PublishedRow | null>(null);
   const [busy, setBusy] = useState(false);
+  const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+
+  const menuContainerRef = useRef<HTMLUListElement>(null);
+
+  // Close open 3-dot dropdown on outside click or Escape
+  useEffect(() => {
+    if (!menuOpenId) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest(`[data-notif-menu="${menuOpenId}"]`)) {
+        setMenuOpenId(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpenId(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpenId]);
 
   const remove = async () => {
     if (!deleting) return;
@@ -106,17 +175,30 @@ export function AnnouncementConsole({
           }
         />
       ) : (
-        <ul className="flex flex-col gap-2.5">
+        <ul ref={menuContainerRef} className="flex flex-col gap-3">
           {published.map((item) => {
             const tone = CATEGORY_TONE[item.category] ?? "blue";
-            const readRate = audienceSize > 0 ? Math.round((item.readCount / audienceSize) * 100) : 0;
+            const denom = item.targetCount || audienceSize;
+            const readRate = denom > 0 ? Math.min(100, Math.round((item.readCount / denom) * 100)) : 0;
+            const isMenuOpen = menuOpenId === item.id;
 
             return (
-              <li key={item.id} data-accent={tone} className="surface-flat overflow-hidden">
+              <li
+                key={item.id}
+                data-accent={tone}
+                className={cn(
+                  "surface-flat relative rounded-[14px] border transition-colors",
+                  isMenuOpen && "z-30"
+                )}
+                style={{ borderColor: "var(--line-default)" }}
+              >
                 <div className="flex items-stretch">
-                  <span className="w-[3px] shrink-0" style={{ background: "var(--tone)" }} />
+                  <span
+                    className="w-[3.5px] shrink-0 rounded-l-[14px]"
+                    style={{ background: "var(--tone)" }}
+                  />
                   <div className="min-w-0 flex-1 p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex items-start justify-between gap-2">
                       <div className="flex min-w-0 items-start gap-3">
                         <span
                           className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px]"
@@ -132,18 +214,79 @@ export function AnnouncementConsole({
                             {item.pinned ? <Badge tone="amber" icon="pin">Pinned</Badge> : null}
                           </div>
                           <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-faint)" }}>
-                            {item.authorName} · {relativeTime(item.createdAt)}
+                            {item.authorName} · <span suppressHydrationWarning>{relativeTime(item.createdAt)}</span>
                           </p>
                         </div>
                       </div>
 
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        icon="trash"
-                        onClick={() => setDeleting(item)}
-                        aria-label="Delete announcement"
-                      />
+                      {/* Top-Right 3-Dot Action Menu */}
+                      <div className="relative shrink-0" data-notif-menu={item.id}>
+                        <button
+                          type="button"
+                          onClick={() => setMenuOpenId(isMenuOpen ? null : item.id)}
+                          aria-label="Announcement options"
+                          aria-expanded={isMenuOpen}
+                          aria-haspopup="menu"
+                          className={cn(
+                            "grid h-8 w-8 place-items-center rounded-full border transition-colors cursor-pointer",
+                            isMenuOpen
+                              ? "border-[var(--color-brand-blue)] bg-[var(--color-brand-blue-050)] text-[var(--color-brand-blue)] dark:bg-blue-950/40"
+                              : "border-transparent text-[var(--text-muted)] hover:bg-[var(--surface-inset)] hover:text-[var(--text-strong)]"
+                          )}
+                        >
+                          <Icon name="more" className="h-4 w-4" />
+                        </button>
+
+                        {isMenuOpen ? (
+                          <div
+                            role="menu"
+                            className="absolute right-0 top-9 z-40 w-52 overflow-hidden rounded-2xl border py-1.5 shadow-lg"
+                            style={{
+                              background: "var(--surface-raised)",
+                              borderColor: "var(--line-default)",
+                              boxShadow: "var(--shadow-pop)",
+                            }}
+                          >
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenuOpenId(null);
+                                setEditing(item);
+                              }}
+                              className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[12.5px] font-semibold text-[var(--text-strong)] hover:bg-[var(--surface-inset)] transition-colors cursor-pointer"
+                            >
+                              <Icon name="edit" className="h-3.5 w-3.5 text-[var(--color-brand-blue)]" />
+                              Edit announcement
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenuOpenId(null);
+                                setInfoItem(item);
+                              }}
+                              className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[12.5px] font-semibold text-[var(--text-strong)] hover:bg-[var(--surface-inset)] transition-colors cursor-pointer"
+                            >
+                              <Icon name="info" className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                              Info (Read &amp; Unread list)
+                            </button>
+                            <div className="my-1 border-t" style={{ borderColor: "var(--line-soft)" }} />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenuOpenId(null);
+                                setDeleting(item);
+                              }}
+                              className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[12.5px] font-semibold text-[var(--color-brand-red)] hover:bg-rose-500/10 transition-colors cursor-pointer"
+                            >
+                              <Icon name="trash" className="h-3.5 w-3.5" />
+                              Delete
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
                     </div>
 
                     <p className="mt-2.5 whitespace-pre-wrap break-words text-[12.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
@@ -153,13 +296,18 @@ export function AnnouncementConsole({
                     <div className="mt-3 flex flex-wrap items-center gap-1.5">
                       <Badge tone={tone}>{item.category.toLowerCase()}</Badge>
                       <Badge tone="slate" icon="users">
-                        {item.audience === "ALL"
-                          ? "Everyone"
-                          : `${item.audience.toLowerCase()}: ${item.audienceValue.replace(/â\x80\x93|â€\s*|â€“/g, "–").replace(/Â·/g, "·")}`}
+                        {item.audienceSummary.replace(/â\x80\x93|â€\s*|â€“/g, "–").replace(/Â·/g, "·")} ({denom})
                       </Badge>
-                      <Badge tone={readRate >= 60 ? "green" : readRate >= 25 ? "amber" : "slate"} icon="eye">
-                        {item.readCount} read{audienceSize > 0 ? ` · ${readRate}%` : ""}
-                      </Badge>
+                      <button
+                        type="button"
+                        onClick={() => setInfoItem(item)}
+                        className="cursor-pointer transition-opacity hover:opacity-85"
+                        title="View Read & Unread list"
+                      >
+                        <Badge tone={readRate >= 60 ? "green" : readRate >= 25 ? "amber" : "slate"} icon="eye">
+                          {item.readCount}/{denom} read · {readRate}%
+                        </Badge>
+                      </button>
                       {item.link ? (
                         <a
                           href={item.link}
@@ -181,7 +329,31 @@ export function AnnouncementConsole({
         </ul>
       )}
 
-      {composing ? <ComposeDialog options={options} onClose={() => setComposing(false)} /> : null}
+      {composing ? (
+        <AnnouncementEditorDialog
+          mode="create"
+          options={options}
+          members={members}
+          onClose={() => setComposing(false)}
+        />
+      ) : null}
+
+      {editing ? (
+        <AnnouncementEditorDialog
+          mode="edit"
+          initial={editing}
+          options={options}
+          members={members}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
+
+      {infoItem ? (
+        <AnnouncementInfoModal
+          announcement={infoItem}
+          onClose={() => setInfoItem(null)}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={Boolean(deleting)}
@@ -200,56 +372,312 @@ export function AnnouncementConsole({
 }
 
 // ---------------------------------------------------------------------------
+// Info Modal: Read List & Unread List
+// ---------------------------------------------------------------------------
 
-function ComposeDialog({
-  options,
+function AnnouncementInfoModal({
+  announcement,
   onClose,
 }: {
+  announcement: PublishedRow;
+  onClose: () => void;
+}) {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [data, setData] = useState<InfoPayload | null>(null);
+  const [tab, setTab] = useState<"READ" | "UNREAD">("READ");
+  const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError("");
+    fetch(`/api/notifications?infoId=${encodeURIComponent(announcement.id)}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((payload) => {
+        if (!active) return;
+        if (!payload.ok) {
+          setError(payload.error || "Could not load read receipts.");
+        } else {
+          setData(payload.data as InfoPayload);
+        }
+      })
+      .catch(() => {
+        if (active) setError("Network issue while fetching receipt details.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [announcement.id]);
+
+  const filteredList = useMemo(() => {
+    if (!data) return [];
+    const q = query.trim().toLowerCase();
+    const list = tab === "READ" ? data.readUsers : data.unreadUsers;
+    if (!q) return list;
+    return list.filter((u) =>
+      `${u.name} ${u.rollNo} ${u.domain} ${u.year}`.toLowerCase().includes(q)
+    );
+  }, [data, tab, query]);
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={`Delivery & Read Info: ${announcement.title}`}
+      description={data ? `Audience: ${data.audienceSummary}` : "Loading targeted recipient receipts…"}
+      footer={
+        <Button variant="secondary" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      {loading ? (
+        <div className="flex items-center justify-center py-10 gap-2 text-[13px] text-[var(--text-muted)]">
+          <Icon name="spinner" className="h-4 w-4 animate-spin text-[var(--color-brand-blue)]" />
+          Loading read &amp; unread lists…
+        </div>
+      ) : error || !data ? (
+        <div className="rounded-xl border border-rose-300 bg-rose-500/10 p-4 text-[13px] text-rose-600 dark:text-rose-300">
+          {error || "Could not load announcement details."}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          {/* Summary Stats Strip */}
+          <div
+            className="rounded-2xl border p-3.5 sm:p-4"
+            style={{ borderColor: "var(--line-soft)", background: "var(--surface-inset)" }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone="blue" icon="users">{data.totalTargeted} Targeted</Badge>
+                <Badge tone="green" icon="check-circle">{data.readCount} Read</Badge>
+                <Badge tone={data.unreadCount > 0 ? "amber" : "slate"} icon="clock">
+                  {data.unreadCount} Unread
+                </Badge>
+              </div>
+              <span className="text-[13px] font-bold text-[var(--text-strong)] tabular-nums">
+                {data.readRate}% read rate
+              </span>
+            </div>
+            <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full" style={{ background: "var(--surface-sunken)" }}>
+              <div
+                className="h-full rounded-full transition-all"
+                style={{
+                  width: `${data.readRate}%`,
+                  background: data.readRate >= 60 ? "var(--color-brand-green)" : "var(--color-brand-blue)",
+                }}
+              />
+            </div>
+          </div>
+
+          {/* Tabs + Search */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div
+              className="inline-flex rounded-xl border p-0.5 self-start"
+              style={{ borderColor: "var(--line-default)", background: "var(--surface-inset)" }}
+            >
+              <button
+                type="button"
+                onClick={() => setTab("READ")}
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-[10px] px-3 text-[12px] font-semibold transition-all cursor-pointer",
+                  tab === "READ"
+                    ? "bg-[var(--surface-raised)] text-emerald-600 dark:text-emerald-400 shadow-xs"
+                    : "text-[var(--text-muted)]"
+                )}
+              >
+                <Icon name="check-circle" className="h-3.5 w-3.5" />
+                Read ({data.readCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("UNREAD")}
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-[10px] px-3 text-[12px] font-semibold transition-all cursor-pointer",
+                  tab === "UNREAD"
+                    ? "bg-[var(--surface-raised)] text-amber-600 dark:text-amber-400 shadow-xs"
+                    : "text-[var(--text-muted)]"
+                )}
+              >
+                <Icon name="clock" className="h-3.5 w-3.5" />
+                Unread ({data.unreadCount})
+              </button>
+            </div>
+
+            <div className="min-w-[180px] flex-1 sm:max-w-xs">
+              <Input
+                icon="search"
+                placeholder="Search student or roll no…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {/* Recipient List */}
+          {filteredList.length === 0 ? (
+            <EmptyState
+              compact
+              icon={tab === "READ" ? "eye" : "check-circle"}
+              title={tab === "READ" ? "No readers match" : "Everyone has read this notice"}
+            />
+          ) : (
+            <ul
+              className="divide-y divide-[var(--line-soft)] rounded-2xl border max-h-[340px] overflow-y-auto"
+              style={{ borderColor: "var(--line-soft)", background: "var(--surface-sunken)" }}
+            >
+              {filteredList.map((u) => {
+                const readAt = "readAt" in u ? (u as AudienceMember & { readAt: string }).readAt : null;
+                return (
+                  <li key={u.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <Avatar name={u.name} seed={u.id} size={32} />
+                      <div className="min-w-0">
+                        <p className="truncate text-[12.5px] font-bold text-[var(--text-strong)]">
+                          {titleCase(u.name)}
+                        </p>
+                        <p className="truncate text-[11px] text-[var(--text-muted)]">
+                          {u.rollNo}
+                          {u.domain ? ` · ${u.domain}` : ""}
+                          {u.year ? ` · ${shortYear(u.year)}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                    {readAt ? (
+                      <span className="shrink-0 text-right text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                        {formatReadTime(readAt)}
+                      </span>
+                    ) : (
+                      <Badge tone="amber" className="shrink-0">Unread</Badge>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Compose / Edit Modal with Multi-Category & Specific Student Audience Picker
+// ---------------------------------------------------------------------------
+
+function AnnouncementEditorDialog({
+  mode,
+  initial,
+  options,
+  members,
+  onClose,
+}: {
+  mode: "create" | "edit";
+  initial?: PublishedRow;
   options: { years: string[]; domains: string[] };
+  members: AudienceMember[];
   onClose: () => void;
 }) {
   const router = useRouter();
   const toast = useToast();
 
-  const [form, setForm] = useState({
-    title: "",
-    body: "",
-    category: "GENERAL",
-    audience: "ALL",
-    audienceValue: "",
-    pinned: false,
-    link: "",
-  });
+  const initialTargets = normalizeAudienceTargets(initial?.audienceTargets);
+
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [body, setBody] = useState(initial?.body ?? "");
+  const [category, setCategory] = useState(initial?.category ?? "GENERAL");
+  const [link, setLink] = useState(initial?.link ?? "");
+  const [pinned, setPinned] = useState(initial?.pinned ?? false);
+
+  const [targetAll, setTargetAll] = useState<boolean>(initial ? Boolean(initialTargets.all) : true);
+  const [selectedYears, setSelectedYears] = useState<string[]>(initialTargets.years ?? []);
+  const [selectedDomains, setSelectedDomains] = useState<string[]>(initialTargets.domains ?? []);
+  const [selectedRoles, setSelectedRoles] = useState<string[]>(initialTargets.roles ?? []);
+  const [selectedUserIds, setSelectedUserIds] = useState<string[]>(initialTargets.userIds ?? []);
+  const [studentQuery, setStudentQuery] = useState("");
+
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
-  const publish = async () => {
+  const currentTargets: NotificationAudienceTargets = useMemo(
+    () =>
+      targetAll
+        ? { all: true, years: [], domains: [], roles: [], userIds: [] }
+        : {
+            all: false,
+            years: selectedYears,
+            domains: selectedDomains,
+            roles: selectedRoles,
+            userIds: selectedUserIds,
+          },
+    [targetAll, selectedYears, selectedDomains, selectedRoles, selectedUserIds]
+  );
+
+  const matchedCount = useMemo(
+    () => members.filter((u) => doesUserMatchTargets(u, currentTargets)).length,
+    [members, currentTargets]
+  );
+
+  const filteredMembers = useMemo(() => {
+    const q = studentQuery.trim().toLowerCase();
+    if (!q) return members.slice(0, 60);
+    return members
+      .filter((m) => `${m.name} ${m.rollNo} ${m.domain} ${m.year}`.toLowerCase().includes(q))
+      .slice(0, 60);
+  }, [members, studentQuery]);
+
+  const toggleVal = (list: string[], setList: (next: string[]) => void, value: string) => {
+    setList(list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
+  };
+
+  const save = async () => {
     const next: Record<string, string> = {};
-    if (form.title.trim().length < 4) next.title = "Give the announcement a title.";
-    if (form.body.trim().length < 10) next.body = "Write the announcement body.";
-    if (form.audience !== "ALL" && !form.audienceValue) next.audienceValue = "Choose which cohort this goes to.";
-    if (form.link && !/^https?:\/\//i.test(form.link)) next.link = "Links must start with http:// or https://";
+    if (title.trim().length < 4) next.title = "Give the announcement a title (min 4 characters).";
+    if (body.trim().length < 10) next.body = "Write the announcement body (min 10 characters).";
+    if (
+      !targetAll &&
+      selectedYears.length === 0 &&
+      selectedDomains.length === 0 &&
+      selectedRoles.length === 0 &&
+      selectedUserIds.length === 0
+    ) {
+      next.audience = "Choose at least one year, domain, role, or specific student.";
+    }
+    if (link.trim() && !/^https?:\/\//i.test(link.trim())) {
+      next.link = "Links must start with http:// or https://";
+    }
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 
     setSaving(true);
     try {
       const response = await fetch("/api/notifications", {
-        method: "POST",
+        method: mode === "edit" ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...form,
-          title: form.title.trim(),
-          body: form.body.trim(),
-          link: form.link.trim(),
+          ...(mode === "edit" && initial ? { id: initial.id } : {}),
+          title: title.trim(),
+          body: body.trim(),
+          category,
+          pinned,
+          link: link.trim(),
+          audienceTargets: currentTargets,
         }),
       });
       const payload = await response.json();
       if (!payload.ok) {
-        toast.error("Could not publish", payload.error);
+        toast.error(mode === "edit" ? "Could not update" : "Could not publish", payload.error);
         return;
       }
-      toast.success("Announcement published", "It is live on every matching dashboard now.");
+      toast.success(
+        mode === "edit" ? "Announcement updated" : "Announcement published",
+        mode === "edit" ? "Changes are now live." : `Delivered to ${matchedCount} matching recipients.`
+      );
       onClose();
       router.refresh();
     } catch {
@@ -259,23 +687,24 @@ function ComposeDialog({
     }
   };
 
-  const audienceChoices =
-    form.audience === "YEAR" ? options.years : form.audience === "DOMAIN" ? options.domains : form.audience === "ROLE" ? [...ROLES] : [];
-
   return (
     <Modal
       open
       onClose={onClose}
       size="lg"
-      title="New announcement"
-      description="This goes live immediately. There is no draft state — write it, then publish it."
+      title={mode === "edit" ? "Edit announcement" : "New announcement"}
+      description={
+        mode === "edit"
+          ? "Update notice content, category, or target audience."
+          : "Select Everyone or combine multiple years, domains, roles, and specific students."
+      }
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button onClick={publish} loading={saving} icon={saving ? undefined : "bell"}>
-            Publish
+          <Button onClick={save} loading={saving} icon={saving ? undefined : mode === "edit" ? "check" : "bell"}>
+            {mode === "edit" ? "Save changes" : "Publish"}
           </Button>
         </>
       }
@@ -284,8 +713,8 @@ function ComposeDialog({
         <Field label="Title" htmlFor="a-title" required error={errors.title}>
           <Input
             id="a-title"
-            value={form.title}
-            onChange={(e) => setForm({ ...form, title: e.target.value })}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
             placeholder="e.g. Sprint 4 review — Friday 4:30 PM"
             invalid={Boolean(errors.title)}
           />
@@ -296,80 +725,240 @@ function ComposeDialog({
           htmlFor="a-body"
           required
           error={errors.body}
-          hint={`${form.body.length}/4000`}
-          help="Lead with what the reader has to do, then the detail."
+          hint={`${body.length}/4000`}
+          help="Line breaks and spacing are preserved cleanly for readers."
         >
           <Textarea
             id="a-body"
-            value={form.body}
-            onChange={(e) => setForm({ ...form, body: e.target.value.slice(0, 4000) })}
-            rows={6}
-            placeholder="Every domain presents a five-minute walkthrough of what shipped this sprint. Bring a working build, not slides."
+            value={body}
+            onChange={(e) => setBody(e.target.value.slice(0, 4000))}
+            rows={5}
+            placeholder="Write the announcement details…"
             invalid={Boolean(errors.body)}
           />
         </Field>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Category" htmlFor="a-category" help="Sets the colour and icon students see.">
-            <Select id="a-category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
-              {NOTIFICATION_CATEGORY.map((category) => (
-                <option key={category} value={category}>
-                  {category.charAt(0)}
-                  {category.slice(1).toLowerCase()}
+          <Field label="Category" htmlFor="a-category">
+            <Select id="a-category" value={category} onChange={(e) => setCategory(e.target.value)}>
+              {NOTIFICATION_CATEGORY.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat.charAt(0)}
+                  {cat.slice(1).toLowerCase()}
                 </option>
               ))}
             </Select>
           </Field>
 
-          <Field label="Audience" htmlFor="a-audience">
-            <Select
-              id="a-audience"
-              value={form.audience}
-              onChange={(e) => setForm({ ...form, audience: e.target.value, audienceValue: "" })}
-            >
-              <option value="ALL">Everyone in the programme</option>
-              <option value="YEAR">A specific year / batch</option>
-              <option value="DOMAIN">A specific domain</option>
-              <option value="ROLE">A specific role</option>
-            </Select>
+          <Field label="Optional Resource Link" htmlFor="a-link" error={errors.link}>
+            <Input
+              id="a-link"
+              icon="link"
+              value={link}
+              onChange={(e) => setLink(e.target.value)}
+              placeholder="https://..."
+              invalid={Boolean(errors.link)}
+            />
           </Field>
         </div>
 
-        {form.audience !== "ALL" ? (
-          <Field label="Which one?" htmlFor="a-audience-value" required error={errors.audienceValue}>
-            <Select
-              id="a-audience-value"
-              value={form.audienceValue}
-              onChange={(e) => setForm({ ...form, audienceValue: e.target.value })}
-              invalid={Boolean(errors.audienceValue)}
-            >
-              <option value="">Choose…</option>
-              {audienceChoices.map((choice) => (
-                <option key={choice} value={choice}>
-                  {form.audience === "ROLE" ? ROLE_LABEL[choice as keyof typeof ROLE_LABEL] ?? choice : choice}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        ) : null}
+        {/* Multi-Category & Specific Student Target Audience Picker */}
+        <div
+          className="rounded-2xl border p-3.5 sm:p-4 flex flex-col gap-3"
+          style={{ borderColor: errors.audience ? "var(--color-brand-red)" : "var(--line-default)", background: "var(--surface-inset)" }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[13px] font-bold text-[var(--text-strong)]">Target Audience</p>
+              <p className="text-[11.5px] text-[var(--text-muted)]">
+                Combine any years, domains, roles, and specific students (recipients matching any rule will receive it).
+              </p>
+            </div>
+            <Badge tone="blue" icon="users">
+              {matchedCount} recipients
+            </Badge>
+          </div>
 
-        <Field label="Link (optional)" htmlFor="a-link" error={errors.link}>
-          <Input
-            id="a-link"
-            type="url"
-            icon="link"
-            value={form.link}
-            onChange={(e) => setForm({ ...form, link: e.target.value })}
-            placeholder="https://…"
-            invalid={Boolean(errors.link)}
-          />
-        </Field>
+          <div
+            className="inline-flex rounded-xl border p-0.5 self-start"
+            style={{ borderColor: "var(--line-default)", background: "var(--surface-raised)" }}
+          >
+            <button
+              type="button"
+              onClick={() => setTargetAll(true)}
+              className={cn(
+                "h-8 rounded-[10px] px-3 text-[12px] font-semibold transition-all cursor-pointer",
+                targetAll ? "bg-[var(--color-brand-blue)] text-white" : "text-[var(--text-muted)]"
+              )}
+            >
+              Everyone ({members.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTargetAll(false)}
+              className={cn(
+                "h-8 rounded-[10px] px-3 text-[12px] font-semibold transition-all cursor-pointer",
+                !targetAll ? "bg-[var(--color-brand-blue)] text-white" : "text-[var(--text-muted)]"
+              )}
+            >
+              Custom Categories &amp; Students
+            </button>
+          </div>
+
+          {!targetAll ? (
+            <div className="flex flex-col gap-3.5 pt-1">
+              {/* Years Multi-Select */}
+              <div>
+                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
+                  Years / Batches {selectedYears.length > 0 ? `(${selectedYears.length})` : ""}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {options.years.map((y) => {
+                    const active = selectedYears.includes(y);
+                    return (
+                      <button
+                        key={y}
+                        type="button"
+                        onClick={() => toggleVal(selectedYears, setSelectedYears, y)}
+                        className={cn(
+                          "rounded-full border px-3 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer",
+                          active
+                            ? "border-[var(--color-brand-blue)] bg-[var(--color-brand-blue)] text-white"
+                            : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-muted)] hover:border-[var(--color-brand-blue)]"
+                        )}
+                      >
+                        {shortYear(y)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Domains Multi-Select */}
+              <div>
+                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
+                  Domains {selectedDomains.length > 0 ? `(${selectedDomains.length})` : ""}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {options.domains.map((d) => {
+                    const active = selectedDomains.includes(d);
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => toggleVal(selectedDomains, setSelectedDomains, d)}
+                        className={cn(
+                          "rounded-full border px-3 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer",
+                          active
+                            ? "border-[var(--color-brand-blue)] bg-[var(--color-brand-blue)] text-white"
+                            : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-muted)] hover:border-[var(--color-brand-blue)]"
+                        )}
+                      >
+                        {d}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Roles Multi-Select */}
+              <div>
+                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
+                  Roles {selectedRoles.length > 0 ? `(${selectedRoles.length})` : ""}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {ROLES.map((r) => {
+                    const active = selectedRoles.includes(r);
+                    return (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => toggleVal(selectedRoles, setSelectedRoles, r)}
+                        className={cn(
+                          "rounded-full border px-3 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer",
+                          active
+                            ? "border-[var(--color-brand-blue)] bg-[var(--color-brand-blue)] text-white"
+                            : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-muted)] hover:border-[var(--color-brand-blue)]"
+                        )}
+                      >
+                        {ROLE_LABEL[r as Role] ?? r}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Specific Students Picker */}
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
+                    Specific Students / Members ({selectedUserIds.length} selected)
+                  </p>
+                  {selectedUserIds.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedUserIds([])}
+                      className="text-[11px] font-semibold text-[var(--color-brand-blue)] hover:underline cursor-pointer"
+                    >
+                      Clear students
+                    </button>
+                  ) : null}
+                </div>
+
+                <Input
+                  icon="search"
+                  placeholder="Search specific student by name, roll no, or domain…"
+                  value={studentQuery}
+                  onChange={(e) => setStudentQuery(e.target.value)}
+                />
+
+                <div
+                  className="mt-2 max-h-44 overflow-y-auto rounded-xl border divide-y divide-[var(--line-soft)]"
+                  style={{ borderColor: "var(--line-default)", background: "var(--surface-raised)" }}
+                >
+                  {filteredMembers.length === 0 ? (
+                    <p className="p-3 text-[12px] text-[var(--text-faint)]">No matching members found.</p>
+                  ) : (
+                    filteredMembers.map((m) => {
+                      const checked = selectedUserIds.includes(m.id);
+                      return (
+                        <label
+                          key={m.id}
+                          className="flex items-center justify-between gap-2 px-3 py-2 text-[12px] hover:bg-[var(--surface-inset)] cursor-pointer"
+                        >
+                          <span className="flex min-w-0 items-center gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleVal(selectedUserIds, setSelectedUserIds, m.id)}
+                              className="h-4 w-4 accent-[var(--color-brand-blue)] rounded"
+                            />
+                            <span className="truncate font-semibold text-[var(--text-strong)]">
+                              {titleCase(m.name)}
+                            </span>
+                            <span className="truncate text-[11px] text-[var(--text-muted)]">
+                              {m.rollNo} · {m.domain || shortYear(m.year)}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {errors.audience ? (
+            <p className="text-[12px] font-medium text-[var(--color-brand-red)]">{errors.audience}</p>
+          ) : null}
+        </div>
 
         <Checkbox
-          label="Pin this announcement"
-          description="Pinned announcements stay at the top of the feed until you unpin or delete them. Use it sparingly — pin everything and nothing stands out."
-          checked={form.pinned}
-          onChange={(e) => setForm({ ...form, pinned: e.target.checked })}
+          id="a-pinned"
+          checked={pinned}
+          onChange={(e) => setPinned(e.target.checked)}
+          label="Pin announcement to the top"
         />
       </div>
     </Modal>

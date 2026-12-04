@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { Badge } from "@/components/ui/Badge";
@@ -17,12 +17,9 @@ export type AnnouncementRow = {
   title: string;
   body: string;
   category: string;
-  audience: string;
-  audienceValue: string;
   pinned: boolean;
   link: string;
   createdAt: string;
-  authorName: string;
   read: boolean;
 };
 
@@ -50,13 +47,6 @@ const CATEGORY_LABEL: Record<string, string> = {
   RESULT: "Result",
 };
 
-function cleanDisplayText(val: string): string {
-  return (val || "")
-    .replace(/â\x80\x93|â€\s*|â€“/g, "–")
-    .replace(/Â·/g, "·")
-    .trim();
-}
-
 export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
   const router = useRouter();
   const toast = useToast();
@@ -66,35 +56,36 @@ export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
   const [marking, setMarking] = useState(false);
   const [locallyRead, setLocallyRead] = useState<Set<string>>(new Set());
 
-  const unread = items.filter((item) => !item.read && !locallyRead.has(item.id));
-
-  const filtered = useMemo(
-    () => (filter === "ALL" ? items : items.filter((item) => item.category === filter)),
-    [items, filter]
+  const unreadCount = useMemo(
+    () => items.filter((item) => !item.read && !locallyRead.has(item.id)).length,
+    [items, locallyRead]
   );
 
-  // Sync server layout badges on mount
-  useEffect(() => {
-    router.refresh();
-  }, [router]);
+  const filtered = useMemo(() => {
+    if (filter === "ALL") return items;
+    if (filter === "UNREAD") {
+      return items.filter((item) => !item.read && !locallyRead.has(item.id));
+    }
+    return items.filter((item) => item.category === filter);
+  }, [items, filter, locallyRead]);
 
-  // Opening an announcement marks it read — no separate "mark as read" click.
-  useEffect(() => {
-    if (!openId) return;
-    const item = items.find((i) => i.id === openId);
-    if (!item || item.read || locallyRead.has(openId)) return;
+  const handleToggle = (item: AnnouncementRow) => {
+    const nextOpen = openId === item.id ? null : item.id;
+    setOpenId(nextOpen);
 
-    setLocallyRead((current) => new Set(current).add(openId));
-    fetch("/api/notifications", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: openId }),
-    })
-      .then(() => router.refresh())
-      .catch(() => {
-        /* a failed read receipt is not worth interrupting the user for */
-      });
-  }, [openId, items, locallyRead, router]);
+    if (nextOpen && !item.read && !locallyRead.has(item.id)) {
+      setLocallyRead((current) => new Set(current).add(item.id));
+      fetch("/api/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id }),
+      })
+        .then(() => router.refresh())
+        .catch(() => {
+          /* ignore silent read-receipt errors */
+        });
+    }
+  };
 
   const markAll = async () => {
     setMarking(true);
@@ -130,18 +121,24 @@ export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="scrollbar-none -mx-4 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0">
           <Chip active={filter === "ALL"} onClick={() => setFilter("ALL")} label={`All (${items.length})`} />
+          <Chip
+            active={filter === "UNREAD"}
+            onClick={() => setFilter("UNREAD")}
+            label={`Unread (${unreadCount})`}
+            tone="blue"
+          />
           {NOTIFICATION_CATEGORY.filter((c) => counts.get(c)).map((category) => (
             <Chip
               key={category}
               active={filter === category}
               onClick={() => setFilter(category)}
-              label={`${category.charAt(0)}${category.slice(1).toLowerCase()} (${counts.get(category)})`}
+              label={`${CATEGORY_LABEL[category] ?? category} (${counts.get(category)})`}
               tone={CATEGORY_TONE[category]}
             />
           ))}
         </div>
 
-        {unread.length > 0 ? (
+        {unreadCount > 0 ? (
           <Button size="sm" variant="secondary" icon="check" loading={marking} onClick={markAll} className="ml-auto">
             Mark all read
           </Button>
@@ -151,8 +148,12 @@ export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
       {filtered.length === 0 ? (
         <EmptyState
           icon="bell"
-          title="Nothing here"
-          description="There are no announcements in this category yet."
+          title={filter === "UNREAD" ? "No unread announcements" : "Nothing here"}
+          description={
+            filter === "UNREAD"
+              ? "You have read all announcements."
+              : "There are no announcements in this category yet."
+          }
         />
       ) : (
         <ul className="flex flex-col gap-3">
@@ -161,33 +162,50 @@ export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
             const isOpen = openId === item.id;
             const tone = CATEGORY_TONE[item.category] ?? "blue";
             const previewText = item.body.replace(/\s+/g, " ").trim();
-            const audienceLabel = cleanDisplayText(item.audienceValue);
 
             return (
               <li
                 key={item.id}
                 data-accent={tone}
-                className="overflow-hidden rounded-[16px] border transition-all shadow-xs"
+                data-read={isRead ? "true" : "false"}
+                className={cn(
+                  "overflow-hidden rounded-[16px] border transition-all",
+                  !isRead
+                    ? "shadow-sm"
+                    : !isOpen
+                      ? "opacity-75 hover:opacity-95"
+                      : ""
+                )}
                 style={{
-                  borderColor: isOpen ? "var(--tone)" : "var(--line-default)",
-                  background: "var(--surface-raised)",
+                  borderColor: !isRead
+                    ? "var(--tone)"
+                    : isOpen
+                      ? "var(--line-strong)"
+                      : "var(--line-soft)",
+                  background: !isRead
+                    ? "color-mix(in srgb, var(--tone) 8%, var(--surface-raised))"
+                    : "var(--surface-sunken)",
                 }}
               >
                 <div className="flex items-stretch">
-                  {(!isRead || item.pinned || isOpen) ? (
-                    <span className="w-[3.5px] shrink-0" style={{ background: "var(--tone)" }} />
-                  ) : null}
+                  <span
+                    className={cn("shrink-0 transition-all", !isRead ? "w-[4.5px]" : isOpen ? "w-[3px]" : "w-0")}
+                    style={{ background: !isRead ? "var(--tone)" : "var(--line-strong)" }}
+                  />
 
                   <div className="min-w-0 flex-1">
                     <button
                       type="button"
-                      onClick={() => setOpenId(isOpen ? null : item.id)}
+                      onClick={() => handleToggle(item)}
                       aria-expanded={isOpen}
-                      className="flex w-full items-start gap-3.5 p-4 sm:p-4.5 text-left transition-colors hover:bg-[var(--surface-sunken)]/40 cursor-pointer"
+                      className="flex w-full items-start gap-3.5 p-4 sm:p-4.5 text-left transition-colors hover:bg-[var(--surface-raised)]/40 cursor-pointer"
                     >
                       <span
                         className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px]"
-                        style={{ background: "var(--tone-soft)", color: "var(--tone)" }}
+                        style={{
+                          background: !isRead ? "var(--tone)" : "var(--surface-inset)",
+                          color: !isRead ? "#ffffff" : "var(--text-faint)",
+                        }}
                       >
                         <Icon name={CATEGORY_ICON[item.category] ?? "info"} className="h-[18px] w-[18px]" />
                       </span>
@@ -195,54 +213,54 @@ export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                           {!isRead ? (
+                            <Badge tone={tone} solid dot>
+                              Unread
+                            </Badge>
+                          ) : (
                             <span
-                              className="h-2 w-2 shrink-0 rounded-full"
-                              style={{ background: "var(--tone)" }}
-                              title="Unread"
-                            />
-                          ) : null}
+                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
+                              style={{ background: "var(--surface-inset)", color: "var(--text-faint)" }}
+                            >
+                              <Icon name="check" className="h-3 w-3" />
+                              Read
+                            </span>
+                          )}
                           <span
                             className={cn(
-                              "text-[14.5px] sm:text-[15px] leading-snug break-words",
-                              isRead ? "font-semibold" : "font-bold"
+                              "text-[14.5px] sm:text-[15.5px] leading-snug break-words",
+                              !isRead ? "font-bold" : "font-medium"
                             )}
-                            style={{ color: "var(--text-strong)" }}
+                            style={{ color: !isRead ? "var(--text-strong)" : "var(--text-muted)" }}
                           >
                             {item.title}
                           </span>
-                          <Badge tone={tone}>{CATEGORY_LABEL[item.category] ?? item.category}</Badge>
+                          <Badge tone={isRead ? "slate" : tone}>
+                            {CATEGORY_LABEL[item.category] ?? item.category}
+                          </Badge>
                           {item.pinned ? <Badge tone="amber" icon="pin">Pinned</Badge> : null}
                         </span>
 
                         {!isOpen ? (
                           <span
                             className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed break-words"
-                            style={{ color: "var(--text-muted)" }}
+                            style={{ color: !isRead ? "var(--text-default)" : "var(--text-faint)" }}
                           >
                             {previewText}
                           </span>
                         ) : null}
 
                         <span
-                          className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]"
+                          className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px]"
                           style={{ color: "var(--text-faint)" }}
                         >
-                          <span className="font-semibold text-[var(--text-muted)]">{item.authorName}</span>
-                          <span>·</span>
-                          <span>{relativeTime(item.createdAt)}</span>
-                          {item.audience !== "ALL" && audienceLabel ? (
-                            <>
-                              <span>·</span>
-                              <span className="inline-flex items-center gap-1">
-                                <Icon name="users" className="h-3 w-3" />
-                                {audienceLabel}
-                              </span>
-                            </>
-                          ) : null}
+                          <span suppressHydrationWarning>{relativeTime(item.createdAt)}</span>
                           {!isOpen && item.link ? (
                             <>
                               <span>·</span>
-                              <span className="inline-flex items-center gap-1 font-medium" style={{ color: "var(--accent)" }}>
+                              <span
+                                className="inline-flex items-center gap-1 font-medium"
+                                style={{ color: !isRead ? "var(--accent)" : "var(--text-muted)" }}
+                              >
                                 <Icon name="link" className="h-3 w-3" />
                                 Resource attached
                               </span>
@@ -251,8 +269,11 @@ export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
                         </span>
                       </span>
 
-                      <span className="mt-1 flex shrink-0 items-center gap-1 text-[11.5px] font-medium" style={{ color: isOpen ? "var(--tone)" : "var(--text-faint)" }}>
-                        <span className="hidden sm:inline">{isOpen ? "Hide" : "Read"}</span>
+                      <span
+                        className="mt-1 flex shrink-0 items-center gap-1 text-[11.5px] font-semibold"
+                        style={{ color: isOpen || !isRead ? "var(--tone)" : "var(--text-faint)" }}
+                      >
+                        <span className="hidden sm:inline">{isOpen ? "Hide" : !isRead ? "Open" : "View"}</span>
                         <Icon
                           name="chevron-down"
                           className="h-4 w-4 transition-transform duration-200"
@@ -318,14 +339,18 @@ function Chip({
 }) {
   return (
     <button
-      data-accent={tone}
+      type="button"
       onClick={onClick}
-      className="h-8 shrink-0 whitespace-nowrap rounded-full border px-3 text-[12.5px] font-semibold transition-colors"
-      style={{
-        borderColor: active ? "var(--tone)" : "var(--line-default)",
-        background: active ? "var(--tone-soft)" : "transparent",
-        color: active ? "var(--tone)" : "var(--text-muted)",
-      }}
+      data-accent={tone}
+      className={cn(
+        "h-8 shrink-0 rounded-full border px-3.5 text-[12.5px] font-semibold transition-all cursor-pointer",
+        active && "text-white border-transparent shadow-xs"
+      )}
+      style={
+        active
+          ? { background: "var(--tone)" }
+          : { background: "var(--surface-raised)", borderColor: "var(--line-default)", color: "var(--text-muted)" }
+      }
     >
       {label}
     </button>

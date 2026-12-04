@@ -2,6 +2,7 @@ import "server-only";
 
 import { prisma } from "./prisma";
 import { ATTENDANCE_HOURS } from "./constants";
+import { doesUserMatchTargets, parseAudienceTargets } from "./notifications";
 import {
   addDays,
   endOfMonth,
@@ -21,6 +22,7 @@ const NOTIFICATION_SELECT = {
   category: true,
   audience: true,
   audienceValue: true,
+  audienceTargets: true,
   pinned: true,
   link: true,
   createdAt: true,
@@ -29,7 +31,7 @@ const NOTIFICATION_SELECT = {
 
 /**
  * Announcements this user is allowed to see: everything addressed to ALL, plus
- * anything matching their year, domain or role.
+ * anything matching their year, domain, role, or direct user targeting (including multi-category targets).
  */
 export async function visibleNotifications(user: {
   id: string;
@@ -37,26 +39,15 @@ export async function visibleNotifications(user: {
   domain: string;
   role: string;
 }) {
-  const notifications = await prisma.notification.findMany({
-    where: {
-      OR: [
-        { audience: "ALL" },
-        { audience: "YEAR", audienceValue: user.year },
-        { audience: "DOMAIN", audienceValue: user.domain },
-        { audience: "ROLE", audienceValue: user.role },
-        { audience: "USER", audienceValue: user.id },
-        ...(user.role === "STUDENT_ADMIN"
-          ? [
-              { audience: "ROLE", audienceValue: "STUDENT" },
-              { audience: "ROLE", audienceValue: "ADMIN" },
-            ]
-          : []),
-      ],
-    },
+  const candidates = await prisma.notification.findMany({
     select: NOTIFICATION_SELECT,
     orderBy: [{ pinned: "desc" }, { createdAt: "desc" }],
-    take: 60,
+    take: 150,
   });
+
+  const notifications = candidates
+    .filter((n) => doesUserMatchTargets(user, parseAudienceTargets(n)))
+    .slice(0, 60);
 
   const reads = await prisma.notificationRead.findMany({
     where: { userId: user.id, notificationId: { in: notifications.map((n) => n.id) } },

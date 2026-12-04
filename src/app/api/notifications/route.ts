@@ -2,39 +2,244 @@ import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiPermission, requireApiUser } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import { NOTIFICATION_AUDIENCE, NOTIFICATION_CATEGORY } from "@/lib/constants";
+import {
+  doesUserMatchTargets,
+  normalizeAudienceTargets,
+  parseAudienceTargets,
+  summarizeAudienceTargets,
+  type NotificationAudienceTargets,
+} from "@/lib/notifications";
+import { prisma } from "@/lib/prisma";
+import { visibleNotifications } from "@/lib/queries";
 
-const createSchema = z
+const targetsSchema = z
   .object({
-    title: z.string().trim().min(4, "Give the announcement a title.").max(160),
-    body: z.string().trim().min(10, "Write the announcement body.").max(4000),
-    category: z.enum(NOTIFICATION_CATEGORY).default("GENERAL"),
-    audience: z.enum(NOTIFICATION_AUDIENCE).default("ALL"),
-    audienceValue: z.string().trim().max(120).default(""),
-    pinned: z.boolean().default(false),
-    link: z.string().trim().max(400).default(""),
+    all: z.boolean().optional(),
+    years: z.array(z.string()).optional(),
+    domains: z.array(z.string()).optional(),
+    roles: z.array(z.string()).optional(),
+    userIds: z.array(z.string()).optional(),
   })
-  .refine((data) => data.audience === "ALL" || data.audienceValue.length > 0, {
-    message: "Choose which cohort this goes to.",
-    path: ["audienceValue"],
+  .optional();
+
+const basePayloadSchema = z.object({
+  title: z.string().trim().min(4, "Give the announcement a title.").max(160),
+  body: z.string().trim().min(10, "Write the announcement body.").max(4000),
+  category: z.enum(NOTIFICATION_CATEGORY).default("GENERAL"),
+  audience: z.enum(NOTIFICATION_AUDIENCE).optional(),
+  audienceValue: z.string().trim().max(120).optional(),
+  audienceTargets: targetsSchema,
+  pinned: z.boolean().default(false),
+  link: z.string().trim().max(400).default(""),
+});
+
+function resolveTargetsFromPayload(data: z.infer<typeof basePayloadSchema>): NotificationAudienceTargets {
+  if (data.audienceTargets) {
+    return normalizeAudienceTargets(data.audienceTargets);
+  }
+  const aud = data.audience ?? "ALL";
+  const val = data.audienceValue ?? "";
+  return parseAudienceTargets({ audience: aud, audienceValue: val });
+}
+
+/**
+ * Admin-only: fetch targeted Read & Unread user lists for a specific notification.
+ */
+export const GET = handler(async (request: Request) => {
+  await requireApiPermission("permNotifications");
+  const { searchParams } = new URL(request.url);
+  const infoId = searchParams.get("infoId")?.trim();
+  if (!infoId) return fail("Missing infoId query parameter.", 400);
+
+  const notification = await prisma.notification.findUnique({
+    where: { id: infoId },
+    select: {
+      id: true,
+      title: true,
+      audience: true,
+      audienceValue: true,
+      audienceTargets: true,
+      createdAt: true,
+      reads: {
+        orderBy: { readAt: "desc" },
+        select: {
+          userId: true,
+          readAt: true,
+          user: {
+            select: {
+              id: true,
+              name: true,
+              rollNo: true,
+              department: true,
+              year: true,
+              domain: true,
+              role: true,
+            },
+          },
+        },
+      },
+    },
   });
+
+  if (!notification) return fail("Announcement not found.", 404);
+
+  const targets = parseAudienceTargets(notification);
+  const activeUsers = await prisma.user.findMany({
+    where: { systemStatus: "ACTIVE" },
+    orderBy: [{ name: "asc" }],
+    select: {
+      id: true,
+      name: true,
+      rollNo: true,
+      department: true,
+      year: true,
+      domain: true,
+      role: true,
+    },
+  });
+
+  const targetedUsers = activeUsers.filter((u) => doesUserMatchTargets(u, targets));
+  const readByUserId = new Map(notification.reads.map((r) => [r.userId, r]));
+
+  const readUsers: Array<{
+    id: string;
+    name: string;
+    rollNo: string;
+    department: string;
+    year: string;
+    domain: string;
+    role: string;
+    readAt: string;
+  }> = [];
+
+  const unreadUsers: Array<{
+    id: string;
+    name: string;
+    rollNo: string;
+    department: string;
+    year: string;
+    domain: string;
+    role: string;
+  }> = [];
+
+  for (const u of targetedUsers) {
+    const readRec = readByUserId.get(u.id);
+    if (readRec) {
+      readUsers.push({ ...u, readAt: readRec.readAt.toISOString() });
+    } else {
+      unreadUsers.push(u);
+    }
+  }
+
+  // Also include any reader who might no longer match current audience filter
+  for (const r of notification.reads) {
+    if (!targetedUsers.some((u) => u.id === r.userId) && r.user) {
+      readUsers.push({ ...r.user, readAt: r.readAt.toISOString() });
+    }
+  }
+
+  readUsers.sort((a, b) => b.readAt.localeCompare(a.readAt));
+
+  const totalTargeted = Math.max(targetedUsers.length, readUsers.length);
+  const readRate = totalTargeted > 0 ? Math.round((readUsers.length / totalTargeted) * 100) : 0;
+
+  return ok({
+    id: notification.id,
+    title: notification.title,
+    createdAt: notification.createdAt.toISOString(),
+    audienceSummary: summarizeAudienceTargets(targets).summary,
+    totalTargeted,
+    readCount: readUsers.length,
+    unreadCount: unreadUsers.length,
+    readRate,
+    readUsers,
+    unreadUsers,
+  });
+});
 
 export const POST = handler(async (request: Request) => {
   const author = await requireApiPermission("permNotifications");
-  const data = createSchema.parse(await request.json());
+  const data = basePayloadSchema.parse(await request.json());
+
+  const targets = resolveTargetsFromPayload(data);
+  if (
+    !targets.all &&
+    !targets.years?.length &&
+    !targets.domains?.length &&
+    !targets.roles?.length &&
+    !targets.userIds?.length
+  ) {
+    return fail("Select Everyone or at least one cohort/student recipient.", 422);
+  }
+
+  const { audience, audienceValue, summary } = summarizeAudienceTargets(targets);
 
   const notification = await prisma.notification.create({
-    data: { ...data, authorId: author.id },
+    data: {
+      title: data.title,
+      body: data.body,
+      category: data.category,
+      audience,
+      audienceValue,
+      audienceTargets: JSON.stringify(targets),
+      pinned: data.pinned,
+      link: data.link,
+      authorId: author.id,
+    },
     select: { id: true, title: true },
   });
 
   await audit(author.id, "NOTIFICATION_PUBLISH", "Notification", notification.id, {
-    audience: data.audience,
-    value: data.audienceValue,
+    audience,
+    audienceValue,
+    summary,
+    targets,
   });
 
   return ok(notification, 201);
+});
+
+const editSchema = basePayloadSchema.extend({
+  id: z.string().min(1),
+});
+
+export const PUT = handler(async (request: Request) => {
+  const editor = await requireApiPermission("permNotifications");
+  const data = editSchema.parse(await request.json());
+
+  const existing = await prisma.notification.findUnique({
+    where: { id: data.id },
+    select: { id: true, title: true, audience: true, audienceValue: true, audienceTargets: true },
+  });
+  if (!existing) return fail("Announcement not found.", 404);
+
+  const targets = resolveTargetsFromPayload(data);
+  const { audience, audienceValue, summary } = summarizeAudienceTargets(targets);
+
+  const updated = await prisma.notification.update({
+    where: { id: data.id },
+    data: {
+      title: data.title,
+      body: data.body,
+      category: data.category,
+      audience,
+      audienceValue,
+      audienceTargets: JSON.stringify(targets),
+      pinned: data.pinned,
+      link: data.link,
+    },
+    select: { id: true, title: true },
+  });
+
+  await audit(editor.id, "NOTIFICATION_EDIT", "Notification", data.id, {
+    previousTitle: existing.title,
+    newTitle: data.title,
+    summary,
+    targets,
+  });
+
+  return ok(updated);
 });
 
 // ---------------------------------------------------------------------------
@@ -47,31 +252,13 @@ export const PATCH = handler(async (request: Request) => {
     .parse(await request.json());
 
   if (all) {
-    const visible = await prisma.notification.findMany({
-      where: {
-        OR: [
-          { audience: "ALL" },
-          { audience: "YEAR", audienceValue: user.year },
-          { audience: "DOMAIN", audienceValue: user.domain },
-          { audience: "ROLE", audienceValue: user.role },
-          { audience: "USER", audienceValue: user.id },
-        ],
-      },
-      select: { id: true },
-    });
-
-    // `skipDuplicates` is not available on the SQLite connector, so filter
-    // against what has already been read rather than relying on the database.
-    const alreadyRead = await prisma.notificationRead.findMany({
-      where: { userId: user.id, notificationId: { in: visible.map((n) => n.id) } },
-      select: { notificationId: true },
-    });
-    const seen = new Set(alreadyRead.map((r) => r.notificationId));
-    const fresh = visible.filter((n) => !seen.has(n.id));
+    const visible = await visibleNotifications(user);
+    const fresh = visible.filter((n) => !n.read);
 
     if (fresh.length > 0) {
       await prisma.notificationRead.createMany({
         data: fresh.map((n) => ({ notificationId: n.id, userId: user.id })),
+        skipDuplicates: true,
       });
     }
 
