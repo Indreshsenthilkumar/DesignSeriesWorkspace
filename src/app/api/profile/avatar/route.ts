@@ -41,7 +41,10 @@ export const POST = handler(async (request: Request) => {
   const user = await requireApiUser();
 
   if (!isObjectStorageConfigured()) {
-    return fail("External object storage is not configured in this environment.", 503);
+    return fail(
+      "Storage is not configured on this host yet. Add AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (or BLOB_READ_WRITE_TOKEN) to your hosting Environment Variables.",
+      503
+    );
   }
 
   const form = await request.formData();
