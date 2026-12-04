@@ -4,11 +4,10 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { LinkButton } from "@/components/ui/Button";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { requirePermission } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { getAdminLinkedinConsoleData } from "@/lib/linkedin-queries";
 import { filterOptions } from "@/lib/queries";
-import { addDays, toDayKey } from "@/lib/dates";
 
-import { LinkedinConsole, type PostRow } from "./LinkedinConsole";
+import { LinkedinConsole } from "./LinkedinConsole";
 
 export const metadata: Metadata = { title: "LinkedIn tracker" };
 export const dynamic = "force-dynamic";
@@ -16,55 +15,41 @@ export const dynamic = "force-dynamic";
 export default async function ConsoleLinkedinPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<{
+    week?: string;
+    scope?: string;
+    status?: string;
+    domain?: string;
+    year?: string;
+    view?: string;
+  }>;
 }) {
-  await requirePermission("permLinkedinTracker");
+  const user = await requirePermission("permLinkedinTracker");
   const params = await searchParams;
-  const status = params.status ?? "PENDING";
 
-  const where =
-    status === "VERIFIED" ? { verified: true } : status === "PENDING" ? { verified: false } : {};
+  const status = params.status ?? "ALL";
+  const scope = params.scope === "ALL" ? "ALL" : "WEEK";
+  const domain = params.domain ?? "ALL";
+  const year = params.year ?? "ALL";
+  const initialView = params.view === "embedded" ? "EMBEDDED" : "LIST";
 
-  const weekAgo = addDays(toDayKey(), -7);
-
-  const [posts, options, counts] = await Promise.all([
-    prisma.linkedinPost.findMany({
-      where,
-      orderBy: { postedOn: "desc" },
-      take: 150,
-      select: {
-        id: true, url: true, caption: true, postedOn: true, reactions: true,
-        comments: true, verified: true,
-        user: { select: { id: true, name: true, rollNo: true, domain: true, year: true } },
-      },
+  const [data, options] = await Promise.all([
+    getAdminLinkedinConsoleData({
+      viewerId: user.id,
+      weekAnchor: params.week,
+      scope,
+      status,
+      domain,
+      year,
     }),
     filterOptions(),
-    Promise.all([
-      prisma.linkedinPost.count({ where: { verified: false } }),
-      prisma.linkedinPost.count({ where: { verified: true } }),
-      prisma.linkedinPost.count({ where: { postedOn: { gte: weekAgo } } }),
-      prisma.linkedinPost.aggregate({ where: { verified: true }, _sum: { reactions: true } }),
-    ]),
   ]);
-
-  const [unverified, verified, thisWeek, engagement] = counts;
-
-  const rows: PostRow[] = posts.map((post) => ({
-    id: post.id,
-    url: post.url,
-    caption: post.caption,
-    postedOn: post.postedOn,
-    reactions: post.reactions,
-    comments: post.comments,
-    verified: post.verified,
-    student: post.user,
-  }));
 
   return (
     <div>
       <PageHeader
         title="LinkedIn tracker"
-        description="Build-in-public submissions from students. Open each post before you verify it — verification is what awards the reward points, and it can be withdrawn if the post turns out to be unrelated."
+        description="Track weekly cohort targets (2 posts / Sun–Sat), review submissions in list or live embedded view, post mentor remarks, and sign off for reward points."
         actions={
           <LinkButton href="/api/export?table=linkedin" variant="secondary" icon="download" size="sm">
             Export CSV
@@ -74,24 +59,48 @@ export default async function ConsoleLinkedinPage({
 
       <StatGrid>
         <StatTile
-          label="Awaiting verification"
-          value={unverified}
-          icon="clock"
-          tone={unverified > 10 ? "red" : unverified > 0 ? "amber" : "green"}
-          caption={unverified === 0 ? "Queue is clear" : "Open each one before verifying"}
+          label="Weekly Target Met"
+          value={`${data.stats.targetMetCount}/${data.stats.totalStudents}`}
+          icon="target"
+          tone={
+            data.stats.totalStudents > 0 && data.stats.targetMetCount === data.stats.totalStudents
+              ? "green"
+              : "blue"
+          }
+          caption={`${data.week.label} · ${data.stats.weekPostCount} posts`}
         />
-        <StatTile label="Verified" value={verified} icon="check-circle" tone="green" caption="All time" />
-        <StatTile label="Posted this week" value={thisWeek} icon="calendar" tone="blue" caption="Last 7 days" />
         <StatTile
-          label="Verified reactions"
-          value={engagement._sum.reactions ?? 0}
-          icon="arrow-trend"
-          tone="amber"
-          caption="Total engagement recorded"
+          label="Awaiting Sign-off"
+          value={data.stats.pendingTotal}
+          icon="clock"
+          tone={data.stats.pendingTotal > 10 ? "red" : data.stats.pendingTotal > 0 ? "amber" : "green"}
+          caption={data.stats.pendingTotal === 0 ? "Queue is clear" : "Needs mentor review"}
+        />
+        <StatTile
+          label="Signed Off"
+          value={data.stats.approvedTotal}
+          icon="check-circle"
+          tone="green"
+          caption="All time verified posts"
+        />
+        <StatTile
+          label="Flagged Posts"
+          value={data.stats.flaggedTotal}
+          icon="flag"
+          tone={data.stats.flaggedTotal > 0 ? "red" : "slate"}
+          caption="Returned with remarks"
         />
       </StatGrid>
 
-      <LinkedinConsole posts={rows} filter={status} options={{ domains: options.domains }} />
+      <LinkedinConsole
+        posts={data.posts}
+        weeklyRoster={data.weeklyRoster}
+        week={data.week}
+        target={data.target}
+        filters={{ scope, status, domain, year }}
+        initialView={initialView}
+        options={{ domains: options.domains, years: options.years }}
+      />
     </div>
   );
 }

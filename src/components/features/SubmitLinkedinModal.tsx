@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Textarea } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
@@ -10,15 +11,19 @@ import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { REWARD_RULES } from "@/lib/constants";
 import { toDayKey } from "@/lib/dates";
+import { parseEmbedSubmission, WEEKLY_LINKEDIN_TARGET } from "@/lib/linkedin";
 
 export type LinkedinPostItem = {
   id: string;
   url: string;
+  embedUrl?: string;
   caption?: string | null;
   postedOn: string;
   reactions: number;
   comments: number;
   verified: boolean;
+  reviewStatus?: string;
+  adminRemark?: string;
   createdAt: string | Date;
 };
 
@@ -35,14 +40,16 @@ export function SubmitLinkedinModal({
   const toast = useToast();
 
   const today = toDayKey();
-  const [url, setUrl] = useState("");
+  const [urlInput, setUrlInput] = useState("");
   const [postedOn, setPostedOn] = useState(today);
   const [caption, setCaption] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
+  const parsedPreview = useMemo(() => parseEmbedSubmission(urlInput), [urlInput]);
+
   const resetForm = () => {
-    setUrl("");
+    setUrlInput("");
     setPostedOn(today);
     setCaption("");
     setErrors({});
@@ -59,21 +66,10 @@ export function SubmitLinkedinModal({
     e.preventDefault();
     const nextErrors: Record<string, string> = {};
 
-    let cleanUrl = url.trim();
-    if (!cleanUrl) {
-      nextErrors.url = "Please enter a post link.";
-    } else {
-      if (!/^https?:\/\//i.test(cleanUrl)) {
-        cleanUrl = `https://${cleanUrl}`;
-      }
-      try {
-        const parsed = new URL(cleanUrl);
-        if (!parsed.hostname || !parsed.hostname.includes(".")) {
-          nextErrors.url = "Please enter a valid URL (e.g. https://...).";
-        }
-      } catch {
-        nextErrors.url = "Please enter a valid URL (e.g. https://...).";
-      }
+    if (!urlInput.trim()) {
+      nextErrors.url = "Please paste your post embed URL or <iframe> code.";
+    } else if (!parsedPreview) {
+      nextErrors.url = "Could not detect a valid URL or embed code. Check the link and try again.";
     }
 
     if (!postedOn) {
@@ -95,7 +91,7 @@ export function SubmitLinkedinModal({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          url: cleanUrl,
+          url: urlInput.trim(),
           postedOn,
           caption: caption.trim() || undefined,
         }),
@@ -111,14 +107,12 @@ export function SubmitLinkedinModal({
       }
 
       toast.success(
-        "Post submitted for verification!",
-        `Once verified by your mentor, +${REWARD_RULES.linkedinVerified} points will be added to your profile.`
+        "Post published to Tracker Feed!",
+        `Your post is live in the community feed and queued for mentor verification (+${REWARD_RULES.linkedinVerified} pts).`
       );
       resetForm();
       onClose();
-      if (onSuccess) {
-        onSuccess(payload.data);
-      }
+      onSuccess?.(payload.data);
       router.refresh();
     } catch {
       toast.error("Network issue", "Check your connection and try again.");
@@ -131,8 +125,8 @@ export function SubmitLinkedinModal({
     <Modal
       open={open}
       onClose={handleClose}
-      title="Submit LinkedIn Post"
-      description="Share your build-in-public post to earn cohort reward points."
+      title="Submit Embedded Post"
+      description="Share your build-in-public post to the community feed & count toward your weekly target."
       size="md"
       footer={
         <>
@@ -151,9 +145,9 @@ export function SubmitLinkedinModal({
       }
     >
       <form id="submit-linkedin-form" onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-        {/* Info callout */}
+        {/* Callout with Embed instructions + Weekly target */}
         <div
-          data-accent="amber"
+          data-accent="blue"
           className="flex items-start gap-3 rounded-[12px] border p-3"
           style={{ background: "var(--tone-soft)", borderColor: "var(--line-soft)" }}
         >
@@ -165,36 +159,44 @@ export function SubmitLinkedinModal({
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-[12.5px] font-semibold" style={{ color: "var(--tone)" }}>
-              Earn +{REWARD_RULES.linkedinVerified} points per verified post
+              Weekly Target: {WEEKLY_LINKEDIN_TARGET} posts (Sun–Sat) · +{REWARD_RULES.linkedinVerified} pts / verified post
             </p>
             <p className="mt-0.5 text-[11.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
-              Share your design progress or learnings publicly, then paste any post or showcase link here. A mentor will review and verify your submission.
+              On LinkedIn click <strong>··· → Embed this post</strong> and paste the embed URL (or the full <code>&lt;iframe&gt;</code> snippet) or any post URL below. Your peers can react and comment right in the feed!
             </p>
           </div>
         </div>
 
-        {/* URL field */}
+        {/* Embedded Post URL field */}
         <Field
-          label="LinkedIn Post URL"
+          label="Embedded Post URL / Link"
           htmlFor="post-url"
           required
           error={errors.url}
-          help="Direct link to your post or showcase (any valid URL)"
+          help="Paste LinkedIn embed URL (https://www.linkedin.com/embed/feed/update/...), <iframe> code, or any post link."
         >
-          <Input
+          <Textarea
             id="post-url"
-            icon="linkedin"
-            type="text"
-            inputMode="url"
-            placeholder="https://www.linkedin.com/posts/... or any link"
-            value={url}
+            rows={2}
+            placeholder="https://www.linkedin.com/embed/feed/update/urn:li:ugcPost:... or paste <iframe> code"
+            value={urlInput}
             onChange={(e) => {
-              setUrl(e.target.value);
+              setUrlInput(e.target.value);
               if (errors.url) setErrors((prev) => ({ ...prev, url: "" }));
             }}
             invalid={Boolean(errors.url)}
             autoFocus
           />
+          {parsedPreview ? (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <Badge tone={parsedPreview.isLinkedinEmbed ? "green" : "blue"} icon="check-circle">
+                {parsedPreview.isLinkedinEmbed ? "LinkedIn Embed URL ready" : "Embed link ready"}
+              </Badge>
+              <span className="truncate text-[11px] font-mono text-[var(--text-faint)] max-w-full">
+                {parsedPreview.embedUrl}
+              </span>
+            </div>
+          ) : null}
         </Field>
 
         {/* Date posted */}
@@ -203,7 +205,7 @@ export function SubmitLinkedinModal({
           htmlFor="post-date"
           required
           error={errors.postedOn}
-          help="The date you posted this on LinkedIn."
+          help="Counts toward the Sunday–Saturday week of this date."
         >
           <Input
             id="post-date"
@@ -225,11 +227,11 @@ export function SubmitLinkedinModal({
           htmlFor="post-caption"
           error={errors.caption}
           hint={`${caption.length}/600`}
-          help="A brief summary of what's featured in the post helps reviewers verify it faster."
+          help="Shown above your embedded post in the social feed so classmates and reviewers have quick context."
         >
           <Textarea
             id="post-caption"
-            placeholder="e.g. Shared my UI/UX prototype for the sprint deliverable and insights on accessibility..."
+            placeholder="e.g. Shared my UI/UX prototype for the sprint deliverable and key takeaways..."
             value={caption}
             maxLength={600}
             onChange={(e) => {
@@ -245,7 +247,7 @@ export function SubmitLinkedinModal({
 }
 
 export function SubmitLinkedinButton({
-  label = "Submit LinkedIn Post",
+  label = "Submit Post",
   size = "md",
   variant = "primary",
   className,

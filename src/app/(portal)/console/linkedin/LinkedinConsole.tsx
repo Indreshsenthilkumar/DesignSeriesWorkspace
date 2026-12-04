@@ -1,297 +1,806 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import { LinkedinEmbedFrame } from "@/components/features/LinkedinEmbedFrame";
 import { PersonCell } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Field, Input, Select } from "@/components/ui/Field";
+import { Field, Input, Select, Textarea } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { REWARD_RULES } from "@/lib/constants";
-import { formatDay } from "@/lib/dates";
-import { shortYear, truncate } from "@/lib/utils";
+import { formatDay, relativeTime } from "@/lib/dates";
+import type { FeedPostItem, WeeklyStudentSummary } from "@/lib/linkedin-queries";
+import { cn, shortYear, titleCase, truncate } from "@/lib/utils";
 
-export type PostRow = {
-  id: string;
-  url: string;
-  caption: string;
-  postedOn: string;
-  reactions: number;
-  comments: number;
-  verified: boolean;
-  student: { id: string; name: string; rollNo: string; domain: string; year: string };
+type WeekInfo = {
+  sunday: string;
+  saturday: string;
+  prevSunday: string;
+  nextSunday: string;
+  isCurrentWeek: boolean;
+  label: string;
 };
 
-/**
- * The build-in-public tracker.
- *
- * Verifying a post is the action that awards points, so it is deliberately a
- * two-step flow: open the post, then confirm — never a one-click toggle that
- * could be fired by accident on a scrolling list.
- */
+type ReviewStatus = "PENDING" | "APPROVED" | "FLAGGED";
+
+const QUICK_REMARKS = [
+  "Great build-in-public post — clear visuals and takeaway.",
+  "Nice work this week! Keep maintaining the 2/week streak.",
+  "Please share a valid public embed link or set post visibility to Everyone.",
+  "Add brief context on what you built or learned.",
+];
+
 export function LinkedinConsole({
-  posts,
-  filter,
+  posts: initialPosts,
+  weeklyRoster,
+  week,
+  target,
+  filters,
+  initialView,
   options,
 }: {
-  posts: PostRow[];
-  filter: string;
-  options: { domains: string[] };
+  posts: FeedPostItem[];
+  weeklyRoster: WeeklyStudentSummary[];
+  week: WeekInfo;
+  target: number;
+  filters: { scope: string; status: string; domain: string; year: string };
+  initialView: "LIST" | "EMBEDDED";
+  options: { domains: string[]; years: string[] };
 }) {
   const router = useRouter();
   const toast = useToast();
 
+  const [posts, setPosts] = useState<FeedPostItem[]>(initialPosts);
+  const [view, setView] = useState<"LIST" | "EMBEDDED">(initialView);
+  const [rosterOpen, setRosterOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [reviewing, setReviewing] = useState<PostRow | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [targetFilter, setTargetFilter] = useState<"ALL" | "MET" | "IN_PROGRESS" | "ZERO">("ALL");
+  const [reviewing, setReviewing] = useState<FeedPostItem | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [remarkDrafts, setRemarkDrafts] = useState<Record<string, string>>({});
 
-  const filtered = useMemo(() => {
+  useEffect(() => {
+    setPosts(initialPosts);
+  }, [initialPosts]);
+
+  const weeklyMap = useMemo(() => {
+    const map = new Map<string, WeeklyStudentSummary>();
+    for (const row of weeklyRoster) map.set(row.id, row);
+    return map;
+  }, [weeklyRoster]);
+
+  const filteredPosts = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return posts;
-    return posts.filter((post) =>
-      `${post.student.name} ${post.student.rollNo} ${post.caption}`.toLowerCase().includes(q)
-    );
-  }, [posts, query]);
+    return posts.filter((post) => {
+      const stuSummary = weeklyMap.get(post.author.id);
+      const wc = stuSummary?.submittedCount ?? post.authorWeeklyCount;
+      if (targetFilter === "MET" && wc < target) return false;
+      if (targetFilter === "IN_PROGRESS" && (wc === 0 || wc >= target)) return false;
+      if (targetFilter === "ZERO" && wc > 0) return false;
 
-  const setFilter = (next: string) => router.push(`/console/linkedin?status=${next}`);
+      if (!q) return true;
+      return `${post.author.name} ${post.author.rollNo} ${post.author.domain} ${post.caption} ${post.url} ${post.adminRemark}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [posts, query, targetFilter, weeklyMap, target]);
 
-  const verify = async (post: PostRow, verified: boolean, reactions?: number, comments?: number) => {
-    setBusy(post.id);
+  const filteredRoster = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return weeklyRoster.filter((s) => {
+      if (targetFilter === "MET" && s.submittedCount < target) return false;
+      if (targetFilter === "IN_PROGRESS" && (s.submittedCount === 0 || s.submittedCount >= target)) return false;
+      if (targetFilter === "ZERO" && s.submittedCount > 0) return false;
+      if (!q) return true;
+      return `${s.name} ${s.rollNo} ${s.domain} ${s.department}`.toLowerCase().includes(q);
+    });
+  }, [weeklyRoster, query, targetFilter, target]);
+
+  const pushFilters = (patch: Record<string, string | undefined>) => {
+    const next = new URLSearchParams();
+    const merged: Record<string, string> = {
+      week: week.sunday,
+      scope: filters.scope,
+      status: filters.status,
+      domain: filters.domain,
+      year: filters.year,
+      view: view.toLowerCase(),
+      ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined) as Array<[string, string]>),
+    };
+    for (const [k, v] of Object.entries(merged)) {
+      if (v && !(k === "domain" && v === "ALL") && !(k === "year" && v === "ALL")) {
+        next.set(k, v);
+      }
+    }
+    router.push(`/console/linkedin?${next.toString()}`);
+  };
+
+  const submitDecision = async (
+    post: FeedPostItem,
+    nextStatus: ReviewStatus,
+    remarkText: string
+  ) => {
+    if (nextStatus === "FLAGGED" && !remarkText.trim()) {
+      toast.warning("Remark required when flagging", "Write a quick note so the student knows what to fix.");
+      return false;
+    }
+
+    setBusyId(post.id);
     try {
       const response = await fetch("/api/linkedin", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: post.id, verified, reactions, comments }),
+        body: JSON.stringify({
+          id: post.id,
+          reviewStatus: nextStatus,
+          adminRemark: remarkText.trim(),
+        }),
       });
       const payload = await response.json();
       if (!payload.ok) {
-        toast.error("Could not update", payload.error);
+        toast.error("Could not save review", payload.error);
         return false;
       }
+
+      const d = payload.data as {
+        reviewStatus: string;
+        verified: boolean;
+        adminRemark: string;
+        reviewedByName: string;
+        reviewedAt: string;
+      };
+
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === post.id
+            ? {
+                ...p,
+                reviewStatus: d.reviewStatus,
+                verified: d.verified,
+                adminRemark: d.adminRemark,
+                reviewerName: d.reviewedByName,
+                reviewedAt: d.reviewedAt,
+              }
+            : p
+        )
+      );
+
       toast.success(
-        verified ? "Post verified" : "Verification withdrawn",
-        verified
-          ? `${REWARD_RULES.linkedinVerified} points added to ${post.student.name.split(" ")[0]}.`
-          : `${REWARD_RULES.linkedinVerified} points removed.`
+        nextStatus === "APPROVED"
+          ? `Signed off (+${REWARD_RULES.linkedinVerified} pts)`
+          : nextStatus === "FLAGGED"
+            ? "Flagged for revision"
+            : "Updated review",
+        nextStatus === "FLAGGED" || d.adminRemark
+          ? "The student can now view your remark in their LinkedIn Tracker."
+          : undefined
       );
       router.refresh();
       return true;
     } catch {
-      toast.error("Network problem");
+      toast.error("Network problem", "Failed to save review.");
       return false;
     } finally {
-      setBusy(null);
+      setBusyId(null);
     }
   };
 
   return (
-    <>
-      <Card className="mb-4">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="min-w-[220px] flex-1 sm:max-w-sm">
+    <div className="flex flex-col gap-4">
+      {/* Top Controls Card: View Switcher + Sun-Sat Week Picker + Filters */}
+      <Card>
+        <div className="flex flex-col gap-3.5">
+          {/* Row 1: View Mode Tabs + Sun-Sat Week Stepper + Roster Toggle */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                className="inline-flex rounded-xl border p-0.5"
+                style={{ borderColor: "var(--line-default)", background: "var(--surface-inset)" }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setView("LIST")}
+                  className={cn(
+                    "inline-flex h-8 items-center gap-1.5 rounded-[10px] px-3 text-[12.5px] font-semibold transition-all cursor-pointer",
+                    view === "LIST"
+                      ? "bg-[var(--surface-raised)] text-[var(--color-brand-blue)] shadow-xs"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+                  )}
+                >
+                  <Icon name="clipboard" className="h-3.5 w-3.5" />
+                  List View
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView("EMBEDDED")}
+                  className={cn(
+                    "inline-flex h-8 items-center gap-1.5 rounded-[10px] px-3 text-[12.5px] font-semibold transition-all cursor-pointer",
+                    view === "EMBEDDED"
+                      ? "bg-[var(--surface-raised)] text-[var(--color-brand-blue)] shadow-xs"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+                  )}
+                >
+                  <Icon name="linkedin" className="h-3.5 w-3.5" />
+                  Embedded View
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setRosterOpen((v) => !v)}
+                className={cn(
+                  "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[12.5px] font-semibold transition-colors cursor-pointer",
+                  rosterOpen
+                    ? "border-[var(--color-brand-blue)] bg-[var(--color-brand-blue-050)] text-[var(--color-brand-blue)] dark:bg-blue-950/35"
+                    : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-strong)] hover:border-[var(--color-brand-blue)]"
+                )}
+              >
+                <Icon name="users" className="h-3.5 w-3.5" />
+                Weekly Target Roster ({weeklyRoster.filter((s) => s.submittedCount >= target).length}/{weeklyRoster.length})
+              </button>
+            </div>
+
+            {/* Sun -> Sat Week Stepper + Week/All toggle */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                className="inline-flex items-center rounded-full border p-0.5"
+                style={{ borderColor: "var(--line-default)", background: "var(--surface-inset)" }}
+              >
+                <button
+                  type="button"
+                  onClick={() => pushFilters({ week: week.prevSunday, scope: "WEEK" })}
+                  className="grid h-7 w-7 place-items-center rounded-full hover:bg-[var(--surface-raised)] cursor-pointer"
+                  title="Previous Sun–Sat week"
+                >
+                  <Icon name="chevron-left" className="h-4 w-4" />
+                </button>
+                <span className="px-2.5 text-[12px] font-semibold text-[var(--text-strong)]">
+                  {week.label}
+                </span>
+                <button
+                  type="button"
+                  disabled={week.isCurrentWeek}
+                  onClick={() => pushFilters({ week: week.nextSunday, scope: "WEEK" })}
+                  className="grid h-7 w-7 place-items-center rounded-full hover:bg-[var(--surface-raised)] disabled:opacity-40 cursor-pointer"
+                  title="Next Sun–Sat week"
+                >
+                  <Icon name="chevron-right" className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div
+                className="inline-flex rounded-full border p-0.5"
+                style={{ borderColor: "var(--line-default)", background: "var(--surface-inset)" }}
+              >
+                <button
+                  type="button"
+                  onClick={() => pushFilters({ scope: "WEEK" })}
+                  className={cn(
+                    "h-7 rounded-full px-3 text-[11.5px] font-semibold transition-all cursor-pointer",
+                    filters.scope === "WEEK"
+                      ? "bg-[var(--color-brand-blue)] text-white"
+                      : "text-[var(--text-muted)]"
+                  )}
+                >
+                  Selected Week
+                </button>
+                <button
+                  type="button"
+                  onClick={() => pushFilters({ scope: "ALL" })}
+                  className={cn(
+                    "h-7 rounded-full px-3 text-[11.5px] font-semibold transition-all cursor-pointer",
+                    filters.scope === "ALL"
+                      ? "bg-[var(--color-brand-blue)] text-white"
+                      : "text-[var(--text-muted)]"
+                  )}
+                >
+                  All Time
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Row 2: Search + Status + Domain + Year + Weekly Target Filter */}
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
             <Input
               icon="search"
-              placeholder="Search student or caption…"
+              placeholder="Search student, roll no, link, remark…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              aria-label="Search posts"
+              aria-label="Search submissions"
             />
-          </div>
-          <div className="flex items-center gap-1 rounded-[10px] border p-0.5" style={{ borderColor: "var(--line-default)" }}>
-            {[
-              { key: "PENDING", label: "Unverified" },
-              { key: "VERIFIED", label: "Verified" },
-              { key: "ALL", label: "All" },
-            ].map((option) => (
-              <button
-                key={option.key}
-                onClick={() => setFilter(option.key)}
-                className="h-8 rounded-[8px] px-3 text-[12.5px] font-semibold transition-colors"
-                style={{
-                  background: filter === option.key ? "var(--accent-soft)" : "transparent",
-                  color: filter === option.key ? "var(--accent)" : "var(--text-muted)",
-                }}
-              >
-                {option.label}
-              </button>
-            ))}
+            <Select
+              value={filters.status}
+              onChange={(e) => pushFilters({ status: e.target.value })}
+              aria-label="Filter by review status"
+            >
+              <option value="ALL">All review statuses</option>
+              <option value="PENDING">Pending review</option>
+              <option value="APPROVED">Signed off (Approved)</option>
+              <option value="FLAGGED">Flagged for revision</option>
+            </Select>
+            <Select
+              value={targetFilter}
+              onChange={(e) => setTargetFilter(e.target.value as typeof targetFilter)}
+              aria-label="Filter by weekly target"
+            >
+              <option value="ALL">All weekly targets</option>
+              <option value="MET">Target Met (2+/2)</option>
+              <option value="IN_PROGRESS">In Progress (1/2)</option>
+              <option value="ZERO">Not Started (0/2)</option>
+            </Select>
+            <Select
+              value={filters.domain}
+              onChange={(e) => pushFilters({ domain: e.target.value })}
+              aria-label="Filter by domain"
+            >
+              <option value="ALL">All domains</option>
+              {options.domains.map((d) => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </Select>
+            <Select
+              value={filters.year}
+              onChange={(e) => pushFilters({ year: e.target.value })}
+              aria-label="Filter by year"
+            >
+              <option value="ALL">All years</option>
+              {options.years.map((y) => (
+                <option key={y} value={y}>{shortYear(y)}</option>
+              ))}
+            </Select>
           </div>
         </div>
       </Card>
 
-      {filtered.length === 0 ? (
+      {/* Expandable Weekly Target Roster Panel */}
+      {rosterOpen ? (
+        <Card>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[14.5px] font-bold text-[var(--text-strong)]">
+                Weekly Target Tracker ({week.label}) — Target: {target} Posts
+              </h2>
+              <p className="text-[12px] text-[var(--text-muted)]">
+                Click any student to filter their submissions below.
+              </p>
+            </div>
+            <Badge tone="blue">{filteredRoster.length} members shown</Badge>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 max-h-[340px] overflow-y-auto pr-1">
+            {filteredRoster.map((s) => {
+              const met = s.submittedCount >= target;
+              const partial = s.submittedCount > 0 && s.submittedCount < target;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setQuery(s.rollNo || s.name)}
+                  className="flex items-center justify-between gap-2 rounded-xl border p-2.5 text-left transition-colors hover:border-[var(--color-brand-blue)] cursor-pointer"
+                  style={{ borderColor: "var(--line-soft)", background: "var(--surface-inset)" }}
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-[12.5px] font-bold text-[var(--text-strong)]">{titleCase(s.name)}</p>
+                    <p className="truncate text-[11px] text-[var(--text-muted)]">
+                      {s.rollNo} · {s.domain || shortYear(s.year)}
+                    </p>
+                  </div>
+                  <Badge tone={met ? "green" : partial ? "amber" : "red"}>
+                    {s.submittedCount}/{target}
+                  </Badge>
+                </button>
+              );
+            })}
+          </div>
+        </Card>
+      ) : null}
+
+      {/* Main Content: Empty or List / Embedded View */}
+      {filteredPosts.length === 0 ? (
         <EmptyState
           tone="green"
           icon="linkedin"
-          title={filter === "PENDING" ? "Nothing to verify" : "No submissions here"}
+          title="No submissions match these filters"
           description={
-            filter === "PENDING"
-              ? "Every submitted post has been reviewed. New submissions land here as students post them."
-              : "Try a different filter."
+            filters.scope === "WEEK"
+              ? `No posts found for ${week.label} with the active filters. Try switching to All Time.`
+              : "Adjust your search or status filter."
           }
         />
-      ) : (
-        <ul className="grid gap-2.5 xl:grid-cols-2">
-          {filtered.map((post) => (
-            <li
-              key={post.id}
-              data-accent={post.verified ? "green" : "amber"}
-              className="surface-flat overflow-hidden"
-            >
-              <div className="flex items-stretch">
-                <span className="w-[3px] shrink-0" style={{ background: "var(--tone)" }} />
-                <div className="min-w-0 flex-1 p-3.5">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <Link href={`/console/people/${post.student.id}`} className="min-w-0">
-                      <PersonCell
-                        name={post.student.name}
-                        seed={post.student.id}
-                        meta={`${post.student.rollNo} · ${shortYear(post.student.year)}`}
-                      />
-                    </Link>
-                    <Badge tone={post.verified ? "green" : "amber"} icon={post.verified ? "check-circle" : "clock"}>
-                      {post.verified ? "Verified" : "Unverified"}
-                    </Badge>
-                  </div>
+      ) : view === "LIST" ? (
+        /* ── WORKLOG-STYLE LIST VIEW ─────────────────────────────────────── */
+        <ul className="flex flex-col gap-2.5">
+          {filteredPosts.map((post) => {
+            const status = post.verified ? "APPROVED" : (post.reviewStatus as ReviewStatus) || "PENDING";
+            const wc = weeklyMap.get(post.author.id)?.submittedCount ?? post.authorWeeklyCount;
+            return (
+              <li
+                key={post.id}
+                data-accent={status === "APPROVED" ? "green" : status === "FLAGGED" ? "red" : "blue"}
+                className="surface-flat overflow-hidden rounded-[14px] border border-[var(--line-default)]"
+              >
+                <div className="flex items-stretch">
+                  <span className="w-[3.5px] shrink-0" style={{ background: "var(--tone)" }} />
+                  <div className="min-w-0 flex-1 p-3.5 sm:p-4">
+                    {/* Top Row: Student + Date + Weekly Target + Status + Quick Actions */}
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                        <Link href={`/console/people/${post.author.id}`} className="min-w-0 hover:underline">
+                          <PersonCell
+                            name={post.author.name}
+                            seed={post.author.id}
+                            meta={`${post.author.rollNo} · ${post.author.domain || shortYear(post.author.year)}`}
+                          />
+                        </Link>
+                        <Badge tone={wc >= target ? "green" : wc > 0 ? "amber" : "red"}>
+                          Week: {wc}/{target}
+                        </Badge>
+                        <Badge tone="slate" icon="calendar">
+                          {formatDay(post.postedOn, "medium")}
+                        </Badge>
+                        <Badge
+                          tone={status === "APPROVED" ? "green" : status === "FLAGGED" ? "red" : "amber"}
+                          icon={status === "APPROVED" ? "check-circle" : status === "FLAGGED" ? "flag" : "clock"}
+                        >
+                          {status === "APPROVED" ? "Signed off (+15 pts)" : status === "FLAGGED" ? "Flagged" : "Pending"}
+                        </Badge>
+                      </div>
 
-                  <p className="mt-2.5 text-[12.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
-                    {post.caption ? truncate(post.caption, 180) : "No caption submitted."}
-                  </p>
-
-                  <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                    <Badge tone="slate" icon="calendar">
-                      {formatDay(post.postedOn, "medium")}
-                    </Badge>
-                    <Badge tone="slate">{post.reactions} reactions</Badge>
-                    <Badge tone="slate">{post.comments} comments</Badge>
-
-                    <span className="ml-auto flex items-center gap-1.5">
-                      <a
-                        href={post.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border px-3 text-[12.5px] font-semibold transition-colors hover:border-[var(--accent)]"
-                        style={{ borderColor: "var(--line-default)", color: "var(--text-strong)" }}
-                      >
-                        <Icon name="arrow-up-right" className="h-3.5 w-3.5" />
-                        Open post
-                      </a>
-                      {post.verified ? (
-                        <Button size="sm" variant="ghost" loading={busy === post.id} onClick={() => verify(post, false)}>
-                          Withdraw
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <a
+                          href={post.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-8 items-center gap-1 rounded-full border px-3 text-[12px] font-semibold transition-colors hover:border-[var(--color-brand-blue)] hover:text-[var(--color-brand-blue)]"
+                          style={{ borderColor: "var(--line-default)", color: "var(--text-strong)" }}
+                        >
+                          <Icon name="arrow-up-right" className="h-3.5 w-3.5" />
+                          Open
+                        </a>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          icon="eye"
+                          onClick={() => setReviewing(post)}
+                        >
+                          Review
                         </Button>
-                      ) : (
-                        <Button size="sm" variant="success" icon="check" onClick={() => setReviewing(post)}>
-                          Verify
-                        </Button>
-                      )}
-                    </span>
+                        {status !== "APPROVED" ? (
+                          <Button
+                            size="sm"
+                            variant="success"
+                            icon="check"
+                            loading={busyId === post.id}
+                            onClick={() => submitDecision(post, "APPROVED", post.adminRemark)}
+                          >
+                            Sign off
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            loading={busyId === post.id}
+                            onClick={() => submitDecision(post, "PENDING", post.adminRemark)}
+                          >
+                            Reopen
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Content Summary + Social + Remarks */}
+                    <div className="mt-2.5 flex flex-col gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
+                        <p className="text-[var(--text-default)] leading-snug">
+                          {post.caption ? truncate(post.caption, 200) : "No caption submitted."}
+                        </p>
+                        <div className="flex items-center gap-3 text-[11.5px] text-[var(--text-muted)] shrink-0 tabular-nums">
+                          <span>👍 {post.reactions.total}</span>
+                          <span>💬 {post.comments.length}</span>
+                          <span suppressHydrationWarning>Sent {relativeTime(post.createdAt)}</span>
+                        </div>
+                      </div>
+
+                      <p className="truncate font-mono text-[11px] text-[var(--color-brand-blue)]">
+                        {post.embedUrl || post.url}
+                      </p>
+
+                      {post.adminRemark ? (
+                        <div
+                          className={cn(
+                            "rounded-xl border px-3 py-2 text-[12px]",
+                            status === "FLAGGED"
+                              ? "border-rose-300 bg-rose-50/70 text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/25 dark:text-rose-200"
+                              : "border-[var(--line-soft)] bg-[var(--surface-inset)] text-[var(--text-default)]"
+                          )}
+                        >
+                          <span className="font-bold">Admin Remark: </span>
+                          <span>{post.adminRemark}</span>
+                          {post.reviewerName ? (
+                            <span className="ml-2 text-[11px] opacity-75" suppressHydrationWarning>
+                              ({titleCase(post.reviewerName)} {post.reviewedAt ? `· ${relativeTime(post.reviewedAt)}` : ""})
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
+      ) : (
+        /* ── EMBEDDED VIEW (User Details -> Embedded Post -> Admin Review & Sign Off) ── */
+        <div className="grid gap-5 xl:grid-cols-2">
+          {filteredPosts.map((post) => {
+            const status = post.verified ? "APPROVED" : (post.reviewStatus as ReviewStatus) || "PENDING";
+            const wc = weeklyMap.get(post.author.id)?.submittedCount ?? post.authorWeeklyCount;
+            const currentRemark = remarkDrafts[post.id] ?? post.adminRemark;
+
+            return (
+              <Card
+                key={post.id}
+                data-accent={status === "APPROVED" ? "green" : status === "FLAGGED" ? "red" : "amber"}
+                className="flex flex-col gap-4"
+              >
+                {/* 1. User Name & Details */}
+                <div className="flex flex-wrap items-start justify-between gap-2.5 border-b pb-3" style={{ borderColor: "var(--line-soft)" }}>
+                  <Link href={`/console/people/${post.author.id}`} className="min-w-0 hover:underline">
+                    <PersonCell
+                      name={post.author.name}
+                      seed={post.author.id}
+                      meta={`${post.author.rollNo} · ${post.author.department || "—"} · ${shortYear(post.author.year)}`}
+                    />
+                  </Link>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge tone={wc >= target ? "green" : wc > 0 ? "amber" : "red"}>
+                      Week: {wc}/{target}
+                    </Badge>
+                    <Badge
+                      tone={status === "APPROVED" ? "green" : status === "FLAGGED" ? "red" : "amber"}
+                      icon={status === "APPROVED" ? "check-circle" : status === "FLAGGED" ? "flag" : "clock"}
+                    >
+                      {status === "APPROVED" ? "Signed off (+15 pts)" : status === "FLAGGED" ? "Flagged" : "Pending"}
+                    </Badge>
+                  </div>
+                </div>
+
+                {/* Submission Metadata */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--text-muted)]">
+                  <span>
+                    Posted: <strong className="text-[var(--text-strong)]">{formatDay(post.postedOn, "medium")}</strong> · Sent{" "}
+                    <span suppressHydrationWarning>{relativeTime(post.createdAt)}</span>
+                  </span>
+                  <span className="tabular-nums">
+                    👍 {post.reactions.total} reactions · 💬 {post.comments.length} comments
+                  </span>
+                </div>
+
+                {post.caption ? (
+                  <p className="whitespace-pre-wrap text-[12.5px] leading-relaxed text-[var(--text-default)]">
+                    {post.caption}
+                  </p>
+                ) : null}
+
+                {/* 2. Embedded Post */}
+                <LinkedinEmbedFrame
+                  embedUrl={post.embedUrl}
+                  url={post.url}
+                  title={`${post.author.name}'s embedded post`}
+                  compact
+                />
+
+                {/* 3. Admin Decision / Review / Remarks / Sign Off */}
+                <div
+                  className="flex flex-col gap-3 rounded-2xl border p-3.5"
+                  style={{ borderColor: "var(--line-soft)", background: "var(--surface-inset)" }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[12px] font-bold uppercase tracking-wider text-[var(--text-strong)]">
+                      Admin Review &amp; Sign Off
+                    </span>
+                    {post.reviewerName ? (
+                      <span className="text-[11px] text-[var(--text-faint)]" suppressHydrationWarning>
+                        Last reviewed by {titleCase(post.reviewerName)} {post.reviewedAt ? `· ${relativeTime(post.reviewedAt)}` : ""}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  {/* Quick Remark Chips */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {QUICK_REMARKS.map((qr) => (
+                      <button
+                        key={qr}
+                        type="button"
+                        onClick={() => setRemarkDrafts((prev) => ({ ...prev, [post.id]: qr }))}
+                        className="rounded-full border px-2.5 py-0.5 text-[11px] text-[var(--text-muted)] transition-colors hover:border-[var(--color-brand-blue)] hover:text-[var(--color-brand-blue)] cursor-pointer"
+                        style={{ borderColor: "var(--line-default)", background: "var(--surface-raised)" }}
+                      >
+                        {qr}
+                      </button>
+                    ))}
+                  </div>
+
+                  <Textarea
+                    rows={2}
+                    placeholder="Write mentor feedback or remarks (visible to the student)…"
+                    value={currentRemark}
+                    onChange={(e) => setRemarkDrafts((prev) => ({ ...prev, [post.id]: e.target.value }))}
+                  />
+
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={busyId === post.id}
+                      onClick={() => submitDecision(post, status, currentRemark)}
+                    >
+                      Save Remark
+                    </Button>
+                    {status !== "FLAGGED" ? (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        icon="flag"
+                        loading={busyId === post.id}
+                        onClick={() => submitDecision(post, "FLAGGED", currentRemark)}
+                      >
+                        Flag
+                      </Button>
+                    ) : null}
+                    {status !== "APPROVED" ? (
+                      <Button
+                        size="sm"
+                        variant="success"
+                        icon="check"
+                        loading={busyId === post.id}
+                        onClick={() => submitDecision(post, "APPROVED", currentRemark)}
+                      >
+                        Sign off (+{REWARD_RULES.linkedinVerified} pts)
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        loading={busyId === post.id}
+                        onClick={() => submitDecision(post, "PENDING", currentRemark)}
+                      >
+                        Reopen to Pending
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
       )}
 
+      {/* Modal Review Dialog (used from List View's Review button) */}
       {reviewing ? (
-        <VerifyDialog
+        <ReviewPostModal
           post={reviewing}
-          busy={busy === reviewing.id}
+          weeklyCount={weeklyMap.get(reviewing.author.id)?.submittedCount ?? reviewing.authorWeeklyCount}
+          target={target}
+          busy={busyId === reviewing.id}
           onClose={() => setReviewing(null)}
-          onVerify={async (reactions, comments) => {
-            const done = await verify(reviewing, true, reactions, comments);
-            if (done) setReviewing(null);
+          onSubmit={async (status, remark) => {
+            const ok = await submitDecision(reviewing, status, remark);
+            if (ok) setReviewing(null);
           }}
         />
       ) : null}
-    </>
+    </div>
   );
 }
 
 // ---------------------------------------------------------------------------
 
-function VerifyDialog({
+function ReviewPostModal({
   post,
+  weeklyCount,
+  target,
   busy,
   onClose,
-  onVerify,
+  onSubmit,
 }: {
-  post: PostRow;
+  post: FeedPostItem;
+  weeklyCount: number;
+  target: number;
   busy: boolean;
   onClose: () => void;
-  onVerify: (reactions: number, comments: number) => void;
+  onSubmit: (status: ReviewStatus, remark: string) => void;
 }) {
-  const [reactions, setReactions] = useState(post.reactions);
-  const [comments, setComments] = useState(post.comments);
+  const [remark, setRemark] = useState(post.adminRemark);
+  const status = post.verified ? "APPROVED" : (post.reviewStatus as ReviewStatus) || "PENDING";
 
   return (
     <Modal
       open
       onClose={onClose}
-      title={`Verify ${post.student.name.split(" ")[0]}'s post`}
-      description={`Verifying awards ${REWARD_RULES.linkedinVerified} reward points. Open the post first and check it is genuinely about the programme work.`}
+      title={`Review ${titleCase(post.author.name)}'s submission`}
+      description={`${post.author.rollNo} · ${post.author.domain || shortYear(post.author.year)} · Week target: ${weeklyCount}/${target}`}
+      size="lg"
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={busy}>
-            Cancel
+            Close
           </Button>
-          <Button variant="success" icon="check" loading={busy} onClick={() => onVerify(reactions, comments)}>
-            Verify and award points
+          <Button
+            variant="danger"
+            icon="flag"
+            loading={busy}
+            onClick={() => onSubmit("FLAGGED", remark)}
+          >
+            Flag for Revision
+          </Button>
+          <Button
+            variant="success"
+            icon="check"
+            loading={busy}
+            onClick={() => onSubmit("APPROVED", remark)}
+          >
+            Sign off (+{REWARD_RULES.linkedinVerified} pts)
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-4">
-        <a
-          href={post.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inset-panel flex items-center gap-2.5 p-3 text-[12.5px] font-semibold transition-colors hover:border-[var(--accent)]"
-          style={{ color: "var(--accent)" }}
-        >
-          <Icon name="linkedin" className="h-4 w-4 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{post.url}</span>
-          <Icon name="arrow-up-right" className="h-3.5 w-3.5 shrink-0" />
-        </a>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]">
+          <span>
+            Post date: <strong className="text-[var(--text-strong)]">{formatDay(post.postedOn, "medium")}</strong>
+          </span>
+          <Badge
+            tone={status === "APPROVED" ? "green" : status === "FLAGGED" ? "red" : "amber"}
+          >
+            {status === "APPROVED" ? "Signed off" : status === "FLAGGED" ? "Flagged" : "Pending review"}
+          </Badge>
+        </div>
 
         {post.caption ? (
-          <div className="inset-panel p-3">
-            <p className="text-[10.5px] font-bold uppercase tracking-[0.08em]" style={{ color: "var(--text-faint)" }}>
-              Caption submitted
-            </p>
-            <p className="mt-1.5 text-[12.5px] leading-relaxed" style={{ color: "var(--text-default)" }}>
-              {post.caption}
-            </p>
+          <div className="rounded-xl border p-3 text-[13px] leading-relaxed" style={{ borderColor: "var(--line-soft)", background: "var(--surface-inset)" }}>
+            {post.caption}
           </div>
         ) : null}
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Reactions" htmlFor="v-reactions" help="Optional — recorded for the engagement report.">
-            <Input
-              id="v-reactions"
-              type="number"
-              min={0}
-              value={reactions}
-              onChange={(e) => setReactions(Number(e.target.value))}
-            />
-          </Field>
-          <Field label="Comments" htmlFor="v-comments">
-            <Input
-              id="v-comments"
-              type="number"
-              min={0}
-              value={comments}
-              onChange={(e) => setComments(Number(e.target.value))}
-            />
-          </Field>
+        <LinkedinEmbedFrame embedUrl={post.embedUrl} url={post.url} compact />
+
+        <div className="flex flex-wrap gap-1.5">
+          {QUICK_REMARKS.map((qr) => (
+            <button
+              key={qr}
+              type="button"
+              onClick={() => setRemark(qr)}
+              className="rounded-full border px-2.5 py-0.5 text-[11px] text-[var(--text-muted)] transition-colors hover:border-[var(--color-brand-blue)] hover:text-[var(--color-brand-blue)] cursor-pointer"
+              style={{ borderColor: "var(--line-default)", background: "var(--surface-raised)" }}
+            >
+              {qr}
+            </button>
+          ))}
         </div>
+
+        <Field
+          label="Mentor / Admin Remarks"
+          htmlFor="review-remark"
+          help="Visible to the student on their LinkedIn Tracker page. Required when flagging."
+        >
+          <Textarea
+            id="review-remark"
+            rows={3}
+            placeholder="Write feedback, appreciation, or revision instructions…"
+            value={remark}
+            onChange={(e) => setRemark(e.target.value)}
+          />
+        </Field>
       </div>
     </Modal>
   );

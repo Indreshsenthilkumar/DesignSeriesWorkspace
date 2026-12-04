@@ -67,6 +67,18 @@ export function endOfWeek(key: string): string {
   return addDays(startOfWeek(key), 6);
 }
 
+/** Sunday-anchored week start (Sunday -> Saturday) for the given day. */
+export function startOfSundayWeek(key: string): string {
+  const date = fromDayKey(key);
+  date.setDate(date.getDate() - date.getDay());
+  return toDayKey(date);
+}
+
+/** Saturday-anchored week end (Sunday -> Saturday) for the given day. */
+export function endOfSundayWeek(key: string): string {
+  return addDays(startOfSundayWeek(key), 6);
+}
+
 export function startOfMonth(key: string): string {
   return `${key.slice(0, 7)}-01`;
 }

@@ -14,7 +14,7 @@ import {
   AlertTriangle, ArrowRight, ArrowUpRight, Award, Bell, BookOpen, Calendar, Check, CheckCircle2,
   ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Clock, Download, Ellipsis,
   Eye, EyeOff, Filter, Flag, Info, Layers, LayoutGrid, Link2,
-  Loader2, Lock, LogOut, Mail, Menu, Minus, Moon, Pencil, Phone,
+  Loader2, Lock, LogOut, Mail, Menu, MessageSquare, Minus, Moon, Pencil, Phone,
   Pin, Plus, QrCode, RefreshCw, Search, Settings, Shield, Sparkles, Sun, Target,
   Ticket, Trash2, TrendingUp, Trophy, Upload, User, Users, X,
   type LucideIcon,
@@ -31,7 +31,7 @@ export type IconName =
   | "logout" | "menu" | "more" | "alert" | "info" | "pin" | "edit" | "trash"
   | "link" | "linkedin" | "github" | "mail" | "phone" | "sparkle" | "target"
   | "flag" | "lock" | "eye" | "eye-off" | "refresh" | "qr" | "ticket" | "book"
-  | "trophy" | "award" | "spinner";
+  | "trophy" | "award" | "spinner" | "message";
 
 /** Lucide accepts `absoluteStrokeWidth`; the plain SVG brand marks ignore it. */
 type Glyph = (props: SVGProps<SVGSVGElement> & { absoluteStrokeWidth?: boolean }) => React.ReactNode;
@@ -92,6 +92,7 @@ const MAP: Record<IconName, Glyph> = {
   trophy: Trophy,
   award: Award,
   spinner: Loader2,
+  message: MessageSquare,
 };
 
 /**
