@@ -352,7 +352,7 @@ export function GmailMobileSearch({
                             onClick={() => handleSelectHit(`/console/people/${p.id}`)}
                             className="flex items-center gap-3 p-3 cursor-pointer hover:bg-[var(--surface-inset)] active:bg-[var(--surface-inset)]"
                           >
-                            <Avatar name={p.name} size={34} />
+                            <Avatar name={p.name} seed={p.id} size={34} />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center justify-between gap-1.5">
                                 <span className="text-[13.5px] font-bold text-[var(--text-strong)] truncate">

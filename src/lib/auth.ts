@@ -122,6 +122,7 @@ export async function getCurrentUser() {
       rewardPoints: true,
       rewardPointsEnabled: true,
       avatarSeed: true,
+      avatarUrl: true,
       mustChangePassword: true,
       lastLoginAt: true,
       createdAt: true,

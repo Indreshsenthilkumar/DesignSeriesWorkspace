@@ -50,6 +50,7 @@ export default async function PortalLayout({ children }: { children: React.React
     pendingConsolePasses,
     unreadSupportMessages,
     unassignedSupportTickets,
+    avatarRows,
   ] = await Promise.all([
     // Announcements: Unread visible notifications
     unreadNotificationCount(user),
@@ -161,7 +162,18 @@ export default async function PortalLayout({ children }: { children: React.React
           },
         })
       : Promise.resolve(0),
+
+    // Circular profile photos (tiny map of only users who uploaded an image URL)
+    prisma.user.findMany({
+      where: { NOT: { avatarUrl: "" } },
+      select: { id: true, avatarUrl: true },
+    }),
   ]);
+
+  const avatarMap: Record<string, string> = {};
+  for (const row of avatarRows) {
+    if (row.avatarUrl) avatarMap[row.id] = row.avatarUrl;
+  }
 
   const badges: Record<string, number> = {
     "/announcements": unreadAnnouncements,
@@ -193,6 +205,7 @@ export default async function PortalLayout({ children }: { children: React.React
       studentNav={studentNav}
       consoleNav={consoleNav}
       badges={badges}
+      avatarMap={avatarMap}
       today={toDayKey()}
     >
       {children}
