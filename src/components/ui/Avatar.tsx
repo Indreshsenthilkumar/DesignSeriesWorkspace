@@ -1,50 +1,30 @@
-"use client";
-
-import { useEffect, useState } from "react";
-
 import { accentFor, cn, initials } from "@/lib/utils";
-import { useAvatarMap } from "./AvatarContext";
 
 /**
- * Identity chip. Displays the user's uploaded profile photo in a crisp circle
- * when present, or falls back to their typographic initials on brand tints.
+ * Identity chip. Deliberately typographic — initials on one of the four brand
+ * tints — so no profile photography or generated portrait is ever needed.
  */
 export function Avatar({
   name,
   seed,
-  src,
   size = 36,
   className,
   ring = false,
 }: {
   name: string;
-  /** Anything stable per user (id, email). Used for tint + global avatar lookup. */
+  /** Anything stable per user (id, email). Falls back to the name. */
   seed?: string;
-  /** Optional explicit avatar URL override. */
-  src?: string | null;
   size?: number;
   className?: string;
   ring?: boolean;
 }) {
-  const { avatarMap } = useAvatarMap();
-  const resolvedSrc = (src && src.trim()) || (seed ? avatarMap[seed] : undefined) || "";
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    setFailed(false);
-  }, [resolvedSrc]);
-
   const tone = accentFor(seed || name);
-  const showImage = Boolean(resolvedSrc && !failed);
 
   return (
     <span
       data-accent={tone}
       aria-hidden
-      className={cn(
-        "relative grid shrink-0 place-items-center overflow-hidden rounded-full font-bold",
-        className
-      )}
+      className={cn("grid shrink-0 place-items-center rounded-full font-bold", className)}
       style={{
         width: size,
         height: size,
@@ -57,18 +37,7 @@ export function Avatar({
         letterSpacing: "-0.02em",
       }}
     >
-      {showImage ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={resolvedSrc}
-          alt=""
-          onError={() => setFailed(true)}
-          className="h-full w-full object-cover"
-          loading="lazy"
-        />
-      ) : (
-        initials(name)
-      )}
+      {initials(name)}
     </span>
   );
 }
@@ -78,20 +47,18 @@ export function PersonCell({
   name,
   meta,
   seed,
-  src,
   size = 34,
   className,
 }: {
   name: string;
   meta?: string;
   seed?: string;
-  src?: string | null;
   size?: number;
   className?: string;
 }) {
   return (
     <span className={cn("flex min-w-0 items-center gap-2.5", className)}>
-      <Avatar name={name} seed={seed} src={src} size={size} />
+      <Avatar name={name} seed={seed} size={size} />
       <span className="min-w-0">
         <span className="block truncate text-[13px] font-semibold" style={{ color: "var(--text-strong)" }}>
           {name}
@@ -112,7 +79,7 @@ export function AvatarStack({
   max = 5,
   size = 28,
 }: {
-  people: Array<{ id: string; name: string; avatarUrl?: string | null }>;
+  people: Array<{ id: string; name: string }>;
   max?: number;
   size?: number;
 }) {
@@ -122,6 +89,8 @@ export function AvatarStack({
   return (
     <span className="flex items-center">
       {shown.map((person, index) => (
+        // The outer wrapper carries the ring so it matches the surface behind
+        // the stack without the Avatar needing to know about stacking.
         <span
           key={person.id}
           className="rounded-full"
@@ -131,12 +100,12 @@ export function AvatarStack({
             boxShadow: "0 0 0 2px var(--surface-raised)",
           }}
         >
-          <Avatar name={person.name} seed={person.id} src={person.avatarUrl} size={size} />
+          <Avatar name={person.name} seed={person.id} size={size} />
         </span>
       ))}
       {rest > 0 ? (
         <span
-          className="grid place-items-center rounded-full text-[11px] font-bold"
+          className="grid place-items-center rounded-full text-[10.5px] font-bold"
           style={{
             width: size,
             height: size,

@@ -44,7 +44,6 @@ model User {
   rewardPoints         Int                @default(100)
   rewardPointsEnabled  Boolean            @default(true)
   avatarSeed           Int                @default(0)
-  avatarUrl            String             @default("")
   createdAt            DateTime           @default(now())
   updatedAt            DateTime           @updatedAt
   reviewedPasses       ActivityPass[]     @relation("PassReviewer")

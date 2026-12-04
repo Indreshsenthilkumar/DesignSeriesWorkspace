@@ -931,9 +931,8 @@ function AnnouncementEditorDialog({
                               type="checkbox"
                               checked={checked}
                               onChange={() => toggleVal(selectedUserIds, setSelectedUserIds, m.id)}
-                              className="h-4 w-4 accent-[var(--color-brand-blue)] rounded shrink-0"
+                              className="h-4 w-4 accent-[var(--color-brand-blue)] rounded"
                             />
-                            <Avatar name={m.name} seed={m.id} size={28} />
                             <span className="truncate font-semibold text-[var(--text-strong)]">
                               {titleCase(m.name)}
                             </span>

@@ -6,7 +6,6 @@ import { useEffect, useMemo, useState } from "react";
 
 import { LogoLockup, LogoMark } from "@/components/brand/Logo";
 import { Avatar } from "@/components/ui/Avatar";
-import { AvatarMapProvider } from "@/components/ui/AvatarContext";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/Icon";
 import { ThemeToggle } from "@/components/ui/Theme";
@@ -39,7 +38,6 @@ export function AppShell({
   studentNav,
   consoleNav,
   badges,
-  avatarMap = {},
   today,
   children,
 }: {
@@ -47,7 +45,6 @@ export function AppShell({
   studentNav: NavItem[];
   consoleNav: NavItem[];
   badges: NavBadges;
-  avatarMap?: Record<string, string>;
   today: string;
   children: React.ReactNode;
 }) {
@@ -106,7 +103,6 @@ export function AppShell({
   ).slice(0, 4);
 
   return (
-    <AvatarMapProvider initialMap={avatarMap}>
     <div className="min-h-dvh">
       <Sidebar
         studentNav={studentNav}
@@ -158,7 +154,6 @@ export function AppShell({
         canSearchPeople={canSearchPeople}
       />
     </div>
-    </AvatarMapProvider>
   );
 }
 

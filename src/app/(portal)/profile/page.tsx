@@ -16,7 +16,6 @@ import { getExportSummary, listUserExportJobs } from "@/lib/user-export";
 import { cn, titleCase } from "@/lib/utils";
 
 import { DownloadInfoCard } from "./DownloadInfoCard";
-import { ProfileAvatarControl } from "./ProfileAvatarControl";
 import { PasswordForm, ProfileLinksForm, ProfilePreferencesCard } from "./ProfileClient";
 
 export const metadata: Metadata = { title: "Profile" };
@@ -34,7 +33,6 @@ export default async function ProfilePage() {
 
 
   let academicMentor: {
-    id?: string;
     name: string;
     rollNo: string;
     department: string;
@@ -81,7 +79,6 @@ export default async function ProfilePage() {
 
     if (found) {
       academicMentor = {
-        id: found.id,
         name: found.name,
         rollNo: found.rollNo,
         department: found.department,
@@ -146,11 +143,7 @@ export default async function ProfilePage() {
         <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           {/* Identity & Badges */}
           <div className="flex items-center gap-4">
-            <ProfileAvatarControl
-              userId={user.id}
-              name={user.name}
-              initialAvatarUrl={user.avatarUrl}
-            />
+            <Avatar name={user.name} seed={user.id} size={64} ring />
             <div className="min-w-0">
               <h2 className="text-[20px] font-bold leading-tight text-[var(--text-strong)]" style={{ letterSpacing: "-0.028em" }}>
                 {titleCase(user.name)}
@@ -280,7 +273,7 @@ export default async function ProfilePage() {
                 <div className="rounded-2xl border border-[var(--line-soft)] bg-[var(--surface-sunken)]/40 p-4 sm:p-5">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3.5 mb-3.5 border-b border-[var(--line-soft)]">
                     <div className="flex items-center gap-3">
-                      <Avatar name={mentorDisplayName} seed={academicMentor?.id || academicMentor?.rollNo || mentorDisplayName} size={44} ring />
+                      <Avatar name={mentorDisplayName} seed={academicMentor?.rollNo || mentorDisplayName} size={44} ring />
                       <div>
                         <span className="text-[11px] font-semibold text-[var(--color-brand-blue)] font-sans uppercase tracking-wider block">
                           Assigned Faculty Mentor
