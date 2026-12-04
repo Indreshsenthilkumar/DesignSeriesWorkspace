@@ -68,6 +68,12 @@ export const STUDENT_NAV: NavItem[] = [
     description: "Programme-wide notices from the DesignSeries team.",
   },
   {
+    href: "/linkedin",
+    label: "LinkedIn Tracker",
+    icon: "linkedin",
+    description: "Submit build-in-public posts and track verification points.",
+  },
+  {
     href: "/leaderboard",
     label: "Leaderboard",
     icon: "trophy",

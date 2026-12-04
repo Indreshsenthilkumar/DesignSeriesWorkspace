@@ -4,9 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
 import { Field, Input } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
+import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { addDays, formatDay, relativeTime, toDayKey } from "@/lib/dates";
 import { cn } from "@/lib/utils";
@@ -95,7 +95,7 @@ export function DownloadInfoCard({
   const [phase, setPhase] = useState<"IDLE" | "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED">("IDLE");
   const [latestJob, setLatestJob] = useState<ExportJobItem | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
-  const [expanded, setExpanded] = useState(false);
+  const [open, setOpen] = useState(false);
 
   const refreshData = useCallback(async () => {
     try {
@@ -185,7 +185,7 @@ export function DownloadInfoCard({
       return;
     }
 
-    setExpanded(true);
+    setOpen(true);
     setErrorMsg("");
     setLatestJob(null);
     setPhase("PENDING");
@@ -227,133 +227,138 @@ export function DownloadInfoCard({
   };
 
   return (
-    <Card id="download-information" className="mt-4 sm:mt-5">
-      <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-        <div className="flex min-w-0 items-start gap-3">
-          <span
-            className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-[9px]"
-            style={{ background: "var(--surface-inset)", color: "var(--text-muted)" }}
-          >
-            <Icon name="download" className="h-4 w-4" />
-          </span>
-          <div className="min-w-0">
-            <h2 className="text-[15px] font-semibold leading-tight text-[var(--text-strong)]">
-              Download Your Information
-            </h2>
-            <p className="mt-0.5 text-[12px] text-[var(--text-muted)] leading-snug">
-              Export a complete, verifiable archive of your DesignSeries account data, activities, and historical change logs.
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Button
-            size="sm"
-            variant="secondary"
-            icon="download"
-            loading={phase === "PENDING" || phase === "PROCESSING"}
-            onClick={() => generateExport(true)}
-          >
-            Download All (ZIP)
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            icon={expanded ? "chevron-down" : "settings"}
-            onClick={() => setExpanded((v) => !v)}
-          >
-            {expanded ? "Hide Options" : "Customize Export"}
-          </Button>
-        </div>
-      </div>
+    <>
+      <Button
+        id="download-information"
+        size="sm"
+        variant="secondary"
+        icon="download"
+        onClick={() => {
+          setOpen(true);
+          void refreshData();
+        }}
+      >
+        Download Your Information
+      </Button>
 
-      {/* Overview Stats Strip */}
-      <div className="rounded-2xl border border-[var(--line-soft)] bg-[var(--surface-sunken)]/50 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--color-brand-blue-050)] text-[var(--color-brand-blue)]">
-            <Icon name="shield" className="h-4.5 w-4.5" />
-          </span>
-          <div>
-            <p className="text-[13.5px] font-semibold text-[var(--text-strong)]">
-              {summary.totalRecords.toLocaleString()} total records across {summary.categories.length} modules
-            </p>
-            <p className="text-[12px] text-[var(--text-muted)] leading-snug mt-0.5">
-              Includes current records, admin &amp; user modifications, remarks, and timestamps. Passwords, hashes, and tokens are strictly excluded.
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Badge tone="blue">Est. full archive: {formatBytes(Math.round(summary.estimatedTotalBytes * 0.55))}</Badge>
-          {jobs.length > 0 ? <Badge tone="slate">{jobs.length} past exports</Badge> : null}
-        </div>
-      </div>
-
-      {/* Processing / Ready / Failed Status Banner */}
-      {phase !== "IDLE" ? (
-        <div
-          className={cn(
-            "mt-4 rounded-2xl border p-4 transition-all",
-            phase === "FAILED"
-              ? "border-rose-300 bg-rose-50/70 dark:border-rose-900/60 dark:bg-rose-950/20"
-              : phase === "COMPLETED"
-                ? "border-emerald-300 bg-emerald-50/70 dark:border-emerald-900/60 dark:bg-emerald-950/20"
-                : "border-[var(--color-brand-blue)]/40 bg-[var(--color-brand-blue-050)]/50 dark:bg-blue-950/20"
-          )}
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Download Your Information"
+        description="Export a complete, verifiable archive of your DesignSeries account data, activities, and historical change logs."
+        size="xl"
+        footer={
+          <>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon="download"
+              loading={phase === "PENDING" || phase === "PROCESSING"}
+              onClick={() => generateExport(true)}
+            >
+              Download All (ZIP)
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              icon="download"
+              loading={phase === "PENDING" || phase === "PROCESSING"}
+              disabled={selected.size === 0}
+              onClick={() => generateExport(false)}
+            >
+              Generate {format} Export
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          {/* Overview Stats Strip */}
+          <div className="rounded-2xl border border-[var(--line-soft)] bg-[var(--surface-sunken)]/50 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
-              <span className="mt-0.5 shrink-0">
-                {phase === "PENDING" || phase === "PROCESSING" ? (
-                  <Icon name="spinner" className="h-5 w-5 animate-spin text-[var(--color-brand-blue)]" />
-                ) : phase === "COMPLETED" ? (
-                  <Icon name="check-circle" className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-                ) : (
-                  <Icon name="alert" className="h-5 w-5 text-rose-600 dark:text-rose-400" />
-                )}
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--color-brand-blue-050)] text-[var(--color-brand-blue)]">
+                <Icon name="shield" className="h-4.5 w-4.5" />
               </span>
               <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[13.5px] font-bold text-[var(--text-strong)]">
-                    {phase === "PENDING"
-                      ? "Pending — Preparing export request…"
-                      : phase === "PROCESSING"
-                        ? "Processing — Compiling records, change history & files…"
-                        : phase === "COMPLETED"
-                          ? "Export Completed — Ready to Download"
-                          : "Export Failed"}
+                <p className="text-[13.5px] font-semibold text-[var(--text-strong)]">
+                  {summary.totalRecords.toLocaleString()} total records across {summary.categories.length} modules
+                </p>
+                <p className="text-[12px] text-[var(--text-muted)] leading-snug mt-0.5">
+                  Includes current records, admin &amp; user modifications, remarks, and timestamps. Passwords, hashes, and tokens are strictly excluded.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Badge tone="blue">Est. full archive: {formatBytes(Math.round(summary.estimatedTotalBytes * 0.55))}</Badge>
+              {jobs.length > 0 ? <Badge tone="slate">{jobs.length} past exports</Badge> : null}
+            </div>
+          </div>
+
+          {/* Processing / Ready / Failed Status Banner */}
+          {phase !== "IDLE" ? (
+            <div
+              className={cn(
+                "rounded-2xl border p-4 transition-all",
+                phase === "FAILED"
+                  ? "border-rose-300 bg-rose-50/70 dark:border-rose-900/60 dark:bg-rose-950/20"
+                  : phase === "COMPLETED"
+                    ? "border-emerald-300 bg-emerald-50/70 dark:border-emerald-900/60 dark:bg-emerald-950/20"
+                    : "border-[var(--color-brand-blue)]/40 bg-[var(--color-brand-blue-050)]/50 dark:bg-blue-950/20"
+              )}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 shrink-0">
+                    {phase === "PENDING" || phase === "PROCESSING" ? (
+                      <Icon name="spinner" className="h-5 w-5 animate-spin text-[var(--color-brand-blue)]" />
+                    ) : phase === "COMPLETED" ? (
+                      <Icon name="check-circle" className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <Icon name="alert" className="h-5 w-5 text-rose-600 dark:text-rose-400" />
+                    )}
                   </span>
-                  <Badge tone={phase === "FAILED" ? "red" : phase === "COMPLETED" ? "green" : "blue"}>
-                    {phase}
-                  </Badge>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[13.5px] font-bold text-[var(--text-strong)]">
+                        {phase === "PENDING"
+                          ? "Pending — Preparing export request…"
+                          : phase === "PROCESSING"
+                            ? "Processing — Compiling records, change history & files…"
+                            : phase === "COMPLETED"
+                              ? "Export Completed — Ready to Download"
+                              : "Export Failed"}
+                      </span>
+                      <Badge tone={phase === "FAILED" ? "red" : phase === "COMPLETED" ? "green" : "blue"}>
+                        {phase}
+                      </Badge>
+                    </div>
+                    {phase === "COMPLETED" && latestJob ? (
+                      <p className="text-[12px] text-[var(--text-muted)] mt-1">
+                        {latestJob.format} · {latestJob.recordCount} records · {formatBytes(latestJob.estimatedBytes)} · Link expires on{" "}
+                        {formatExpiryIst(latestJob.expiresAt)} IST
+                      </p>
+                    ) : null}
+                    {phase === "FAILED" ? (
+                      <p className="text-[12px] text-rose-600 dark:text-rose-400 mt-1">{errorMsg}</p>
+                    ) : null}
+                  </div>
                 </div>
-                {phase === "COMPLETED" && latestJob ? (
-                  <p className="text-[12px] text-[var(--text-muted)] mt-1">
-                    {latestJob.format} · {latestJob.recordCount} records · {formatBytes(latestJob.estimatedBytes)} · Link expires on{" "}
-                    {formatExpiryIst(latestJob.expiresAt)} IST
-                  </p>
-                ) : null}
-                {phase === "FAILED" ? (
-                  <p className="text-[12px] text-rose-600 dark:text-rose-400 mt-1">{errorMsg}</p>
+
+                {phase === "COMPLETED" && latestJob?.downloadUrl ? (
+                  <a
+                    href={latestJob.downloadUrl}
+                    className="inline-flex items-center justify-center gap-2 rounded-full bg-[var(--color-brand-blue)] px-4 py-2 text-[13px] font-semibold text-white shadow-xs hover:bg-[var(--color-brand-blue-600)] active:scale-95 transition-all shrink-0"
+                    onClick={() => setTimeout(refreshData, 1200)}
+                  >
+                    <Icon name="download" className="h-4 w-4" />
+                    Download {latestJob.format} ({formatBytes(latestJob.estimatedBytes)})
+                  </a>
                 ) : null}
               </div>
             </div>
+          ) : null}
 
-            {phase === "COMPLETED" && latestJob?.downloadUrl ? (
-              <a
-                href={latestJob.downloadUrl}
-                className="inline-flex items-center justify-center gap-2 rounded-full bg-[var(--color-brand-blue)] px-4 py-2 text-[13px] font-semibold text-white shadow-xs hover:bg-[var(--color-brand-blue-600)] active:scale-95 transition-all shrink-0"
-                onClick={() => setTimeout(refreshData, 1200)}
-              >
-                <Icon name="download" className="h-4 w-4" />
-                Download {latestJob.format} ({formatBytes(latestJob.estimatedBytes)})
-              </a>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
-
-      {/* Expandable Interactive Export Builder */}
-      {expanded ? (
-        <div className="mt-5 flex flex-col gap-5 pt-4 border-t border-[var(--line-soft)]">
+          {/* Interactive Export Builder */}
+          <div className="flex flex-col gap-5 pt-2">
           {/* 1. Category Selection */}
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -500,82 +505,75 @@ export function DownloadInfoCard({
             </div>
           </div>
 
-          {/* 3. Generate Footer Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[var(--line-default)] bg-[var(--surface-inset)] p-3.5 sm:p-4">
-            <div className="text-[12.5px] text-[var(--text-muted)]">
+          {/* Selected Summary Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--line-default)] bg-[var(--surface-inset)] px-4 py-3 text-[12.5px] text-[var(--text-muted)]">
+            <div>
               <span className="font-semibold text-[var(--text-strong)]">{selected.size}</span> categories selected ·{" "}
               <span className="font-semibold text-[var(--text-strong)]">{selectedRecordCount.toLocaleString()}</span> records · Est. size{" "}
               <span className="font-semibold text-[var(--text-strong)]">{formatBytes(estimatedSizeBytes)}</span>
             </div>
-            <Button
-              variant="primary"
-              icon="download"
-              loading={phase === "PENDING" || phase === "PROCESSING"}
-              disabled={selected.size === 0}
-              onClick={() => generateExport(false)}
-            >
-              Generate {format} Export
-            </Button>
+            <span className="text-[11.5px] text-[var(--text-faint)]">Format: {format}</span>
           </div>
         </div>
-      ) : null}
 
-      {/* Previous Export Request History */}
-      {jobs.length > 0 ? (
-        <div className="mt-5 pt-4 border-t border-[var(--line-soft)]">
-          <h3 className="text-[12.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-2.5">
-            Recent Export History
-          </h3>
-          <ul className="divide-y divide-[var(--line-soft)] rounded-2xl border border-[var(--line-soft)] bg-[var(--surface-sunken)]/30">
-            {jobs.slice(0, 6).map((job) => (
-              <li key={job.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 sm:px-4">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge tone="blue">{job.format}</Badge>
-                    <Badge tone={job.status === "COMPLETED" ? "green" : job.status === "FAILED" ? "red" : "amber"}>
-                      {job.status}
-                    </Badge>
-                    {job.isExpired ? (
-                      <Badge tone="slate">Expired</Badge>
-                    ) : (
-                      <Badge tone="green">Active link</Badge>
-                    )}
-                    <span className="text-[12px] font-semibold text-[var(--text-strong)]">
-                      {job.categories.length} {job.categories.length === 1 ? "category" : "categories"} · {job.recordCount} records
-                    </span>
+        {/* Previous Export Request History */}
+        {jobs.length > 0 ? (
+          <div className="pt-3 border-t border-[var(--line-soft)]">
+            <h3 className="text-[12.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-2.5">
+              Recent Export History
+            </h3>
+            <ul className="divide-y divide-[var(--line-soft)] rounded-2xl border border-[var(--line-soft)] bg-[var(--surface-sunken)]/30">
+              {jobs.slice(0, 6).map((job) => (
+                <li key={job.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 sm:px-4">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone="blue">{job.format}</Badge>
+                      <Badge tone={job.status === "COMPLETED" ? "green" : job.status === "FAILED" ? "red" : "amber"}>
+                        {job.status}
+                      </Badge>
+                      {job.isExpired ? (
+                        <Badge tone="slate">Expired</Badge>
+                      ) : (
+                        <Badge tone="green">Active link</Badge>
+                      )}
+                      <span className="text-[12px] font-semibold text-[var(--text-strong)]">
+                        {job.categories.length} {job.categories.length === 1 ? "category" : "categories"} · {job.recordCount} records
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11.5px] text-[var(--text-muted)]" suppressHydrationWarning>
+                      Generated {relativeTime(job.createdAt)} ({formatBytes(job.estimatedBytes)})
+                      {job.dateFrom || job.dateTo
+                        ? ` · Range: ${job.dateFrom ? formatDay(job.dateFrom, "short") : "Start"} – ${job.dateTo ? formatDay(job.dateTo, "short") : "Now"}`
+                        : " · All time"}
+                      {" · "}Downloads: {job.downloadCount}
+                      {" · "}
+                      {job.isExpired
+                        ? "Expired"
+                        : `Expires ${formatExpiryIst(job.expiresAt)}`}
+                    </p>
                   </div>
-                  <p className="mt-1 text-[11.5px] text-[var(--text-muted)]" suppressHydrationWarning>
-                    Generated {relativeTime(job.createdAt)} ({formatBytes(job.estimatedBytes)})
-                    {job.dateFrom || job.dateTo
-                      ? ` · Range: ${job.dateFrom ? formatDay(job.dateFrom, "short") : "Start"} – ${job.dateTo ? formatDay(job.dateTo, "short") : "Now"}`
-                      : " · All time"}
-                    {" · "}Downloads: {job.downloadCount}
-                    {" · "}
-                    {job.isExpired
-                      ? "Expired"
-                      : `Expires ${formatExpiryIst(job.expiresAt)}`}
-                  </p>
-                </div>
 
-                {job.downloadUrl && !job.isExpired ? (
-                  <a
-                    href={job.downloadUrl}
-                    onClick={() => setTimeout(refreshData, 1200)}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[var(--line-default)] bg-[var(--surface-raised)] px-3.5 py-1.5 text-[12px] font-semibold text-[var(--color-brand-blue)] hover:border-[var(--color-brand-blue)] hover:bg-[var(--color-brand-blue-050)] active:scale-95 transition-all shrink-0"
-                  >
-                    <Icon name="download" className="h-3.5 w-3.5" />
-                    Download
-                  </a>
-                ) : (
-                  <span className="text-[11.5px] font-medium text-[var(--text-faint)] shrink-0">
-                    Link expired
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
+                  {job.downloadUrl && !job.isExpired ? (
+                    <a
+                      href={job.downloadUrl}
+                      onClick={() => setTimeout(refreshData, 1200)}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[var(--line-default)] bg-[var(--surface-raised)] px-3.5 py-1.5 text-[12px] font-semibold text-[var(--color-brand-blue)] hover:border-[var(--color-brand-blue)] hover:bg-[var(--color-brand-blue-050)] active:scale-95 transition-all shrink-0"
+                    >
+                      <Icon name="download" className="h-3.5 w-3.5" />
+                      Download
+                    </a>
+                  ) : (
+                    <span className="text-[11.5px] font-medium text-[var(--text-faint)] shrink-0">
+                      Link expired
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         </div>
-      ) : null}
-    </Card>
+      </Modal>
+    </>
   );
 }

@@ -61,13 +61,18 @@ export function SubmitLinkedinModal({
 
     let cleanUrl = url.trim();
     if (!cleanUrl) {
-      nextErrors.url = "Please enter your LinkedIn post URL.";
+      nextErrors.url = "Please enter a post link.";
     } else {
       if (!/^https?:\/\//i.test(cleanUrl)) {
         cleanUrl = `https://${cleanUrl}`;
       }
-      if (!/linkedin\.com/i.test(cleanUrl)) {
-        nextErrors.url = "The URL must be a valid LinkedIn link (e.g. linkedin.com/posts/...).";
+      try {
+        const parsed = new URL(cleanUrl);
+        if (!parsed.hostname || !parsed.hostname.includes(".")) {
+          nextErrors.url = "Please enter a valid URL (e.g. https://...).";
+        }
+      } catch {
+        nextErrors.url = "Please enter a valid URL (e.g. https://...).";
       }
     }
 
@@ -145,7 +150,7 @@ export function SubmitLinkedinModal({
         </>
       }
     >
-      <form id="submit-linkedin-form" onSubmit={handleSubmit} className="flex flex-col gap-4">
+      <form id="submit-linkedin-form" onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
         {/* Info callout */}
         <div
           data-accent="amber"
@@ -163,7 +168,7 @@ export function SubmitLinkedinModal({
               Earn +{REWARD_RULES.linkedinVerified} points per verified post
             </p>
             <p className="mt-0.5 text-[11.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
-              Post your design progress or learnings on LinkedIn with public visibility, then paste the link here. A mentor will review and verify your submission.
+              Share your design progress or learnings publicly, then paste any post or showcase link here. A mentor will review and verify your submission.
             </p>
           </div>
         </div>
@@ -174,13 +179,14 @@ export function SubmitLinkedinModal({
           htmlFor="post-url"
           required
           error={errors.url}
-          help="Direct link to your post (e.g., https://www.linkedin.com/posts/...)"
+          help="Direct link to your post or showcase (any valid URL)"
         >
           <Input
             id="post-url"
             icon="linkedin"
-            type="url"
-            placeholder="https://www.linkedin.com/posts/your-handle-..."
+            type="text"
+            inputMode="url"
+            placeholder="https://www.linkedin.com/posts/... or any link"
             value={url}
             onChange={(e) => {
               setUrl(e.target.value);

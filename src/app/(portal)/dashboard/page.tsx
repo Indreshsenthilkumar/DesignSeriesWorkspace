@@ -1208,7 +1208,7 @@ function StudentQuickLinks({ isStaff }: { isStaff: boolean }) {
       <div className="grid grid-cols-2 gap-2">
         <StudentQuickLink href="/worklog" icon="clipboard" label="Log today's work" tone="blue" />
         <StudentQuickLink href="/passes" icon="ticket" label="Request a pass" tone="amber" />
-        <StudentQuickLink href="/profile#linkedin-tracker" icon="linkedin" label="Submit LinkedIn post" tone="green" />
+        <StudentQuickLink href="/linkedin" icon="linkedin" label="Submit LinkedIn post" tone="green" />
         {isStaff ? (
           <StudentQuickLink href="/console" icon="chart" label="Admin console" tone="red" />
         ) : (

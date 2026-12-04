@@ -10,8 +10,7 @@ const submitSchema = z.object({
   url: z
     .string()
     .trim()
-    .url("That is not a valid link.")
-    .refine((v) => /linkedin\.com/i.test(v), "The link has to point at LinkedIn."),
+    .url("That is not a valid link."),
   caption: z.string().trim().max(600).default(""),
   postedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });

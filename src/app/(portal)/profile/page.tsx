@@ -11,7 +11,6 @@ import { requireUser } from "@/lib/auth";
 import { ROLE_LABEL, type Role } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
 import { attendanceSummary, leaderboardRank } from "@/lib/queries";
-import { StudentLinkedinSection } from "@/components/features/StudentLinkedinSection";
 import { matchesMentor } from "@/lib/leaves";
 import { getExportSummary, listUserExportJobs } from "@/lib/user-export";
 import { cn, titleCase } from "@/lib/utils";
@@ -25,27 +24,9 @@ export const dynamic = "force-dynamic";
 export default async function ProfilePage() {
   const user = await requireUser();
 
-  const [attendance, rank, worklogCount, taskCount, passCount, linkedinCount, linkedinPosts, exportSummary, exportJobs] = await Promise.all([
+  const [attendance, rank, exportSummary, exportJobs] = await Promise.all([
     attendanceSummary(user.id, { days: 30, joinedAt: user.createdAt }),
     leaderboardRank(user.id),
-    prisma.worklog.count({ where: { userId: user.id } }),
-    prisma.task.count({ where: { assigneeId: user.id, status: "DONE" } }),
-    prisma.activityPass.count({ where: { userId: user.id, status: "APPROVED" } }),
-    prisma.linkedinPost.count({ where: { userId: user.id, verified: true } }),
-    prisma.linkedinPost.findMany({
-      where: { userId: user.id },
-      orderBy: { postedOn: "desc" },
-      select: {
-        id: true,
-        url: true,
-        caption: true,
-        postedOn: true,
-        reactions: true,
-        comments: true,
-        verified: true,
-        createdAt: true,
-      },
-    }),
     getExportSummary(user.id),
     listUserExportJobs(user.id),
   ]);
@@ -152,6 +133,7 @@ export default async function ProfilePage() {
       <PageHeader
         title="Profile"
         description="Your record in the DesignSeries programme, and the account settings you control."
+        actions={<DownloadInfoCard initialSummary={exportSummary} initialJobs={exportJobs} />}
       />
 
       {/* ------------------------------------------------------------------ */}
@@ -361,9 +343,6 @@ export default async function ProfilePage() {
               </dl>
             </Card>
           )}
-
-          {/* Build in Public Section */}
-          <StudentLinkedinSection initialPosts={linkedinPosts} />
         </div>
 
         {/* Right Column: Editable Links, App Preferences & Account Security */}
@@ -382,9 +361,6 @@ export default async function ProfilePage() {
           </div>
         </div>
       </div>
-
-      {/* Full-Width Download Your Information Section */}
-      <DownloadInfoCard initialSummary={exportSummary} initialJobs={exportJobs} />
     </div>
   );
 }

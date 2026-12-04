@@ -30,8 +30,11 @@ export function Modal({
   dismissible?: boolean;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
-  // Escape to close + focus trap.
+  // Escape to close + focus trap. Keep onClose in a ref so parent state updates
+  // (e.g. typing into form inputs with inline onClose={() => ...}) never steal focus.
   useEffect(() => {
     if (!open) return;
 
@@ -40,7 +43,7 @@ export function Modal({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && dismissible) {
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== "Tab" || !panelRef.current) return;
@@ -81,7 +84,7 @@ export function Modal({
       window.clearTimeout(focusTimer);
       previouslyFocused?.focus?.();
     };
-  }, [open, onClose, dismissible]);
+  }, [open, dismissible]);
 
   if (!open) return null;
 
