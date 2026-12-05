@@ -70,10 +70,12 @@ export function Modal({
     const { overflow } = document.body.style;
     document.body.style.overflow = "hidden";
 
-    // Focus the first meaningful control once the panel is mounted.
+    // Focus the first text control once the panel is mounted — skip date/time pickers
+    // and never override if focus is already inside the dialog.
     const focusTimer = window.setTimeout(() => {
+      if (panelRef.current?.contains(document.activeElement)) return;
       const target = panelRef.current?.querySelector<HTMLElement>(
-        'input:not([type="hidden"]), textarea, select, button[data-autofocus]'
+        '[data-autofocus], input:not([type="hidden"]):not([type="date"]):not([type="time"]), textarea, select'
       );
       target?.focus();
     }, 60);

@@ -1,18 +1,19 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { ConfirmDialog } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
-import { REWARD_RULES } from "@/lib/constants";
-import type { FeedPostItem } from "@/lib/linkedin-queries";
+import type {
+  DemographicsBucket,
+  FeedPostItem,
+  OwnerLinkedinAnalytics,
+} from "@/lib/linkedin-queries";
 import { cn } from "@/lib/utils";
 
 import { LinkedinFeedPostCard } from "./LinkedinFeedPostCard";
@@ -27,15 +28,55 @@ type WeekInfo = {
   label: string;
 };
 
+function DemographicList({
+  title,
+  buckets,
+}: {
+  title: string;
+  buckets: DemographicsBucket[];
+}) {
+  return (
+    <div className="flex flex-col gap-2.5">
+      <h4 className="text-[12px] font-medium text-[var(--text-muted)]">{title}</h4>
+      {buckets.length === 0 ? (
+        <p className="text-[12px] text-[var(--text-faint)]">No activity yet</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {buckets.map((b) => (
+            <li key={b.label} className="flex flex-col gap-1">
+              <div className="flex items-center justify-between gap-2 text-[12px]">
+                <span className="truncate font-medium text-[var(--text-strong)]">{b.label}</span>
+                <span className="shrink-0 tabular-nums text-[var(--text-muted)]">
+                  {b.views > 0 ? `${b.views} views` : `${b.engagements} interactions`} · {b.pct}%
+                </span>
+              </div>
+              <div
+                className="h-1.5 w-full overflow-hidden rounded-full"
+                style={{ background: "var(--surface-inset)" }}
+              >
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{ width: `${Math.max(4, b.pct)}%`, background: "#1a73e8" }}
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function StudentLinkedinSection({
   viewerId,
   viewerIsModerator = false,
   week,
   target,
   weeklyCount,
-  weeklyVerifiedCount,
+  weeklyVerifiedCount: _weeklyVerifiedCount,
   initialMyPosts,
   initialOthersPosts,
+  analytics,
 }: {
   viewerId: string;
   viewerIsModerator?: boolean;
@@ -45,7 +86,9 @@ export function StudentLinkedinSection({
   weeklyVerifiedCount: number;
   initialMyPosts: FeedPostItem[];
   initialOthersPosts: FeedPostItem[];
+  analytics: OwnerLinkedinAnalytics;
 }) {
+  void _weeklyVerifiedCount;
   const router = useRouter();
   const toast = useToast();
 
@@ -54,6 +97,14 @@ export function StudentLinkedinSection({
   const [query, setQuery] = useState("");
   const [myPosts, setMyPosts] = useState<FeedPostItem[]>(initialMyPosts);
   const [othersPosts, setOthersPosts] = useState<FeedPostItem[]>(initialOthersPosts);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [busyDelete, setBusyDelete] = useState(false);
+  const [markingAllSeen, setMarkingAllSeen] = useState(false);
+
+  const recordedViewIdsRef = useRef<Set<string>>(new Set());
+  const pendingViewQueueRef = useRef<Set<string>>(new Set());
+  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setMyPosts(initialMyPosts);
@@ -62,18 +113,92 @@ export function StudentLinkedinSection({
   useEffect(() => {
     setOthersPosts(initialOthersPosts);
   }, [initialOthersPosts]);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [busyDelete, setBusyDelete] = useState(false);
+
+  const flushViews = useCallback(async () => {
+    const ids = Array.from(pendingViewQueueRef.current);
+    pendingViewQueueRef.current.clear();
+    if (ids.length === 0) return;
+
+    try {
+      await fetch("/api/linkedin/interact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "VIEW", postIds: ids }),
+      });
+    } catch {
+      // Ignore background view sync error cleanly
+    }
+  }, []);
+
+  const unseenIds = useMemo(
+    () => othersPosts.filter((p) => !p.seenByMe).map((p) => p.id),
+    [othersPosts]
+  );
+
+  // Record unseen peer posts as seen after the user views them in the feed
+  useEffect(() => {
+    if (tab !== "FEED" || unseenIds.length === 0 || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+
+    const unseenSet = new Set(unseenIds);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        let added = false;
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const postId = (entry.target as HTMLElement).dataset.postId;
+          if (!postId || !unseenSet.has(postId) || recordedViewIdsRef.current.has(postId)) {
+            continue;
+          }
+          recordedViewIdsRef.current.add(postId);
+          pendingViewQueueRef.current.add(postId);
+          added = true;
+        }
+        if (added) {
+          if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
+          flushTimerRef.current = setTimeout(() => {
+            void flushViews();
+          }, 750);
+        }
+      },
+      { threshold: 0.35 }
+    );
+
+    const nodes = document.querySelectorAll<HTMLElement>("[data-post-id]");
+    nodes.forEach((node) => observer.observe(node));
+
+    return () => {
+      observer.disconnect();
+      if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
+    };
+  }, [tab, unseenIds, flushViews]);
+
+  const markAllSeenNow = async () => {
+    if (unseenIds.length === 0 || markingAllSeen) return;
+    setMarkingAllSeen(true);
+    try {
+      await fetch("/api/linkedin/interact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "VIEW", postIds: unseenIds }),
+      });
+      unseenIds.forEach((id) => recordedViewIdsRef.current.add(id));
+      setOthersPosts((prev) =>
+        prev
+          .map((p) => ({ ...p, seenByMe: true }))
+          .sort((a, b) => b.postedOn.localeCompare(a.postedOn) || b.createdAt.localeCompare(a.createdAt))
+      );
+      toast.success("All caught up");
+    } catch {
+      toast.error("Could not update feed status");
+    } finally {
+      setMarkingAllSeen(false);
+    }
+  };
 
   const progressPct = Math.min(100, Math.round((weeklyCount / target) * 100));
   const targetMet = weeklyCount >= target;
-  const remaining = Math.max(0, target - weeklyCount);
-
-  const myVerifiedCount = myPosts.filter((p) => p.verified).length;
-  const myFlaggedCount = myPosts.filter((p) => !p.verified && p.reviewStatus === "FLAGGED").length;
-  const myPendingCount = myPosts.length - myVerifiedCount - myFlaggedCount;
-  const pointsEarned = myVerifiedCount * REWARD_RULES.linkedinVerified;
 
   const filteredFeed = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -87,6 +212,9 @@ export function StudentLinkedinSection({
         .includes(q);
     });
   }, [othersPosts, weekOnlyFeed, week.sunday, week.saturday, query]);
+
+  const newFeedPosts = useMemo(() => filteredFeed.filter((p) => !p.seenByMe), [filteredFeed]);
+  const seenFeedPosts = useMemo(() => filteredFeed.filter((p) => p.seenByMe), [filteredFeed]);
 
   const filteredMine = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -117,7 +245,7 @@ export function StudentLinkedinSection({
         toast.error("Could not delete", payload.error);
         return;
       }
-      toast.success("Post submission removed");
+      toast.success("Post removed");
       setMyPosts((prev) => prev.filter((p) => p.id !== deletingId));
       setDeletingId(null);
       router.refresh();
@@ -128,58 +256,50 @@ export function StudentLinkedinSection({
     }
   };
 
+  const totalInteractions = analytics.totalReactions + analytics.totalComments;
+
   return (
-    <div id="linkedin-tracker" className="flex flex-col gap-4 sm:gap-5 scroll-mt-20">
-      {/* 1. Weekly Target Dashboard Card (Sun -> Sat) */}
-      <Card thread>
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+    <div id="linkedin-tracker" className="flex flex-col gap-5 scroll-mt-20">
+      {/* 1. Clean Google-style Weekly Target Header Strip */}
+      <section className="rounded-2xl border border-[var(--line-default)] bg-[var(--surface-raised)] p-4 sm:px-5 sm:py-4">
+        <div className="flex flex-col gap-3.5 md:flex-row md:items-center md:justify-between">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="blue" icon="calendar">
-                {week.label}
-              </Badge>
-              {week.isCurrentWeek ? <Badge tone="green">Current Week (Sun–Sat)</Badge> : null}
-              <Badge tone={targetMet ? "green" : "amber"} icon={targetMet ? "check-circle" : "target"}>
-                {targetMet ? `Target Met (${weeklyCount}/${target})` : `${remaining} more needed`}
-              </Badge>
-            </div>
-
-            <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-[17px] font-bold text-[var(--text-strong)]">
-                Weekly Target: <span className="tabular-nums">{weeklyCount}</span> / {target} posts
-              </h2>
-              <span className="text-[12px] font-medium text-[var(--text-muted)] tabular-nums">
-                {weeklyVerifiedCount} verified this week · {pointsEarned} total pts earned
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="text-[12px] font-medium text-[var(--text-muted)]">
+                Weekly target · {week.label}
               </span>
+              <span className="text-[15px] font-semibold text-[var(--text-strong)] tabular-nums">
+                {weeklyCount} / {target}
+              </span>
+              {targetMet ? (
+                <span className="text-[12px] font-medium text-[#1e8e3e] dark:text-emerald-400">
+                  Target met
+                </span>
+              ) : null}
             </div>
-
             <div
-              className="mt-2 h-2.5 w-full overflow-hidden rounded-full"
-              style={{ background: "var(--surface-sunken)" }}
+              className="mt-2 h-1.5 w-full max-w-md overflow-hidden rounded-full"
+              style={{ background: "var(--surface-inset)" }}
             >
               <div
                 className="h-full rounded-full transition-all duration-300"
                 style={{
                   width: `${progressPct}%`,
-                  background: targetMet ? "var(--color-brand-green)" : "var(--color-brand-blue)",
+                  background: targetMet ? "#1e8e3e" : "#1a73e8",
                 }}
               />
             </div>
-
-            <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">
-              Every cohort week runs Sunday to Saturday. Submit {target} embedded posts per week to stay on track.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <div
-              className="inline-flex items-center rounded-full border p-0.5"
-              style={{ borderColor: "var(--line-default)", background: "var(--surface-inset)" }}
+              className="inline-flex h-9 items-center rounded-full border px-1"
+              style={{ borderColor: "var(--line-default)", background: "var(--surface-raised)" }}
             >
               <button
                 type="button"
                 onClick={() => navigateWeek(week.prevSunday)}
-                className="grid h-8 w-8 place-items-center rounded-full hover:bg-[var(--surface-raised)] transition-colors cursor-pointer"
+                className="grid h-7 w-7 place-items-center rounded-full hover:bg-[var(--surface-inset)] transition-colors cursor-pointer"
                 title="Previous week"
                 aria-label="Previous week"
               >
@@ -189,15 +309,15 @@ export function StudentLinkedinSection({
                 type="button"
                 onClick={() => router.push("/linkedin")}
                 disabled={week.isCurrentWeek}
-                className="px-2.5 text-[12px] font-semibold text-[var(--text-strong)] disabled:opacity-50 cursor-pointer"
+                className="px-2.5 text-[12px] font-medium text-[var(--text-strong)] disabled:opacity-50 cursor-pointer"
               >
-                This Week
+                This week
               </button>
               <button
                 type="button"
                 onClick={() => navigateWeek(week.nextSunday)}
                 disabled={week.isCurrentWeek}
-                className="grid h-8 w-8 place-items-center rounded-full hover:bg-[var(--surface-raised)] disabled:opacity-40 transition-colors cursor-pointer"
+                className="grid h-7 w-7 place-items-center rounded-full hover:bg-[var(--surface-inset)] disabled:opacity-40 transition-colors cursor-pointer"
                 title="Next week"
                 aria-label="Next week"
               >
@@ -205,69 +325,86 @@ export function StudentLinkedinSection({
               </button>
             </div>
 
-            <Button size="md" icon="plus" onClick={() => setModalOpen(true)}>
-              Submit Embedded Post
+            <Button size="sm" icon="plus" onClick={() => setModalOpen(true)}>
+              Submit post
             </Button>
           </div>
         </div>
-      </Card>
+      </section>
 
-      {/* 2. Tabs + Search/Week Filter Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div
-          className="inline-flex rounded-2xl border p-1 self-start"
-          style={{ borderColor: "var(--line-default)", background: "var(--surface-raised)" }}
-        >
+      {/* 2. Material Navigation Tabs & Search Row */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--line-soft)] pb-3">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => setTab("FEED")}
             className={cn(
-              "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-[13px] font-semibold transition-all cursor-pointer",
+              "inline-flex h-9 items-center gap-2 rounded-full px-4 text-[13px] font-medium transition-colors cursor-pointer",
               tab === "FEED"
-                ? "bg-[var(--color-brand-blue)] text-white shadow-xs"
-                : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+                ? "bg-[#e8f0fe] text-[#1a73e8] dark:bg-blue-950/50 dark:text-blue-300"
+                : "text-[var(--text-muted)] hover:bg-[var(--surface-inset)] hover:text-[var(--text-strong)]"
             )}
           >
-            <Icon name="users" className="h-4 w-4" />
-            Others&apos; Posts ({othersPosts.length})
+            Others&apos; posts
+            {unseenIds.length > 0 ? (
+              <span className="rounded-full bg-[#1a73e8] px-1.5 py-0.2 text-[10.5px] font-semibold text-white tabular-nums">
+                {unseenIds.length} new
+              </span>
+            ) : (
+              <span className="text-[11.5px] opacity-70 tabular-nums">({othersPosts.length})</span>
+            )}
           </button>
+
           <button
             type="button"
             onClick={() => setTab("MINE")}
             className={cn(
-              "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-[13px] font-semibold transition-all cursor-pointer",
+              "inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] font-medium transition-colors cursor-pointer",
               tab === "MINE"
-                ? "bg-[var(--color-brand-blue)] text-white shadow-xs"
-                : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+                ? "bg-[#e8f0fe] text-[#1a73e8] dark:bg-blue-950/50 dark:text-blue-300"
+                : "text-[var(--text-muted)] hover:bg-[var(--surface-inset)] hover:text-[var(--text-strong)]"
             )}
           >
-            <Icon name="user" className="h-4 w-4" />
-            Your Posts ({myPosts.length})
+            Your posts
+            <span className="text-[11.5px] opacity-70 tabular-nums">({myPosts.length})</span>
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 flex-1 sm:justify-end">
-          <div className="min-w-[200px] flex-1 sm:max-w-xs">
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          <div className="min-w-[180px] flex-1 sm:w-56 sm:flex-initial">
             <Input
               icon="search"
-              placeholder={tab === "FEED" ? "Search peers, roll no, or caption…" : "Search your posts or remarks…"}
+              placeholder={tab === "FEED" ? "Search feed" : "Search your posts"}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
+
           <button
             type="button"
             onClick={() => setWeekOnlyFeed((v) => !v)}
             className={cn(
-              "inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-semibold transition-colors cursor-pointer shrink-0",
+              "inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-colors cursor-pointer shrink-0",
               weekOnlyFeed
-                ? "border-[var(--color-brand-blue)] bg-[var(--color-brand-blue-050)] text-[var(--color-brand-blue)] dark:bg-blue-950/35"
+                ? "border-[#1a73e8] bg-[#e8f0fe] text-[#1a73e8] dark:border-blue-500/60 dark:bg-blue-950/40 dark:text-blue-300"
                 : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
             )}
           >
             <Icon name="filter" className="h-3.5 w-3.5" />
-            {weekOnlyFeed ? "Selected Week" : "All Weeks"}
+            {weekOnlyFeed ? "This week" : "All weeks"}
           </button>
+
+          {tab === "FEED" && unseenIds.length > 0 ? (
+            <button
+              type="button"
+              onClick={markAllSeenNow}
+              disabled={markingAllSeen}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--line-default)] bg-[var(--surface-raised)] px-3 text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--text-strong)] transition-colors cursor-pointer shrink-0"
+            >
+              <Icon name="check" className="h-3.5 w-3.5" />
+              Mark seen
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -277,16 +414,35 @@ export function StudentLinkedinSection({
           <EmptyState
             tone="blue"
             icon="linkedin"
-            title={othersPosts.length === 0 ? "No peer posts in the feed yet" : "No posts match your filter"}
+            title={othersPosts.length === 0 ? "No posts in the feed yet" : "No matching posts"}
             description={
               othersPosts.length === 0
-                ? "When classmates submit embedded posts, they will appear here so everyone can view, react, and comment."
-                : "Try switching to All Weeks or clearing your search query."
+                ? "Peer submissions will appear here."
+                : "Try clearing the search box or switching to All weeks."
             }
           />
         ) : (
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-            {filteredFeed.map((post) => (
+            {newFeedPosts.map((post) => (
+              <LinkedinFeedPostCard
+                key={post.id}
+                post={post}
+                viewerId={viewerId}
+                viewerIsModerator={viewerIsModerator}
+              />
+            ))}
+
+            {newFeedPosts.length > 0 && seenFeedPosts.length > 0 ? (
+              <div className="flex items-center gap-3 py-1">
+                <div className="h-px flex-1 bg-[var(--line-soft)]" />
+                <span className="text-[11.5px] font-medium text-[var(--text-faint)]">
+                  Seen earlier
+                </span>
+                <div className="h-px flex-1 bg-[var(--line-soft)]" />
+              </div>
+            ) : null}
+
+            {seenFeedPosts.map((post) => (
               <LinkedinFeedPostCard
                 key={post.id}
                 post={post}
@@ -297,42 +453,79 @@ export function StudentLinkedinSection({
           </div>
         )
       ) : (
-        <div className="flex flex-col gap-4">
-          {/* Detailed Summary Strip for Your Posts */}
-          <div
-            className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 rounded-2xl border p-3.5"
-            style={{ borderColor: "var(--line-soft)", background: "var(--surface-raised)" }}
-          >
-            <div>
-              <p className="text-[18px] font-bold tabular-nums text-[var(--text-strong)]">{myPosts.length}</p>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">Total Submitted</p>
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
+          {/* Audience & Engagement Demographics Analytics */}
+          <section className="rounded-2xl border border-[var(--line-default)] bg-[var(--surface-raised)] p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[var(--line-soft)]">
+              <div className="flex items-center gap-2">
+                <Icon name="chart" className="h-4 w-4 text-[#1a73e8]" />
+                <h3 className="text-[14px] font-semibold text-[var(--text-strong)]">
+                  Audience &amp; Engagement Analytics
+                </h3>
+              </div>
+              <span className="text-[12px] text-[var(--text-faint)] tabular-nums">
+                Across {analytics.totalPosts} {analytics.totalPosts === 1 ? "post" : "posts"}
+              </span>
             </div>
-            <div>
-              <p className="text-[18px] font-bold tabular-nums text-[var(--color-brand-green)]">{myVerifiedCount}</p>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">
-                Signed Off (+{pointsEarned} pts)
-              </p>
-            </div>
-            <div>
-              <p className="text-[18px] font-bold tabular-nums text-[var(--color-brand-amber-600)]">{myPendingCount}</p>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">Pending Review</p>
-            </div>
-            <div>
-              <p className="text-[18px] font-bold tabular-nums text-[var(--color-brand-red)]">{myFlaggedCount}</p>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">Flagged</p>
-            </div>
-          </div>
 
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-b border-[var(--line-soft)]">
+              <div>
+                <p className="text-[11.5px] text-[var(--text-muted)]">Views</p>
+                <p className="mt-1 text-[22px] font-semibold text-[var(--text-strong)] tabular-nums">
+                  {analytics.totalViews}
+                </p>
+                <p className="text-[11px] text-[var(--text-faint)] tabular-nums">
+                  {analytics.uniqueViewers} unique {analytics.uniqueViewers === 1 ? "viewer" : "viewers"}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11.5px] text-[var(--text-muted)]">Interactions</p>
+                <p className="mt-1 text-[22px] font-semibold text-[var(--text-strong)] tabular-nums">
+                  {totalInteractions}
+                </p>
+                <p className="text-[11px] text-[var(--text-faint)] tabular-nums">
+                  {analytics.totalReactions} {analytics.totalReactions === 1 ? "reaction" : "reactions"} ·{" "}
+                  {analytics.totalComments} {analytics.totalComments === 1 ? "comment" : "comments"}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11.5px] text-[var(--text-muted)]">Engagement rate</p>
+                <p className="mt-1 text-[22px] font-semibold text-[#1a73e8] tabular-nums">
+                  {analytics.engagementRate}%
+                </p>
+                <p className="text-[11px] text-[var(--text-faint)]">Interactions / views</p>
+              </div>
+              <div>
+                <p className="text-[11.5px] text-[var(--text-muted)]">This week</p>
+                <p className="mt-1 text-[22px] font-semibold text-[var(--text-strong)] tabular-nums">
+                  {weeklyCount} / {target}
+                </p>
+                <p className="text-[11px] text-[var(--text-faint)]">{week.label}</p>
+              </div>
+            </div>
+
+            <div className="grid gap-5 pt-4 sm:grid-cols-3">
+              <DemographicList title="Audience by domain" buckets={analytics.byDomain} />
+              <DemographicList title="Audience by batch" buckets={analytics.byYear} />
+              <DemographicList title="Audience by role" buckets={analytics.byRole} />
+            </div>
+          </section>
+
+          {/* Owner Posts List */}
           {filteredMine.length === 0 ? (
             <EmptyState
               tone="blue"
               icon="linkedin"
-              title={myPosts.length === 0 ? "You haven't submitted any posts yet" : "No matching submissions"}
-              description="Copy the Embed URL (or <iframe> snippet) from your LinkedIn post and submit it to hit your 2/week target and earn reward points."
+              title={myPosts.length === 0 ? "No posts submitted yet" : "No matching posts"}
+              description={
+                myPosts.length === 0
+                  ? "Submit an embed URL to share your work with the cohort."
+                  : "Try clearing your search filter."
+              }
               action={
                 myPosts.length === 0 ? (
                   <Button size="sm" icon="plus" onClick={() => setModalOpen(true)}>
-                    Submit your first post
+                    Submit post
                   </Button>
                 ) : undefined
               }
@@ -367,8 +560,8 @@ export function StudentLinkedinSection({
         open={Boolean(deletingId)}
         onClose={() => setDeletingId(null)}
         onConfirm={confirmDelete}
-        title="Withdraw Post Submission?"
-        message="Are you sure you want to withdraw this submission? Comments and reactions on it will also be removed."
+        title="Withdraw submission?"
+        message="This will remove the post, its views, reactions, and comments from the feed."
         confirmLabel="Withdraw"
         destructive
         loading={busyDelete}

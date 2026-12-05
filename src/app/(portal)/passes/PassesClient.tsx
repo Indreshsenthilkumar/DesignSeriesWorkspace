@@ -179,13 +179,20 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
             <Button variant="secondary" onClick={() => setRequestOpen(false)} disabled={busy} className="flex-1 sm:flex-initial">
               Cancel
             </Button>
-            <Button onClick={submit} loading={busy} icon={busy ? undefined : "check"} className="flex-1 sm:flex-initial">
+            <Button type="submit" form="pass-request-form" loading={busy} icon={busy ? undefined : "check"} className="flex-1 sm:flex-initial">
               Submit request
             </Button>
           </div>
         }
       >
-        <div className="flex flex-col gap-4">
+        <form
+          id="pass-request-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+          className="flex flex-col gap-4"
+        >
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Date" htmlFor="pass-date" required>
               <Input
@@ -193,7 +200,7 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
                 type="date"
                 min={today}
                 value={form.date}
-                onChange={(e) => setForm({ ...form, date: e.target.value })}
+                onChange={(e) => setForm((prev) => ({ ...prev, date: e.target.value }))}
               />
             </Field>
             <Field label="Leaving at" htmlFor="pass-from" required>
@@ -201,7 +208,7 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
                 id="pass-from"
                 type="time"
                 value={form.fromTime}
-                onChange={(e) => setForm({ ...form, fromTime: e.target.value })}
+                onChange={(e) => setForm((prev) => ({ ...prev, fromTime: e.target.value }))}
               />
             </Field>
             <Field label="Back by" htmlFor="pass-to" required error={errors.toTime}>
@@ -209,7 +216,7 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
                 id="pass-to"
                 type="time"
                 value={form.toTime}
-                onChange={(e) => setForm({ ...form, toTime: e.target.value })}
+                onChange={(e) => setForm((prev) => ({ ...prev, toTime: e.target.value }))}
                 invalid={Boolean(errors.toTime)}
               />
             </Field>
@@ -219,7 +226,7 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
             <Select
               id="pass-category"
               value={form.category}
-              onChange={(e) => setForm({ ...form, category: e.target.value })}
+              onChange={(e) => setForm((prev) => ({ ...prev, category: e.target.value }))}
             >
               {PASS_CATEGORY.map((category) => (
                 <option key={category} value={category}>
@@ -233,7 +240,7 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
             <Input
               id="pass-destination"
               value={form.destination}
-              onChange={(e) => setForm({ ...form, destination: e.target.value })}
+              onChange={(e) => setForm((prev) => ({ ...prev, destination: e.target.value }))}
               placeholder="e.g. College Health Centre"
               invalid={Boolean(errors.destination)}
             />
@@ -249,13 +256,13 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
             <Textarea
               id="pass-reason"
               value={form.reason}
-              onChange={(e) => setForm({ ...form, reason: e.target.value })}
+              onChange={(e) => setForm((prev) => ({ ...prev, reason: e.target.value }))}
               placeholder="e.g. Follow-up consultation at the health centre. I will bring the slip back and submit it to my mentor."
               rows={3}
               invalid={Boolean(errors.reason)}
             />
           </Field>
-        </div>
+        </form>
       </Modal>
 
       {/* ---------------------------------------------------------------- */}

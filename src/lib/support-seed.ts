@@ -25,7 +25,7 @@ export const INITIAL_FAQS = [
     module: "DASHBOARD",
     question: "How are student reward points earned and where can I track them?",
     answer:
-      "Points are awarded automatically for daily worklog submissions (+15 pts), verified LinkedIn build-in-public posts (+25 pts), task completions (+50-100 pts), and full day attendance streaks. View your badge breakdown under Leaderboard.",
+      "Points are awarded automatically for daily worklog submissions (+15 pts), task completions (+50-100 pts), and full day attendance streaks. View your badge breakdown under Leaderboard.",
     tags: "reward points, streak, leaderboard, gamification",
   },
   {

@@ -2,9 +2,7 @@ import type { Metadata } from "next";
 
 import { StudentLinkedinSection } from "@/components/features/StudentLinkedinSection";
 import { PageHeader } from "@/components/shell/PageHeader";
-import { Badge } from "@/components/ui/Badge";
 import { requireUser } from "@/lib/auth";
-import { REWARD_RULES } from "@/lib/constants";
 import { getUserLinkedinTrackerData } from "@/lib/linkedin-queries";
 
 export const metadata: Metadata = { title: "LinkedIn Tracker" };
@@ -23,15 +21,7 @@ export default async function LinkedinTrackerPage({
 
   return (
     <div>
-      <PageHeader
-        title="LinkedIn Tracker"
-        description="Explore peers' embedded build-in-public posts, react & comment in the social feed, and track your weekly target (Sun–Sat)."
-        actions={
-          <Badge tone="green" icon="sparkle">
-            +{REWARD_RULES.linkedinVerified} pts per verified post
-          </Badge>
-        }
-      />
+      <PageHeader title="LinkedIn Tracker" />
 
       <StudentLinkedinSection
         viewerId={user.id}
@@ -42,6 +32,7 @@ export default async function LinkedinTrackerPage({
         weeklyVerifiedCount={data.weeklyVerifiedCount}
         initialMyPosts={data.myPosts}
         initialOthersPosts={data.othersPosts}
+        analytics={data.analytics}
       />
     </div>
   );

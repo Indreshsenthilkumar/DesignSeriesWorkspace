@@ -184,7 +184,18 @@ export const NOTIFICATION_AUDIENCE = ["ALL", "YEAR", "DOMAIN", "ROLE"] as const;
 // Notes
 // ---------------------------------------------------------------------------
 
-export const NOTE_COLORS = ["blue", "red", "amber", "green", "slate"] as const;
+export const NOTE_COLORS = [
+  "peach",
+  "lavender",
+  "lime",
+  "sky",
+  "rose",
+  "slate",
+  "blue",
+  "red",
+  "amber",
+  "green",
+] as const;
 export type NoteColor = (typeof NOTE_COLORS)[number];
 
 // ---------------------------------------------------------------------------

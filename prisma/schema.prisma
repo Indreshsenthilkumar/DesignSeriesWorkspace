@@ -58,6 +58,7 @@ model User {
   reviewedLinkedinPosts LinkedinPost[]    @relation("LinkedinReviewer")
   linkedinReactions    LinkedinReaction[]
   linkedinComments     LinkedinComment[]
+  linkedinViews        LinkedinPostView[]
   notes                Note[]
   notifications        Notification[]     @relation("NotificationAuthor")
   notificationReads    NotificationRead[]
@@ -243,6 +244,7 @@ model LinkedinPost {
   reviewer        User?              @relation("LinkedinReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   portalReactions LinkedinReaction[]
   portalComments  LinkedinComment[]
+  views           LinkedinPostView[]
 
   @@index([userId, postedOn])
   @@index([reviewStatus, postedOn])
@@ -272,6 +274,19 @@ model LinkedinComment {
   user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([postId, createdAt])
+}
+
+model LinkedinPostView {
+  id        String       @id @default(cuid())
+  postId    String
+  userId    String
+  viewedAt  DateTime     @default(now())
+  post      LinkedinPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([postId])
+  @@index([userId])
 }
 
 model RewardEntry {

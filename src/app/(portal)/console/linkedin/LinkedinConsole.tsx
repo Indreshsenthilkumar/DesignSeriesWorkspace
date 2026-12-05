@@ -14,7 +14,6 @@ import { Field, Input, Select, Textarea } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
-import { REWARD_RULES } from "@/lib/constants";
 import { formatDay, relativeTime } from "@/lib/dates";
 import type { FeedPostItem, WeeklyStudentSummary } from "@/lib/linkedin-queries";
 import { cn, shortYear, titleCase, truncate } from "@/lib/utils";
@@ -174,7 +173,7 @@ export function LinkedinConsole({
 
       toast.success(
         nextStatus === "APPROVED"
-          ? `Signed off (+${REWARD_RULES.linkedinVerified} pts)`
+          ? "Signed off"
           : nextStatus === "FLAGGED"
             ? "Flagged for revision"
             : "Updated review",
@@ -450,7 +449,7 @@ export function LinkedinConsole({
                           tone={status === "APPROVED" ? "green" : status === "FLAGGED" ? "red" : "amber"}
                           icon={status === "APPROVED" ? "check-circle" : status === "FLAGGED" ? "flag" : "clock"}
                         >
-                          {status === "APPROVED" ? "Signed off (+15 pts)" : status === "FLAGGED" ? "Flagged" : "Pending"}
+                          {status === "APPROVED" ? "Signed off" : status === "FLAGGED" ? "Flagged" : "Pending"}
                         </Badge>
                       </div>
 
@@ -665,7 +664,7 @@ export function LinkedinConsole({
                         loading={busyId === post.id}
                         onClick={() => submitDecision(post, "APPROVED", currentRemark)}
                       >
-                        Sign off (+{REWARD_RULES.linkedinVerified} pts)
+                        Sign off
                       </Button>
                     ) : (
                       <Button
@@ -749,7 +748,7 @@ function ReviewPostModal({
             loading={busy}
             onClick={() => onSubmit("APPROVED", remark)}
           >
-            Sign off (+{REWARD_RULES.linkedinVerified} pts)
+            Sign off
           </Button>
         </>
       }

@@ -222,7 +222,6 @@ export default async function LeaderboardPage() {
               <RuleRow tone="green" icon="check-circle" label="Full attendance day" points={REWARD_RULES.fullDayAttendance} />
               <RuleRow tone="blue" icon="clipboard" label="Worklog submitted" points={REWARD_RULES.worklogSubmitted} />
               <RuleRow tone="amber" icon="target" label="Task completed" points={REWARD_RULES.taskCompletedBase} suffix="+" />
-              <RuleRow tone="red" icon="linkedin" label="Verified LinkedIn post" points={REWARD_RULES.linkedinVerified} />
             </ul>
             <div
               className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-[10px] border p-2.5"
@@ -230,10 +229,10 @@ export default async function LeaderboardPage() {
             >
               <div className="min-w-0">
                 <p className="text-[12px] font-semibold" style={{ color: "var(--text-strong)" }}>
-                  Build in public on LinkedIn?
+                  Build in public on LinkedIn
                 </p>
                 <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  Submit your post URL to earn +{REWARD_RULES.linkedinVerified} points upon verification.
+                  Share your weekly post URL with the cohort in the LinkedIn Tracker.
                 </p>
               </div>
               <SubmitLinkedinButton size="sm" label="Submit Post" />

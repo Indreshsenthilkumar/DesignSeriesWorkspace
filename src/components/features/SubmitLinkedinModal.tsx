@@ -9,7 +9,6 @@ import { Field, Input, Textarea } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
-import { REWARD_RULES } from "@/lib/constants";
 import { toDayKey } from "@/lib/dates";
 import { parseEmbedSubmission, WEEKLY_LINKEDIN_TARGET } from "@/lib/linkedin";
 
@@ -107,8 +106,8 @@ export function SubmitLinkedinModal({
       }
 
       toast.success(
-        "Post published to Tracker Feed!",
-        `Your post is live in the community feed and queued for mentor verification (+${REWARD_RULES.linkedinVerified} pts).`
+        "Post shared to feed",
+        "Your post is live in the cohort feed and counted toward your weekly target."
       );
       resetForm();
       onClose();
@@ -125,8 +124,8 @@ export function SubmitLinkedinModal({
     <Modal
       open={open}
       onClose={handleClose}
-      title="Submit Embedded Post"
-      description="Share your build-in-public post to the community feed & count toward your weekly target."
+      title="Submit post"
+      description={`Paste your LinkedIn embed URL or post link (target: ${WEEKLY_LINKEDIN_TARGET}/week, Sun–Sat).`}
       size="md"
       footer={
         <>
@@ -145,35 +144,13 @@ export function SubmitLinkedinModal({
       }
     >
       <form id="submit-linkedin-form" onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-        {/* Callout with Embed instructions + Weekly target */}
-        <div
-          data-accent="blue"
-          className="flex items-start gap-3 rounded-[12px] border p-3"
-          style={{ background: "var(--tone-soft)", borderColor: "var(--line-soft)" }}
-        >
-          <span
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-[8px]"
-            style={{ background: "var(--tone)", color: "#fff" }}
-          >
-            <Icon name="sparkle" className="h-4 w-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-[12.5px] font-semibold" style={{ color: "var(--tone)" }}>
-              Weekly Target: {WEEKLY_LINKEDIN_TARGET} posts (Sun–Sat) · +{REWARD_RULES.linkedinVerified} pts / verified post
-            </p>
-            <p className="mt-0.5 text-[11.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
-              On LinkedIn click <strong>··· → Embed this post</strong> and paste the embed URL (or the full <code>&lt;iframe&gt;</code> snippet) or any post URL below. Your peers can react and comment right in the feed!
-            </p>
-          </div>
-        </div>
-
         {/* Embedded Post URL field */}
         <Field
-          label="Embedded Post URL / Link"
+          label="Embedded Post URL or Link"
           htmlFor="post-url"
           required
           error={errors.url}
-          help="Paste LinkedIn embed URL (https://www.linkedin.com/embed/feed/update/...), <iframe> code, or any post link."
+          help="On LinkedIn: ··· → Embed this post, or paste any post link."
         >
           <Textarea
             id="post-url"

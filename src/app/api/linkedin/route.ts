@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiPermission, requireApiUser } from "@/lib/auth";
-import { REWARD_RULES } from "@/lib/constants";
 import { toDayKey } from "@/lib/dates";
 import { parseEmbedSubmission } from "@/lib/linkedin";
 import { prisma } from "@/lib/prisma";
@@ -153,25 +152,6 @@ export const PATCH = handler(async (request: Request) => {
       ...(body.comments !== undefined ? { comments: body.comments } : {}),
     },
   });
-
-  // Points move with the verification flag in both directions.
-  if (post.verified !== nextVerified) {
-    const delta = nextVerified ? REWARD_RULES.linkedinVerified : -REWARD_RULES.linkedinVerified;
-    await prisma.$transaction([
-      prisma.rewardEntry.create({
-        data: {
-          userId: post.userId,
-          points: delta,
-          reason: nextVerified ? "LinkedIn post verified & signed off" : "LinkedIn verification withdrawn",
-          source: "LINKEDIN",
-        },
-      }),
-      prisma.user.update({
-        where: { id: post.userId },
-        data: { rewardPoints: { increment: delta } },
-      }),
-    ]);
-  }
 
   await audit(reviewer.id, "LINKEDIN_REVIEW", "LinkedinPost", body.id, {
     previousStatus: post.reviewStatus,

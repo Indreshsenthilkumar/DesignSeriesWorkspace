@@ -28,7 +28,6 @@ export default async function NotesPage() {
     <div>
       <PageHeader
         title="Notes"
-        description="Your private scratchpad inside the portal. Nobody else can read these — not your mentor, not an admin."
         actions={
           <Badge tone="green" icon="lock">
             Private to you

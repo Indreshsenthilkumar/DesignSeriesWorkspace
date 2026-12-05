@@ -28,34 +28,33 @@ export function LinkedinEmbedFrame({
 
   return (
     <div
-      className="overflow-hidden rounded-[14px] border"
-      style={{ borderColor: "var(--line-default)", background: "var(--surface-inset)" }}
+      className="overflow-hidden rounded-xl border"
+      style={{ borderColor: "var(--line-soft)", background: "var(--surface-inset)" }}
     >
       <div
         className="flex items-center justify-between gap-2 border-b px-3 py-1.5 text-[11.5px]"
         style={{ borderColor: "var(--line-soft)" }}
       >
         <span className="flex min-w-0 items-center gap-1.5 font-medium" style={{ color: "var(--text-muted)" }}>
-          <Icon name="linkedin" className="h-3.5 w-3.5 shrink-0 text-[var(--color-brand-blue)]" />
-          <span className="truncate font-mono text-[11px]">{host}</span>
+          <Icon name="linkedin" className="h-3.5 w-3.5 shrink-0 text-[#0A66C2]" />
+          <span className="truncate text-[11.5px]">{host}</span>
         </span>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={() => setTall((v) => !v)}
-            className="rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-[var(--surface-sunken)] cursor-pointer"
+            className="rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors hover:bg-[var(--surface-sunken)] cursor-pointer"
             style={{ color: "var(--text-muted)" }}
           >
-            {tall ? "Compact" : "Expand frame"}
+            {tall ? "Collapse" : "Expand"}
           </button>
           <a
             href={url || src}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors hover:border-[var(--color-brand-blue)] hover:text-[var(--color-brand-blue)]"
-            style={{ borderColor: "var(--line-default)", color: "var(--text-strong)" }}
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors hover:bg-[var(--surface-sunken)] text-[#1a73e8]"
           >
-            Open Post
+            Open
             <Icon name="arrow-up-right" className="h-3 w-3" />
           </a>
         </div>
@@ -71,19 +70,12 @@ export function LinkedinEmbedFrame({
           className={cn(
             "block w-full border-0 transition-[height] duration-200",
             tall
-              ? "h-[640px]"
+              ? "h-[620px]"
               : compact
                 ? "h-[360px] sm:h-[420px]"
-                : "h-[430px] sm:h-[500px]"
+                : "h-[420px] sm:h-[480px]"
           )}
         />
-      </div>
-
-      <div
-        className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-1.5 text-[10.5px]"
-        style={{ borderColor: "var(--line-soft)", color: "var(--text-faint)" }}
-      >
-        <span>Blank preview? The post may be private or block framing — use Open Post ↗ above.</span>
       </div>
     </div>
   );

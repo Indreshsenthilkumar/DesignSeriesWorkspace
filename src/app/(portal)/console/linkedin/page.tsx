@@ -49,7 +49,7 @@ export default async function ConsoleLinkedinPage({
     <div>
       <PageHeader
         title="LinkedIn tracker"
-        description="Track weekly cohort targets (2 posts / Sun–Sat), review submissions in list or live embedded view, post mentor remarks, and sign off for reward points."
+        description="Track weekly cohort targets (Sun–Sat), review submissions in list or embedded view, and leave mentor remarks."
         actions={
           <LinkButton href="/api/export?table=linkedin" variant="secondary" icon="download" size="sm">
             Export CSV

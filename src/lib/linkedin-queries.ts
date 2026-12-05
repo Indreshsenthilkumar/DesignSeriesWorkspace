@@ -1,8 +1,10 @@
 import "server-only";
 
-import { prisma } from "./prisma";
+import { ROLE_LABEL, type Role } from "./constants";
 import { toDayKey } from "./dates";
 import { getSundayWeekWindow, parseEmbedSubmission, WEEKLY_LINKEDIN_TARGET } from "./linkedin";
+import { prisma } from "./prisma";
+import { shortYear } from "./utils";
 
 export type FeedReactionSummary = {
   total: number;
@@ -39,8 +41,29 @@ export type FeedPostItem = {
     year: string;
   };
   authorWeeklyCount: number;
+  seenByMe: boolean;
+  viewCount: number;
   reactions: FeedReactionSummary;
   comments: FeedCommentItem[];
+};
+
+export type DemographicsBucket = {
+  label: string;
+  views: number;
+  engagements: number;
+  pct: number;
+};
+
+export type OwnerLinkedinAnalytics = {
+  totalPosts: number;
+  totalViews: number;
+  uniqueViewers: number;
+  totalReactions: number;
+  totalComments: number;
+  engagementRate: number;
+  byDomain: DemographicsBucket[];
+  byYear: DemographicsBucket[];
+  byRole: DemographicsBucket[];
 };
 
 const postSelect = {
@@ -66,14 +89,27 @@ const postSelect = {
     },
   },
   reviewer: { select: { id: true, name: true } },
-  portalReactions: { select: { userId: true, type: true } },
+  views: {
+    select: {
+      userId: true,
+      viewedAt: true,
+      user: { select: { id: true, domain: true, year: true, role: true } },
+    },
+  },
+  portalReactions: {
+    select: {
+      userId: true,
+      type: true,
+      user: { select: { id: true, domain: true, year: true, role: true } },
+    },
+  },
   portalComments: {
     orderBy: { createdAt: "asc" as const },
     select: {
       id: true,
       body: true,
       createdAt: true,
-      user: { select: { id: true, name: true, rollNo: true, role: true } },
+      user: { select: { id: true, name: true, rollNo: true, role: true, domain: true, year: true } },
     },
   },
 };
@@ -95,6 +131,9 @@ function hydratePost(
     if (r.userId === viewerId) myReaction = r.type;
   }
 
+  const peerViews = row.views.filter((v) => v.userId !== row.userId);
+  const seenByMe = row.userId === viewerId || row.views.some((v) => v.userId === viewerId);
+
   const parsedFallback = row.embedUrl ? null : parseEmbedSubmission(row.url);
   const resolvedEmbedUrl = row.embedUrl || parsedFallback?.embedUrl || row.url;
   const resolvedStatus = row.verified ? "APPROVED" : row.reviewStatus || "PENDING";
@@ -114,6 +153,8 @@ function hydratePost(
     createdAt: row.createdAt.toISOString(),
     author: row.user,
     authorWeeklyCount: weeklyCountsByUser.get(row.userId) ?? 0,
+    seenByMe,
+    viewCount: peerViews.length,
     reactions: {
       total: row.portalReactions.length,
       byType,
@@ -123,8 +164,96 @@ function hydratePost(
       id: c.id,
       body: c.body,
       createdAt: c.createdAt.toISOString(),
-      author: c.user,
+      author: {
+        id: c.user.id,
+        name: c.user.name,
+        rollNo: c.user.rollNo,
+        role: c.user.role,
+      },
     })),
+  };
+}
+
+function buildDemographics(
+  myRaw: Awaited<ReturnType<typeof fetchRawPosts>>,
+  ownerId: string
+): OwnerLinkedinAnalytics {
+  const uniqueViewerIds = new Set<string>();
+  let totalViews = 0;
+  let totalReactions = 0;
+  let totalComments = 0;
+
+  type DemoUser = { id: string; domain: string; year: string; role: string };
+  const domainCounts = new Map<string, { views: number; engagements: number }>();
+  const yearCounts = new Map<string, { views: number; engagements: number }>();
+  const roleCounts = new Map<string, { views: number; engagements: number }>();
+
+  const bump = (u: DemoUser, kind: "views" | "engagements") => {
+    const dom = u.domain?.trim() || "Unspecified";
+    const yr = u.year?.trim() ? shortYear(u.year.trim()) : "Unspecified";
+    const rl = ROLE_LABEL[u.role as Role] || "Student";
+
+    for (const [map, key] of [
+      [domainCounts, dom],
+      [yearCounts, yr],
+      [roleCounts, rl],
+    ] as const) {
+      const cur = map.get(key) ?? { views: 0, engagements: 0 };
+      cur[kind] += 1;
+      map.set(key, cur);
+    }
+  };
+
+  for (const post of myRaw) {
+    for (const v of post.views) {
+      if (v.userId === ownerId) continue;
+      totalViews += 1;
+      uniqueViewerIds.add(v.userId);
+      bump(v.user, "views");
+    }
+    for (const r of post.portalReactions) {
+      totalReactions += 1;
+      if (r.userId !== ownerId) bump(r.user, "engagements");
+    }
+    for (const c of post.portalComments) {
+      totalComments += 1;
+      if (c.user.id !== ownerId) bump(c.user, "engagements");
+    }
+  }
+
+  const toBuckets = (map: Map<string, { views: number; engagements: number }>): DemographicsBucket[] => {
+    const entries = Array.from(map.entries()).map(([label, counts]) => ({
+      label,
+      views: counts.views,
+      engagements: counts.engagements,
+      weight: counts.views > 0 ? counts.views : counts.engagements,
+    }));
+    const grand = entries.reduce((acc, e) => acc + e.weight, 0);
+    return entries
+      .sort((a, b) => b.weight - a.weight || b.engagements - a.engagements)
+      .slice(0, 6)
+      .map((e) => ({
+        label: e.label,
+        views: e.views,
+        engagements: e.engagements,
+        pct: grand > 0 ? Math.round((e.weight / grand) * 100) : 0,
+      }));
+  };
+
+  const totalEngagements = totalReactions + totalComments;
+  const engagementRate =
+    totalViews > 0 ? Math.min(100, Math.round((totalEngagements / totalViews) * 100)) : 0;
+
+  return {
+    totalPosts: myRaw.length,
+    totalViews,
+    uniqueViewers: uniqueViewerIds.size,
+    totalReactions,
+    totalComments,
+    engagementRate,
+    byDomain: toBuckets(domainCounts),
+    byYear: toBuckets(yearCounts),
+    byRole: toBuckets(roleCounts),
   };
 }
 
@@ -161,13 +290,23 @@ export async function getUserLinkedinTrackerData(userId: string, weekAnchor?: st
     }
   }
 
+  const othersPosts = othersRaw
+    .map((r) => hydratePost(r, userId, weeklyCountsByUser))
+    .sort((a, b) => {
+      if (a.seenByMe !== b.seenByMe) return a.seenByMe ? 1 : -1;
+      const cmpDate = b.postedOn.localeCompare(a.postedOn);
+      if (cmpDate !== 0) return cmpDate;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+
   return {
     week,
     target: WEEKLY_LINKEDIN_TARGET,
     weeklyCount: myWeeklyCount,
     weeklyVerifiedCount: myWeeklyVerified,
     myPosts: myRaw.map((r) => hydratePost(r, userId, weeklyCountsByUser)),
-    othersPosts: othersRaw.map((r) => hydratePost(r, userId, weeklyCountsByUser)),
+    othersPosts,
+    analytics: buildDemographics(myRaw, userId),
   };
 }
 

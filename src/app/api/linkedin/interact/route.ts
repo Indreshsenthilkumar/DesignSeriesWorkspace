@@ -19,6 +19,10 @@ const interactSchema = z.discriminatedUnion("action", [
     action: z.literal("DELETE_COMMENT"),
     commentId: z.string().min(1),
   }),
+  z.object({
+    action: z.literal("VIEW"),
+    postIds: z.array(z.string().min(1)).min(1).max(100),
+  }),
 ]);
 
 async function getReactionSummary(postId: string, viewerId: string) {
@@ -122,6 +126,21 @@ export const POST = handler(async (request: Request) => {
         author: comment.user,
       },
     }, 201);
+  }
+
+  if (payload.action === "VIEW") {
+    const posts = await prisma.linkedinPost.findMany({
+      where: { id: { in: payload.postIds } },
+      select: { id: true, userId: true },
+    });
+    const peerPostIds = posts.filter((p) => p.userId !== user.id).map((p) => p.id);
+    if (peerPostIds.length > 0) {
+      await prisma.linkedinPostView.createMany({
+        data: peerPostIds.map((postId) => ({ postId, userId: user.id })),
+        skipDuplicates: true,
+      });
+    }
+    return ok({ recorded: peerPostIds.length });
   }
 
   // DELETE_COMMENT
