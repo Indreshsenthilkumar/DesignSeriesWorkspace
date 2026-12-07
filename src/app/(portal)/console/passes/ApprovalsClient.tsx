@@ -109,7 +109,7 @@ export function ApprovalsClient({
             {[
               { key: "ALL", label: "All" },
               { key: "SCHEDULED", label: "Scheduled" },
-              { key: "AWAITING_STATUS", label: "Awaiting Status" },
+              { key: "AWAITING_STATUS", label: "Pending Status" },
               { key: "COMPLETED", label: "Completed" },
               { key: "NOT_COMPLETED", label: "Not Completed" },
             ].map((option) => (
@@ -145,11 +145,11 @@ export function ApprovalsClient({
               <THead>
                 <TR>
                   <TH>Student</TH>
-                  <TH>Course Name &amp; Level</TH>
-                  <TH>Slot Date</TH>
-                  <TH>Timing (From – To)</TH>
+                  <TH>Course &amp; Level</TH>
+                  <TH>Date</TH>
+                  <TH>Timing</TH>
                   <TH>Status</TH>
-                  <TH>Course Completion Note</TH>
+                  <TH>Course Status</TH>
                   <TH />
                 </TR>
               </THead>
@@ -196,7 +196,7 @@ export function ApprovalsClient({
                           {pass.remark
                             ? pass.remark
                             : pass.displayState === "SCHEDULED"
-                              ? `Unlocks after ${pass.toTime}`
+                              ? `Opens at ${pass.toTime}`
                               : "Pending status"}
                         </p>
                       </TD>

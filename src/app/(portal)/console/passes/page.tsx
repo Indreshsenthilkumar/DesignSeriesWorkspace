@@ -80,7 +80,6 @@ export default async function ConsolePassesPage({
     <div>
       <PageHeader
         title="PS Slots"
-        description="List view of all student PS course slot bookings, timings, and post-slot course completion statuses."
         actions={
           <LinkButton href="/api/export?table=passes" variant="secondary" icon="download" size="sm">
             Export CSV
@@ -89,15 +88,15 @@ export default async function ConsolePassesPage({
       />
 
       <StatGrid>
-        <StatTile label="Total PS Slots" value={rows.length} icon="ticket" tone="blue" caption="Recent slot bookings" />
-        <StatTile label="Scheduled" value={scheduledCount} icon="calendar" tone="slate" caption="Upcoming or in progress" />
-        <StatTile label="Completed" value={completedCount} icon="check-circle" tone="green" caption="Course finished" />
+        <StatTile label="Total Slots" value={rows.length} icon="ticket" tone="blue" />
+        <StatTile label="Scheduled" value={scheduledCount} icon="calendar" tone="slate" />
+        <StatTile label="Completed" value={completedCount} icon="check-circle" tone="green" />
         <StatTile
-          label="Not Completed / Awaiting"
+          label="Not Completed / Pending"
           value={notCompletedCount + awaitingCount}
           icon="clock"
           tone={awaitingCount + notCompletedCount > 0 ? "amber" : "slate"}
-          caption={`${notCompletedCount} not completed · ${awaitingCount} awaiting status`}
+          caption={`${notCompletedCount} not completed · ${awaitingCount} pending`}
         />
       </StatGrid>
 

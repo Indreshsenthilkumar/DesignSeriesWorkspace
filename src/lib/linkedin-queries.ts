@@ -1,7 +1,7 @@
 import "server-only";
 
 import { ROLE_LABEL, type Role } from "./constants";
-import { toDayKey } from "./dates";
+import { addDays, toDayKey } from "./dates";
 import { getSundayWeekWindow, parseEmbedSubmission, WEEKLY_LINKEDIN_TARGET } from "./linkedin";
 import { prisma } from "./prisma";
 import { shortYear } from "./utils";
@@ -320,6 +320,9 @@ export type WeeklyStudentSummary = {
   submittedCount: number;
   approvedCount: number;
   flaggedCount: number;
+  missedWeeksStreak: number;
+  totalPostsCount: number;
+  lastPostedOn: string | null;
 };
 
 export async function getAdminLinkedinConsoleData(filters: {
@@ -361,50 +364,110 @@ export async function getAdminLinkedinConsoleData(filters: {
     ...userWhere,
   };
 
-  const [rawPosts, students, weekPostsAll, pendingTotal, approvedTotal, flaggedTotal] = await Promise.all([
-    fetchRawPosts(postWhere, 250),
-    prisma.user.findMany({
-      where: studentWhere,
-      orderBy: [{ name: "asc" }],
-      select: { id: true, name: true, rollNo: true, department: true, domain: true, year: true },
-    }),
-    prisma.linkedinPost.findMany({
-      where: {
-        postedOn: { gte: week.sunday, lte: week.saturday },
-        ...(Object.keys(userWhere).length > 0 ? { user: userWhere } : {}),
-      },
-      select: { userId: true, verified: true, reviewStatus: true },
-    }),
-    prisma.linkedinPost.count({ where: { verified: false, reviewStatus: { not: "FLAGGED" } } }),
-    prisma.linkedinPost.count({ where: { verified: true } }),
-    prisma.linkedinPost.count({ where: { reviewStatus: "FLAGGED", verified: false } }),
-  ]);
+  // Trailing 8 Sun–Sat week windows for consecutive overdue detection
+  const trailingWeeks = Array.from({ length: 8 }, (_, idx) => ({
+    sunday: addDays(week.sunday, -7 * idx),
+    saturday: addDays(week.saturday, -7 * idx),
+  }));
+  const earliestWindowStart = trailingWeeks[trailingWeeks.length - 1].sunday;
+
+  const [rawPosts, students, windowPostsAll, allTimeByUser, pendingTotal, approvedTotal, flaggedTotal] =
+    await Promise.all([
+      fetchRawPosts(postWhere, 250),
+      prisma.user.findMany({
+        where: studentWhere,
+        orderBy: [{ name: "asc" }],
+        select: { id: true, name: true, rollNo: true, department: true, domain: true, year: true },
+      }),
+      prisma.linkedinPost.findMany({
+        where: {
+          postedOn: { gte: earliestWindowStart, lte: week.saturday },
+          ...(Object.keys(userWhere).length > 0 ? { user: userWhere } : {}),
+        },
+        select: { userId: true, postedOn: true, verified: true, reviewStatus: true },
+      }),
+      prisma.linkedinPost.groupBy({
+        by: ["userId"],
+        _max: { postedOn: true },
+        _count: { _all: true },
+      }),
+      prisma.linkedinPost.count({ where: { verified: false, reviewStatus: { not: "FLAGGED" } } }),
+      prisma.linkedinPost.count({ where: { verified: true } }),
+      prisma.linkedinPost.count({ where: { reviewStatus: "FLAGGED", verified: false } }),
+    ]);
 
   const weeklyCountsByUser = new Map<string, { submitted: number; approved: number; flagged: number }>();
-  for (const wp of weekPostsAll) {
-    const cur = weeklyCountsByUser.get(wp.userId) ?? { submitted: 0, approved: 0, flagged: 0 };
-    cur.submitted += 1;
-    if (wp.verified || wp.reviewStatus === "APPROVED") cur.approved += 1;
-    else if (wp.reviewStatus === "FLAGGED") cur.flagged += 1;
-    weeklyCountsByUser.set(wp.userId, cur);
+  const trailingWeekCountsByUser = new Map<string, number[]>();
+
+  for (const wp of windowPostsAll) {
+    // Selected week counters
+    if (wp.postedOn >= week.sunday && wp.postedOn <= week.saturday) {
+      const cur = weeklyCountsByUser.get(wp.userId) ?? { submitted: 0, approved: 0, flagged: 0 };
+      cur.submitted += 1;
+      if (wp.verified || wp.reviewStatus === "APPROVED") cur.approved += 1;
+      else if (wp.reviewStatus === "FLAGGED") cur.flagged += 1;
+      weeklyCountsByUser.set(wp.userId, cur);
+    }
+
+    // Track per-week counts across the trailing 8 weeks
+    let arr = trailingWeekCountsByUser.get(wp.userId);
+    if (!arr) {
+      arr = new Array(8).fill(0);
+      trailingWeekCountsByUser.set(wp.userId, arr);
+    }
+    for (let idx = 0; idx < trailingWeeks.length; idx++) {
+      if (wp.postedOn >= trailingWeeks[idx].sunday && wp.postedOn <= trailingWeeks[idx].saturday) {
+        arr[idx] += 1;
+        break;
+      }
+    }
+  }
+
+  const allTimeMap = new Map<string, { total: number; lastPostedOn: string | null }>();
+  for (const row of allTimeByUser) {
+    allTimeMap.set(row.userId, {
+      total: row._count._all,
+      lastPostedOn: row._max.postedOn ?? null,
+    });
   }
 
   const submittedMap = new Map<string, number>();
+  let weekPostCount = 0;
   for (const [uid, c] of weeklyCountsByUser.entries()) {
     submittedMap.set(uid, c.submitted);
+    weekPostCount += c.submitted;
   }
+
+  const streakStartIdx = week.isCurrentWeek ? 1 : 0;
 
   const weeklyRoster: WeeklyStudentSummary[] = students.map((s) => {
     const c = weeklyCountsByUser.get(s.id) ?? { submitted: 0, approved: 0, flagged: 0 };
+    const counts = trailingWeekCountsByUser.get(s.id);
+    const meta = allTimeMap.get(s.id);
+
+    let missedWeeksStreak = 0;
+    if (c.submitted === 0) {
+      for (let idx = streakStartIdx; idx < trailingWeeks.length; idx++) {
+        if (!counts || counts[idx] === 0) missedWeeksStreak += 1;
+        else break;
+      }
+    }
+
     return {
       ...s,
       submittedCount: c.submitted,
       approvedCount: c.approved,
       flaggedCount: c.flagged,
+      missedWeeksStreak,
+      totalPostsCount: meta?.total ?? 0,
+      lastPostedOn: meta?.lastPostedOn ?? null,
     };
   });
 
   const targetMetCount = weeklyRoster.filter((s) => s.submittedCount >= WEEKLY_LINKEDIN_TARGET).length;
+  const partialCount = weeklyRoster.filter((s) => s.submittedCount > 0 && s.submittedCount < WEEKLY_LINKEDIN_TARGET).length;
+  const notCompletedCount = weeklyRoster.filter((s) => s.submittedCount === 0).length;
+  const overdueCount = weeklyRoster.filter((s) => s.missedWeeksStreak >= 2).length;
 
   return {
     week,
@@ -415,7 +478,10 @@ export async function getAdminLinkedinConsoleData(filters: {
     stats: {
       totalStudents: weeklyRoster.length,
       targetMetCount,
-      weekPostCount: weekPostsAll.length,
+      partialCount,
+      notCompletedCount,
+      overdueCount,
+      weekPostCount,
       pendingTotal,
       approvedTotal,
       flaggedTotal,

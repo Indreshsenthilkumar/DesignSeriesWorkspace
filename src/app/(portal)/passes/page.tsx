@@ -52,10 +52,7 @@ export default async function PassesPage() {
 
   return (
     <div>
-      <PageHeader
-        title="PS Slot"
-        description="Book PS course slots with course name, level, date, and timing. Once a slot's To time ends, record whether you completed the course."
-      />
+      <PageHeader title="PS Slot" />
 
       <PassesClient
         passes={rows}

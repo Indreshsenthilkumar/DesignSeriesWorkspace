@@ -58,9 +58,17 @@ export function LinkedinConsole({
 
   const [posts, setPosts] = useState<FeedPostItem[]>(initialPosts);
   const [view, setView] = useState<"LIST" | "EMBEDDED">(initialView);
-  const [rosterOpen, setRosterOpen] = useState(false);
+  const [rosterOpen, setRosterOpen] = useState(true);
   const [query, setQuery] = useState("");
-  const [targetFilter, setTargetFilter] = useState<"ALL" | "MET" | "IN_PROGRESS" | "ZERO">("ALL");
+  const [targetFilter, setTargetFilter] = useState<"ALL" | "MET" | "IN_PROGRESS" | "ZERO" | "OVERDUE">("ALL");
+  const [overdueWeeks, setOverdueWeeks] = useState<number>(2);
+  const [neverPostedOnly, setNeverPostedOnly] = useState(false);
+
+  // Calendar Week Picker state (Month + Year -> select any Sun–Sat week)
+  const [weekPickerOpen, setWeekPickerOpen] = useState(false);
+  const [calYear, setCalYear] = useState<number>(() => Number(week.sunday.slice(0, 4)));
+  const [calMonth, setCalMonth] = useState<number>(() => Number(week.sunday.slice(5, 7)) - 1);
+
   const [reviewing, setReviewing] = useState<FeedPostItem | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [remarkDrafts, setRemarkDrafts] = useState<Record<string, string>>({});
@@ -68,6 +76,49 @@ export function LinkedinConsole({
   useEffect(() => {
     setPosts(initialPosts);
   }, [initialPosts]);
+
+  useEffect(() => {
+    setCalYear(Number(week.sunday.slice(0, 4)));
+    setCalMonth(Number(week.sunday.slice(5, 7)) - 1);
+  }, [week.sunday]);
+
+  useEffect(() => {
+    if (!weekPickerOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest("[data-week-calendar]")) {
+        setWeekPickerOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setWeekPickerOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [weekPickerOpen]);
+
+  const calendarWeeks = useMemo(() => buildCalendarMonthWeeks(calYear, calMonth), [calYear, calMonth]);
+
+  const rosterCounts = useMemo(() => {
+    let completed = 0;
+    let partial = 0;
+    let notCompleted = 0;
+    let overdue = 0;
+    for (const s of weeklyRoster) {
+      if (s.submittedCount >= target) completed += 1;
+      else if (s.submittedCount > 0) partial += 1;
+      else notCompleted += 1;
+
+      const matchesOverdue = neverPostedOnly
+        ? s.totalPostsCount === 0
+        : s.missedWeeksStreak >= overdueWeeks;
+      if (matchesOverdue) overdue += 1;
+    }
+    return { completed, partial, notCompleted, overdue };
+  }, [weeklyRoster, target, overdueWeeks, neverPostedOnly]);
 
   const weeklyMap = useMemo(() => {
     const map = new Map<string, WeeklyStudentSummary>();
@@ -83,24 +134,44 @@ export function LinkedinConsole({
       if (targetFilter === "MET" && wc < target) return false;
       if (targetFilter === "IN_PROGRESS" && (wc === 0 || wc >= target)) return false;
       if (targetFilter === "ZERO" && wc > 0) return false;
+      if (targetFilter === "OVERDUE") {
+        if (!stuSummary) return false;
+        if (neverPostedOnly ? stuSummary.totalPostsCount > 0 : stuSummary.missedWeeksStreak < overdueWeeks) {
+          return false;
+        }
+      }
 
       if (!q) return true;
       return `${post.author.name} ${post.author.rollNo} ${post.author.domain} ${post.caption} ${post.url} ${post.adminRemark}`
         .toLowerCase()
         .includes(q);
     });
-  }, [posts, query, targetFilter, weeklyMap, target]);
+  }, [posts, query, targetFilter, weeklyMap, target, overdueWeeks, neverPostedOnly]);
 
   const filteredRoster = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return weeklyRoster.filter((s) => {
+    const list = weeklyRoster.filter((s) => {
       if (targetFilter === "MET" && s.submittedCount < target) return false;
       if (targetFilter === "IN_PROGRESS" && (s.submittedCount === 0 || s.submittedCount >= target)) return false;
       if (targetFilter === "ZERO" && s.submittedCount > 0) return false;
+      if (targetFilter === "OVERDUE") {
+        if (neverPostedOnly && s.totalPostsCount > 0) return false;
+        if (!neverPostedOnly && s.missedWeeksStreak < overdueWeeks) return false;
+      }
       if (!q) return true;
       return `${s.name} ${s.rollNo} ${s.domain} ${s.department}`.toLowerCase().includes(q);
     });
-  }, [weeklyRoster, query, targetFilter, target]);
+
+    if (targetFilter === "OVERDUE") {
+      return [...list].sort(
+        (a, b) =>
+          b.missedWeeksStreak - a.missedWeeksStreak ||
+          a.totalPostsCount - b.totalPostsCount ||
+          a.name.localeCompare(b.name)
+      );
+    }
+    return list;
+  }, [weeklyRoster, query, targetFilter, target, overdueWeeks, neverPostedOnly]);
 
   const pushFilters = (patch: Record<string, string | undefined>) => {
     const next = new URLSearchParams();
@@ -194,7 +265,7 @@ export function LinkedinConsole({
   return (
     <div className="flex flex-col gap-4">
       {/* Top Controls Card: View Switcher + Sun-Sat Week Picker + Filters */}
-      <Card>
+      <Card className="overflow-visible relative z-20">
         <div className="flex flex-col gap-3.5">
           {/* Row 1: View Mode Tabs + Sun-Sat Week Stepper + Roster Toggle */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -246,32 +317,147 @@ export function LinkedinConsole({
               </button>
             </div>
 
-            {/* Sun -> Sat Week Stepper + Week/All toggle */}
+            {/* Sun -> Sat Week Stepper + Calendar Month/Year Picker + Week/All toggle */}
             <div className="flex flex-wrap items-center gap-2">
-              <div
-                className="inline-flex items-center rounded-full border p-0.5"
-                style={{ borderColor: "var(--line-default)", background: "var(--surface-inset)" }}
-              >
-                <button
-                  type="button"
-                  onClick={() => pushFilters({ week: week.prevSunday, scope: "WEEK" })}
-                  className="grid h-7 w-7 place-items-center rounded-full hover:bg-[var(--surface-raised)] cursor-pointer"
-                  title="Previous Sun–Sat week"
+              <div className="relative" data-week-calendar>
+                <div
+                  className="inline-flex items-center rounded-full border p-0.5"
+                  style={{ borderColor: "var(--line-default)", background: "var(--surface-inset)" }}
                 >
-                  <Icon name="chevron-left" className="h-4 w-4" />
-                </button>
-                <span className="px-2.5 text-[12px] font-semibold text-[var(--text-strong)]">
-                  {week.label}
-                </span>
-                <button
-                  type="button"
-                  disabled={week.isCurrentWeek}
-                  onClick={() => pushFilters({ week: week.nextSunday, scope: "WEEK" })}
-                  className="grid h-7 w-7 place-items-center rounded-full hover:bg-[var(--surface-raised)] disabled:opacity-40 cursor-pointer"
-                  title="Next Sun–Sat week"
-                >
-                  <Icon name="chevron-right" className="h-4 w-4" />
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => pushFilters({ week: week.prevSunday, scope: "WEEK" })}
+                    className="grid h-7 w-7 place-items-center rounded-full hover:bg-[var(--surface-raised)] cursor-pointer"
+                    title="Previous Sun–Sat week"
+                  >
+                    <Icon name="chevron-left" className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWeekPickerOpen((v) => !v)}
+                    aria-expanded={weekPickerOpen}
+                    aria-label="Choose week from calendar"
+                    className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold text-[var(--text-strong)] hover:bg-[var(--surface-raised)] cursor-pointer"
+                  >
+                    <Icon name="calendar" className="h-3.5 w-3.5 text-[var(--color-brand-blue)]" />
+                    <span>{week.label}</span>
+                    <Icon name="chevron-down" className="h-3 w-3 text-[var(--text-faint)]" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={week.isCurrentWeek}
+                    onClick={() => pushFilters({ week: week.nextSunday, scope: "WEEK" })}
+                    className="grid h-7 w-7 place-items-center rounded-full hover:bg-[var(--surface-raised)] disabled:opacity-40 cursor-pointer"
+                    title="Next Sun–Sat week"
+                  >
+                    <Icon name="chevron-right" className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {weekPickerOpen ? (
+                  <div
+                    className="absolute left-0 top-[calc(100%+8px)] z-50 w-[296px] sm:w-[320px] max-w-[calc(100vw-2rem)] rounded-2xl border p-3.5 shadow-2xl"
+                    style={{ borderColor: "var(--line-default)", background: "var(--surface-raised)" }}
+                  >
+                    <div className="mb-2.5 flex items-center justify-between gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (calMonth === 0) {
+                            setCalYear((y) => y - 1);
+                            setCalMonth(11);
+                          } else {
+                            setCalMonth((m) => m - 1);
+                          }
+                        }}
+                        className="grid h-7 w-7 place-items-center rounded-lg border border-[var(--line-soft)] hover:bg-[var(--surface-inset)] cursor-pointer"
+                        aria-label="Previous month"
+                      >
+                        <Icon name="chevron-left" className="h-3.5 w-3.5" />
+                      </button>
+
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          value={calMonth}
+                          onChange={(e) => setCalMonth(Number(e.target.value))}
+                          className="h-7 rounded-lg border border-[var(--line-default)] bg-[var(--surface-inset)] px-2 text-[12px] font-semibold text-[var(--text-strong)]"
+                          aria-label="Calendar month"
+                        >
+                          {CALENDAR_MONTHS.map((name, idx) => (
+                            <option key={name} value={idx}>{name}</option>
+                          ))}
+                        </select>
+                        <select
+                          value={calYear}
+                          onChange={(e) => setCalYear(Number(e.target.value))}
+                          className="h-7 rounded-lg border border-[var(--line-default)] bg-[var(--surface-inset)] px-2 text-[12px] font-semibold text-[var(--text-strong)]"
+                          aria-label="Calendar year"
+                        >
+                          {Array.from({ length: 5 }, (_, idx) => new Date().getFullYear() - 2 + idx).map((yr) => (
+                            <option key={yr} value={yr}>{yr}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (calMonth === 11) {
+                            setCalYear((y) => y + 1);
+                            setCalMonth(0);
+                          } else {
+                            setCalMonth((m) => m + 1);
+                          }
+                        }}
+                        className="grid h-7 w-7 place-items-center rounded-lg border border-[var(--line-soft)] hover:bg-[var(--surface-inset)] cursor-pointer"
+                        aria-label="Next month"
+                      >
+                        <Icon name="chevron-right" className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="mb-1 grid grid-cols-7 gap-1 text-center text-[10px] font-bold uppercase text-[var(--text-faint)]">
+                      {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => (
+                        <span key={d}>{d}</span>
+                      ))}
+                    </div>
+
+                    <div className="space-y-1">
+                      {calendarWeeks.map((cw) => {
+                        const isSelected = cw.sunday === week.sunday;
+                        return (
+                          <button
+                            key={cw.sunday}
+                            type="button"
+                            onClick={() => {
+                              setWeekPickerOpen(false);
+                              pushFilters({ week: cw.sunday, scope: "WEEK" });
+                            }}
+                            className={cn(
+                              "grid w-full grid-cols-7 gap-1 rounded-lg p-1 text-center transition-colors cursor-pointer",
+                              isSelected
+                                ? "bg-[var(--color-brand-blue)] text-white shadow-xs"
+                                : "hover:bg-[var(--surface-inset)] text-[var(--text-default)]"
+                            )}
+                            title={cw.label}
+                          >
+                            {cw.days.map((d) => (
+                              <span
+                                key={d.key}
+                                className={cn(
+                                  "grid h-7 place-items-center rounded text-[11.5px] font-semibold tabular-nums",
+                                  !d.inMonth && !isSelected && "opacity-35"
+                                )}
+                              >
+                                {d.day}
+                              </span>
+                            ))}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
               </div>
 
               <div
@@ -330,10 +516,11 @@ export function LinkedinConsole({
               onChange={(e) => setTargetFilter(e.target.value as typeof targetFilter)}
               aria-label="Filter by weekly target"
             >
-              <option value="ALL">All weekly targets</option>
-              <option value="MET">Target Met (2+/2)</option>
-              <option value="IN_PROGRESS">In Progress (1/2)</option>
-              <option value="ZERO">Not Started (0/2)</option>
+              <option value="ALL">All weekly targets ({weeklyRoster.length})</option>
+              <option value="MET">Completed 2/2 ({rosterCounts.completed})</option>
+              <option value="IN_PROGRESS">Partial 1/2 ({rosterCounts.partial})</option>
+              <option value="ZERO">Not Completed 0/2 ({rosterCounts.notCompleted})</option>
+              <option value="OVERDUE">Overdue Students ({rosterCounts.overdue})</option>
             </Select>
             <Select
               value={filters.domain}
@@ -362,19 +549,120 @@ export function LinkedinConsole({
       {/* Expandable Weekly Target Roster Panel */}
       {rosterOpen ? (
         <Card>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
             <div>
               <h2 className="text-[14.5px] font-bold text-[var(--text-strong)]">
-                Weekly Target Tracker ({week.label}) — Target: {target} Posts
+                Weekly Target Roster ({week.label}) — Target: {target} Posts
               </h2>
-              <p className="text-[12px] text-[var(--text-muted)]">
-                Click any student to filter their submissions below.
-              </p>
             </div>
-            <Badge tone="blue">{filteredRoster.length} members shown</Badge>
+
+            {/* Interactive Count Pills: Completed (2/2), Partial (1/2), Not Completed (0/2), Overdue */}
+            <div className="flex flex-wrap items-center gap-1.5" data-testid="weekly-roster-counts">
+              <button
+                type="button"
+                onClick={() => setTargetFilter("ALL")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer",
+                  targetFilter === "ALL"
+                    ? "border-[var(--color-brand-blue)] bg-[var(--color-brand-blue)] text-white"
+                    : "border-[var(--line-default)] bg-[var(--surface-inset)] text-[var(--text-default)]"
+                )}
+              >
+                All <span className="tabular-nums opacity-85">({weeklyRoster.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTargetFilter("MET")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer",
+                  targetFilter === "MET"
+                    ? "border-emerald-600 bg-emerald-600 text-white"
+                    : "border-emerald-300/80 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                )}
+              >
+                Completed (2/2) <span className="tabular-nums font-bold">{rosterCounts.completed}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTargetFilter("IN_PROGRESS")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer",
+                  targetFilter === "IN_PROGRESS"
+                    ? "border-amber-600 bg-amber-600 text-white"
+                    : "border-amber-300/80 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                )}
+              >
+                Partial (1/2) <span className="tabular-nums font-bold">{rosterCounts.partial}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTargetFilter("ZERO")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer",
+                  targetFilter === "ZERO"
+                    ? "border-rose-600 bg-rose-600 text-white"
+                    : "border-rose-300/80 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                )}
+              >
+                Not Completed (0/2) <span className="tabular-nums font-bold">{rosterCounts.notCompleted}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTargetFilter("OVERDUE")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer",
+                  targetFilter === "OVERDUE"
+                    ? "border-red-700 bg-red-700 text-white"
+                    : "border-red-400/70 bg-red-500/10 text-red-700 dark:text-red-300"
+                )}
+              >
+                <Icon name="alert" className="h-3 w-3" />
+                Overdue <span className="tabular-nums font-bold">{rosterCounts.overdue}</span>
+              </button>
+            </div>
           </div>
 
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 max-h-[340px] overflow-y-auto pr-1">
+          {targetFilter === "OVERDUE" ? (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-300/60 bg-rose-500/5 px-3 py-2">
+              <span className="text-[12px] font-semibold text-rose-700 dark:text-rose-300">
+                Overdue Filter · Students missing consecutive weekly posts
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[1, 2, 3, 4].map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => {
+                      setNeverPostedOnly(false);
+                      setOverdueWeeks(w);
+                    }}
+                    className={cn(
+                      "rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer",
+                      !neverPostedOnly && overdueWeeks === w
+                        ? "border-rose-600 bg-rose-600 text-white"
+                        : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-default)]"
+                    )}
+                  >
+                    {w}+ wks missed
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setNeverPostedOnly((v) => !v)}
+                  className={cn(
+                    "rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer",
+                    neverPostedOnly
+                      ? "border-rose-700 bg-rose-700 text-white"
+                      : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-default)]"
+                  )}
+                >
+                  Never posted
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 max-h-[360px] overflow-y-auto pr-1">
             {filteredRoster.map((s) => {
               const met = s.submittedCount >= target;
               const partial = s.submittedCount > 0 && s.submittedCount < target;
@@ -391,6 +679,13 @@ export function LinkedinConsole({
                     <p className="truncate text-[11px] text-[var(--text-muted)]">
                       {s.rollNo} · {s.domain || shortYear(s.year)}
                     </p>
+                    {targetFilter === "OVERDUE" || s.missedWeeksStreak >= 2 ? (
+                      <p className="mt-0.5 truncate text-[10.5px] font-medium text-rose-600 dark:text-rose-400">
+                        {s.totalPostsCount === 0
+                          ? `Never posted (${s.missedWeeksStreak}+ wks)`
+                          : `${s.missedWeeksStreak} wks missed · Last: ${formatDay(s.lastPostedOn!, "short")}`}
+                      </p>
+                    ) : null}
                   </div>
                   <Badge tone={met ? "green" : partial ? "amber" : "red"}>
                     {s.submittedCount}/{target}
@@ -803,4 +1098,56 @@ function ReviewPostModal({
       </div>
     </Modal>
   );
+}
+
+const CALENDAR_MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+] as const;
+
+function toLocalKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function buildCalendarMonthWeeks(year: number, monthIdx: number) {
+  const firstOfMonth = new Date(year, monthIdx, 1, 12, 0, 0);
+  const lastOfMonth = new Date(year, monthIdx + 1, 0, 12, 0, 0);
+
+  // Back up to Sunday of the first week touching this month
+  const start = new Date(firstOfMonth);
+  start.setDate(start.getDate() - start.getDay());
+
+  const end = new Date(lastOfMonth);
+  end.setDate(end.getDate() + (6 - end.getDay()));
+
+  const weeks: Array<{
+    sunday: string;
+    label: string;
+    days: Array<{ key: string; day: number; inMonth: boolean }>;
+  }> = [];
+
+  const cur = new Date(start);
+  while (cur <= end) {
+    const days: Array<{ key: string; day: number; inMonth: boolean }> = [];
+    for (let i = 0; i < 7; i++) {
+      days.push({
+        key: toLocalKey(cur),
+        day: cur.getDate(),
+        inMonth: cur.getMonth() === monthIdx,
+      });
+      cur.setDate(cur.getDate() + 1);
+    }
+    const sunday = days[0].key;
+    const saturday = days[6].key;
+    weeks.push({
+      sunday,
+      label: `${formatDay(sunday, "short")} – ${formatDay(saturday, "short")}`,
+      days,
+    });
+  }
+
+  return weeks;
 }
