@@ -57,9 +57,9 @@ export const STUDENT_NAV: NavItem[] = [
   },
   {
     href: "/passes",
-    label: "Activity passes",
+    label: "PS Slot",
     icon: "ticket",
-    description: "Request a gate pass and carry the approved slip on your phone.",
+    description: "Book PS course slots with level & timing and log course completion status.",
   },
   {
     href: "/announcements",
@@ -149,10 +149,10 @@ export const CONSOLE_NAV: NavItem[] = [
   },
   {
     href: "/console/passes",
-    label: "Approvals",
+    label: "PS Slots",
     icon: "ticket",
     permission: "permActivityApproval",
-    description: "Approve or reject gate pass requests.",
+    description: "View student PS slot bookings and course completion statuses.",
   },
   {
     href: "/console/extensions",

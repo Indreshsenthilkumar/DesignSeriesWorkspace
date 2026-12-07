@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 
 import { PassesClient, type PassRow } from "./PassesClient";
 
-export const metadata: Metadata = { title: "Activity passes" };
+export const metadata: Metadata = { title: "PS Slot" };
 export const dynamic = "force-dynamic";
 
 export default async function PassesPage() {
@@ -53,8 +53,8 @@ export default async function PassesPage() {
   return (
     <div>
       <PageHeader
-        title="Activity passes"
-        description="Create activity passes freely anytime — issued immediately with a scannable pass code, no approval needed."
+        title="PS Slot"
+        description="Book PS course slots with course name, level, date, and timing. Once a slot's To time ends, record whether you completed the course."
       />
 
       <PassesClient

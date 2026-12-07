@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { LogoLockup } from "@/components/brand/Logo";
@@ -9,12 +9,18 @@ import { Barcode } from "@/components/ui/Barcode";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, DataRow } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Field, Input, Select, Textarea } from "@/components/ui/Field";
+import { Field, Input, Textarea } from "@/components/ui/Field";
+import { Icon } from "@/components/ui/Icon";
 import { MobileFAB } from "@/components/ui/MobileFAB";
 import { ConfirmDialog, Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
-import { PASS_CATEGORY, PASS_CATEGORY_LABEL } from "@/lib/constants";
-import { formatDay, relativeTime, toDayKey } from "@/lib/dates";
+import { addDays, formatDay, relativeTime, toDayKey } from "@/lib/dates";
+import {
+  getPsSlotDisplayState,
+  PS_LEVEL_SUGGESTIONS,
+  splitCourseAndLevel,
+} from "@/lib/ps-slot";
+import { cn } from "@/lib/utils";
 
 export type PassRow = {
   id: string;
@@ -49,23 +55,33 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
   const [viewing, setViewing] = useState<PassRow | null>(null);
   const [removing, setRemoving] = useState<PassRow | null>(null);
   const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState<Date>(() => new Date());
+
+  // Re-evaluate slot end times automatically every 30 seconds
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(id);
+  }, []);
 
   const today = toDayKey();
+  const tomorrow = addDays(today, 1);
+
   const [form, setForm] = useState({
-    date: today,
-    fromTime: "10:00",
-    toTime: "12:00",
-    destination: "",
+    courseName: "",
+    level: "Level 1",
+    date: tomorrow,
+    fromTime: "09:00",
+    toTime: "11:00",
     reason: "",
-    category: "ACTIVITY",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const submit = async () => {
     const next: Record<string, string> = {};
-    if (form.destination.trim().length < 3) next.destination = "Where are you going?";
-    if (form.reason.trim().length < 10) next.reason = "Give a real reason — at least 10 characters.";
-    if (form.toTime <= form.fromTime) next.toTime = "The return time has to be after departure.";
+    if (form.courseName.trim().length < 2) next.courseName = "Enter the course name.";
+    if (!form.level.trim()) next.level = "Specify the course level (e.g. Level 1).";
+    if (!form.date) next.date = "Select the slot date.";
+    if (form.toTime <= form.fromTime) next.toTime = "Slot To time must be after From time.";
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 
@@ -74,21 +90,36 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
       const response = await fetch("/api/passes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          courseName: form.courseName.trim(),
+          level: form.level.trim(),
+          date: form.date,
+          fromTime: form.fromTime,
+          toTime: form.toTime,
+          reason: form.reason.trim(),
+          category: "PS_SLOT",
+        }),
       });
       const payload = await response.json();
 
       if (!payload.ok) {
-        toast.error("Could not create pass", payload.error);
+        toast.error("Could not book PS slot", payload.error);
         return;
       }
 
-      toast.success("Activity pass created", "Your pass is ready immediately.");
+      toast.success("PS slot booked", "Once the slot end time finishes, you can update your course status.");
       setRequestOpen(false);
-      setForm((prev) => ({ ...prev, destination: "", reason: "" }));
+      setForm({
+        courseName: "",
+        level: "Level 1",
+        date: tomorrow,
+        fromTime: "09:00",
+        toTime: "11:00",
+        reason: "",
+      });
       router.refresh();
     } catch {
-      toast.error("Network problem", "The pass was not created.");
+      toast.error("Network problem", "The PS slot entry could not be saved.");
     } finally {
       setBusy(false);
     }
@@ -108,7 +139,7 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
         toast.error("Could not remove", payload.error);
         return;
       }
-      toast.success("Pass removed");
+      toast.success("PS slot removed");
       setRemoving(null);
       router.refresh();
     } catch {
@@ -122,17 +153,17 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
     <>
       <div className="mb-4 hidden sm:flex justify-end">
         <Button icon="plus" onClick={() => setRequestOpen(true)}>
-          Create activity pass
+          Book PS Slot
         </Button>
       </div>
 
       {passes.length === 0 ? (
         <EmptyState
-          title="No activity passes yet"
-          description="Create a pass whenever you need one — it is issued immediately with no approval required."
+          title="No PS slots booked yet"
+          description="Book a PS course slot with the course name, level, date, and From–To timing. Course status unlocks once the slot ends."
           action={
             <Button icon="plus" onClick={() => setRequestOpen(true)}>
-              Create activity pass
+              Book PS Slot
             </Button>
           }
         />
@@ -140,62 +171,137 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
         <Card>
           <CardHeader
             icon="ticket"
-            title="Your activity passes"
-            subtitle={`${passes.length} ${passes.length === 1 ? "pass" : "passes"} issued`}
+            title="Your PS Slots"
+            subtitle={`${passes.length} ${passes.length === 1 ? "slot" : "slots"} logged`}
           />
-          <ul className="grid gap-2.5 md:grid-cols-2">
+          <ul className="grid gap-3 md:grid-cols-2">
             {passes.map((pass) => (
-              <PassCard key={pass.id} pass={pass} onView={setViewing} onRemove={setRemoving} />
+              <PsSlotCard
+                key={pass.id}
+                pass={pass}
+                now={now}
+                onView={setViewing}
+                onRemove={setRemoving}
+                onUpdated={() => router.refresh()}
+              />
             ))}
           </ul>
         </Card>
       )}
 
-      {/* Create Activity Pass Modal */}
+      {/* Book PS Slot Modal */}
       <Modal
         open={requestOpen}
         onClose={() => setRequestOpen(false)}
-        title="Create activity pass"
-        description="Fill in your trip details — your pass slip is issued immediately."
+        title="Book PS Slot"
+        description="Enter the course name with level, slot date, and timing. Course completion status opens automatically once the slot To time ends."
         footer={
           <div className="flex w-full items-center justify-end gap-2">
             <Button variant="secondary" onClick={() => setRequestOpen(false)} disabled={busy} className="flex-1 sm:flex-initial">
               Cancel
             </Button>
-            <Button type="submit" form="pass-request-form" loading={busy} icon={busy ? undefined : "check"} className="flex-1 sm:flex-initial">
-              Create pass
+            <Button type="submit" form="ps-slot-form" loading={busy} icon={busy ? undefined : "check"} className="flex-1 sm:flex-initial">
+              Save PS Slot
             </Button>
           </div>
         }
       >
         <form
-          id="pass-request-form"
+          id="ps-slot-form"
           onSubmit={(e) => {
             e.preventDefault();
             void submit();
           }}
           className="flex flex-col gap-4"
         >
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Date" htmlFor="pass-date" required>
+          <Field label="Course Name" htmlFor="ps-course" required error={errors.courseName}>
+            <Input
+              id="ps-course"
+              value={form.courseName}
+              onChange={(e) => setForm((prev) => ({ ...prev, courseName: e.target.value }))}
+              placeholder="e.g. Python Programming / Data Structures & Algorithms"
+              invalid={Boolean(errors.courseName)}
+            />
+          </Field>
+
+          <Field label="Course Level" htmlFor="ps-level" required error={errors.level}>
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-1.5">
+                {PS_LEVEL_SUGGESTIONS.map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => setForm((prev) => ({ ...prev, level: lvl }))}
+                    className={cn(
+                      "rounded-[8px] border px-2.5 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer",
+                      form.level.trim().toLowerCase() === lvl.toLowerCase()
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                        : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+                    )}
+                  >
+                    {lvl}
+                  </button>
+                ))}
+              </div>
               <Input
-                id="pass-date"
-                type="date"
-                value={form.date}
-                onChange={(e) => setForm((prev) => ({ ...prev, date: e.target.value }))}
+                id="ps-level"
+                value={form.level}
+                onChange={(e) => setForm((prev) => ({ ...prev, level: e.target.value }))}
+                placeholder="e.g. Level 2 / Module 3"
+                invalid={Boolean(errors.level)}
               />
+            </div>
+          </Field>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Date of Slot" htmlFor="ps-date" required error={errors.date}>
+              <div className="space-y-1.5">
+                <Input
+                  id="ps-date"
+                  type="date"
+                  value={form.date}
+                  onChange={(e) => setForm((prev) => ({ ...prev, date: e.target.value }))}
+                  invalid={Boolean(errors.date)}
+                />
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setForm((prev) => ({ ...prev, date: today }))}
+                    className={cn(
+                      "rounded px-2 py-0.5 text-[10.5px] font-semibold border cursor-pointer",
+                      form.date === today
+                        ? "border-[var(--accent)] text-[var(--accent)] bg-[var(--accent-soft)]"
+                        : "border-[var(--line-soft)] text-[var(--text-muted)]"
+                    )}
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm((prev) => ({ ...prev, date: tomorrow }))}
+                    className={cn(
+                      "rounded px-2 py-0.5 text-[10.5px] font-semibold border cursor-pointer",
+                      form.date === tomorrow
+                        ? "border-[var(--accent)] text-[var(--accent)] bg-[var(--accent-soft)]"
+                        : "border-[var(--line-soft)] text-[var(--text-muted)]"
+                    )}
+                  >
+                    Tomorrow
+                  </button>
+                </div>
+              </div>
             </Field>
-            <Field label="Leaving at" htmlFor="pass-from" required>
+            <Field label="Slot Timing From" htmlFor="ps-from" required>
               <Input
-                id="pass-from"
+                id="ps-from"
                 type="time"
                 value={form.fromTime}
                 onChange={(e) => setForm((prev) => ({ ...prev, fromTime: e.target.value }))}
               />
             </Field>
-            <Field label="Back by" htmlFor="pass-to" required error={errors.toTime}>
+            <Field label="Slot Timing To" htmlFor="ps-to" required error={errors.toTime}>
               <Input
-                id="pass-to"
+                id="ps-to"
                 type="time"
                 value={form.toTime}
                 onChange={(e) => setForm((prev) => ({ ...prev, toTime: e.target.value }))}
@@ -204,53 +310,23 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
             </Field>
           </div>
 
-          <Field label="Category" htmlFor="pass-category" required>
-            <Select
-              id="pass-category"
-              value={form.category}
-              onChange={(e) => setForm((prev) => ({ ...prev, category: e.target.value }))}
-            >
-              {PASS_CATEGORY.map((category) => (
-                <option key={category} value={category}>
-                  {PASS_CATEGORY_LABEL[category]}
-                </option>
-              ))}
-            </Select>
-          </Field>
-
-          <Field label="Where are you going?" htmlFor="pass-destination" required error={errors.destination}>
-            <Input
-              id="pass-destination"
-              value={form.destination}
-              onChange={(e) => setForm((prev) => ({ ...prev, destination: e.target.value }))}
-              placeholder="e.g. Seminar Hall / College Health Centre"
-              invalid={Boolean(errors.destination)}
-            />
-          </Field>
-
-          <Field
-            label="Reason"
-            htmlFor="pass-reason"
-            required
-            error={errors.reason}
-          >
+          <Field label="Slot Notes (Optional)" htmlFor="ps-notes">
             <Textarea
-              id="pass-reason"
+              id="ps-notes"
               value={form.reason}
               onChange={(e) => setForm((prev) => ({ ...prev, reason: e.target.value }))}
-              placeholder="e.g. Participating in sprint demo / attending department event."
-              rows={3}
-              invalid={Boolean(errors.reason)}
+              placeholder="e.g. Assessment / lab session topics you plan to finish in this slot."
+              rows={2}
             />
           </Field>
         </form>
       </Modal>
 
-      {/* Activity Gate Pass Slip Modal */}
+      {/* PS Slot Slip Modal */}
       <Modal
         open={Boolean(viewing)}
         onClose={() => setViewing(null)}
-        title="Activity pass"
+        title="PS Slot Slip"
         size="md"
         footer={
           <Button variant="secondary" icon="download" onClick={() => window.print()} className="no-print">
@@ -258,7 +334,7 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
           </Button>
         }
       >
-        {viewing ? <GatePass pass={viewing} holder={holder} /> : null}
+        {viewing ? <PsSlotSlip pass={viewing} holder={holder} now={now} /> : null}
       </Modal>
 
       <ConfirmDialog
@@ -267,51 +343,205 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
         onConfirm={removePass}
         loading={busy}
         destructive
-        title="Remove this pass?"
-        message="This activity pass will be removed from your list."
-        confirmLabel="Remove pass"
+        title="Remove this PS slot?"
+        message="This PS slot booking will be permanently removed from your list."
+        confirmLabel="Remove slot"
       />
 
-      <MobileFAB onClick={() => setRequestOpen(true)} label="Create activity pass" />
+      <MobileFAB onClick={() => setRequestOpen(true)} label="Book PS Slot" />
     </>
   );
 }
 
 // ---------------------------------------------------------------------------
 
-function PassCard({
+function PsSlotCard({
   pass,
+  now,
   onView,
   onRemove,
+  onUpdated,
 }: {
   pass: PassRow;
+  now: Date;
   onView: (pass: PassRow) => void;
   onRemove: (pass: PassRow) => void;
+  onUpdated: () => void;
 }) {
+  const toast = useToast();
+  const [savedOverride, setSavedOverride] = useState<{ status: string; remark: string } | null>(null);
+  const effectiveStatus = savedOverride?.status ?? pass.status;
+  const effectiveRemark = savedOverride?.remark ?? pass.remark;
+  const state = getPsSlotDisplayState(effectiveStatus, pass.date, pass.toTime, now);
+  const { courseName, level } = splitCourseAndLevel(pass.destination);
+
+  const hasSavedStatus = state === "COMPLETED" || state === "NOT_COMPLETED";
+  const [editingStatus, setEditingStatus] = useState(false);
+  const [completion, setCompletion] = useState<"COMPLETED" | "NOT_COMPLETED">(
+    state === "NOT_COMPLETED" ? "NOT_COMPLETED" : "COMPLETED"
+  );
+  const [statusText, setStatusText] = useState(effectiveRemark || "");
+  const [savingStatus, setSavingStatus] = useState(false);
+
+  const showStatusEditor = state === "AWAITING_STATUS" || editingStatus;
+
+  const saveStatus = async () => {
+    const cleanText = statusText.trim();
+    if (cleanText.length < 2) {
+      toast.warning("Enter course status", "Type whether you completed the course or what is pending.");
+      return;
+    }
+
+    setSavingStatus(true);
+    try {
+      const res = await fetch("/api/passes", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: pass.id,
+          status: completion,
+          remark: cleanText,
+        }),
+      });
+      const payload = await res.json();
+      if (!res.ok || !payload.ok) {
+        toast.error("Could not update status", payload.error || "Try again.");
+        return;
+      }
+      setSavedOverride({ status: completion, remark: cleanText });
+      toast.success("Course status updated", completion === "COMPLETED" ? "Marked as completed." : "Marked as not completed.");
+      setEditingStatus(false);
+      onUpdated();
+    } catch {
+      toast.error("Network problem");
+    } finally {
+      setSavingStatus(false);
+    }
+  };
+
+  const accent =
+    state === "COMPLETED"
+      ? "green"
+      : state === "NOT_COMPLETED"
+        ? "red"
+        : state === "AWAITING_STATUS"
+          ? "amber"
+          : "blue";
+
   return (
-    <li data-accent="blue" className="surface-flat overflow-hidden">
-      <div className="flex items-stretch">
-        <span className="w-[3px] shrink-0" style={{ background: "var(--tone)" }} />
-        <div className="min-w-0 flex-1 p-3.5">
+    <li data-accent={accent} className="surface-flat overflow-hidden">
+      <div className="flex items-stretch h-full">
+        <span className="w-[3.5px] shrink-0" style={{ background: "var(--tone)" }} />
+        <div className="flex min-w-0 flex-1 flex-col p-3.5">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="truncate text-[13.5px] font-semibold" style={{ color: "var(--text-strong)" }}>
-                {pass.destination}
+              <p className="truncate text-[14px] font-bold" style={{ color: "var(--text-strong)" }}>
+                {courseName}
               </p>
-              <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-                {formatDay(pass.date, "long")} · {pass.fromTime}–{pass.toTime}
-              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                {level ? <Badge tone="blue">{level}</Badge> : null}
+                <span>
+                  {formatDay(pass.date, "long")} · {pass.fromTime} – {pass.toTime}
+                </span>
+              </div>
             </div>
-            <Badge tone="blue" icon="ticket">
-              {PASS_CATEGORY_LABEL[pass.category] ?? pass.category}
-            </Badge>
+
+            {state === "COMPLETED" ? (
+              <Badge tone="green" icon="check-circle">Completed</Badge>
+            ) : state === "NOT_COMPLETED" ? (
+              <Badge tone="red" icon="close">Not Completed</Badge>
+            ) : state === "AWAITING_STATUS" ? (
+              <Badge tone="amber" icon="clock">Update Status</Badge>
+            ) : (
+              <Badge tone="blue" icon="calendar">Scheduled</Badge>
+            )}
           </div>
 
-          <p className="mt-2 line-clamp-2 text-[12px] leading-snug" style={{ color: "var(--text-muted)" }}>
-            {pass.reason}
-          </p>
+          {pass.reason && !pass.reason.startsWith("PS Slot") ? (
+            <p className="mt-2 line-clamp-2 text-[12px] leading-snug" style={{ color: "var(--text-muted)" }}>
+              {pass.reason}
+            </p>
+          ) : null}
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          {/* Course Status Section (opens once slot To time ends) */}
+          <div className="mt-3 rounded-[10px] border p-2.5" style={{ borderColor: "var(--line-soft)", background: "var(--surface-sunken)" }}>
+            {state === "SCHEDULED" ? (
+              <div className="flex items-center gap-2 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                <Icon name="clock" className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--color-brand-blue)" }} />
+                <span>Course completion status opens once slot ends at <strong className="font-mono">{pass.toTime}</strong>.</span>
+              </div>
+            ) : showStatusEditor ? (
+              <div className="space-y-2.5" data-testid={`ps-status-editor-${pass.id}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+                    Course Status (Slot Ended)
+                  </span>
+                  <div className="flex items-center gap-1 rounded-[8px] border p-0.5" style={{ borderColor: "var(--line-default)", background: "var(--surface-raised)" }}>
+                    <button
+                      type="button"
+                      onClick={() => setCompletion("COMPLETED")}
+                      className={cn(
+                        "rounded-[6px] px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer",
+                        completion === "COMPLETED"
+                          ? "bg-emerald-500 text-white"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+                      )}
+                    >
+                      Completed
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCompletion("NOT_COMPLETED")}
+                      className={cn(
+                        "rounded-[6px] px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer",
+                        completion === "NOT_COMPLETED"
+                          ? "bg-rose-500 text-white"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+                      )}
+                    >
+                      Not Completed
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <Input
+                    value={statusText}
+                    onChange={(e) => setStatusText(e.target.value)}
+                    placeholder="Enter course status (e.g. Completed Level 2 / Pending module 3)"
+                    aria-label="Course completion status"
+                    className="flex-1"
+                  />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {hasSavedStatus ? (
+                      <Button size="sm" variant="ghost" onClick={() => setEditingStatus(false)} disabled={savingStatus}>
+                        Cancel
+                      </Button>
+                    ) : null}
+                    <Button size="sm" variant="primary" loading={savingStatus} onClick={saveStatus}>
+                      Save status
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+                    Course Status
+                  </span>
+                  <p className="mt-0.5 text-[12.5px] font-medium" style={{ color: "var(--text-strong)" }}>
+                    {effectiveRemark || (state === "COMPLETED" ? "Completed" : "Not Completed")}
+                  </p>
+                </div>
+                <Button size="sm" variant="ghost" icon="edit" onClick={() => setEditingStatus(true)}>
+                  Edit
+                </Button>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-auto pt-3 flex flex-wrap items-center gap-2">
             <span className="font-mono text-[11px]" style={{ color: "var(--text-faint)" }}>
               {pass.passCode} · {relativeTime(pass.createdAt)}
             </span>
@@ -320,7 +550,7 @@ function PassCard({
                 Remove
               </Button>
               <Button size="sm" variant="secondary" icon="ticket" onClick={() => onView(pass)}>
-                Show pass
+                Show slip
               </Button>
             </span>
           </div>
@@ -330,16 +560,25 @@ function PassCard({
   );
 }
 
-function GatePass({ pass, holder }: { pass: PassRow; holder: PassHolder }) {
+function PsSlotSlip({ pass, holder, now }: { pass: PassRow; holder: PassHolder; now: Date }) {
+  const state = getPsSlotDisplayState(pass.status, pass.date, pass.toTime, now);
+  const { courseName, level } = splitCourseAndLevel(pass.destination);
+
   return (
     <div className="print-sheet overflow-hidden rounded-[14px] border" style={{ borderColor: "var(--line-default)" }}>
       <span aria-hidden className="brand-thread-bar block h-[4px] w-full" />
 
       <div className="p-4" style={{ background: "var(--surface-inset)" }}>
         <div className="flex items-start justify-between gap-3">
-          <LogoLockup height={20} subtitle="Activity Gate Pass" />
-          <Badge tone="green" solid icon="check-circle">
-            Issued
+          <LogoLockup height={20} subtitle="PS Course Slot Slip" />
+          <Badge tone={state === "COMPLETED" ? "green" : state === "NOT_COMPLETED" ? "red" : "blue"} solid>
+            {state === "COMPLETED"
+              ? "Completed"
+              : state === "NOT_COMPLETED"
+                ? "Not Completed"
+                : state === "AWAITING_STATUS"
+                  ? "Awaiting Status"
+                  : "Scheduled"}
           </Badge>
         </div>
       </div>
@@ -349,23 +588,17 @@ function GatePass({ pass, holder }: { pass: PassRow; holder: PassHolder }) {
           <DataRow label="Student" value={<strong>{holder.name}</strong>} />
           <DataRow label="Roll number" value={holder.rollNo} mono />
           <DataRow label="Department" value={holder.department} />
-          <DataRow label="Year / batch" value={holder.year} />
           <DataRow label="Domain" value={holder.domain} />
-          <DataRow label="Mentor" value={holder.mentorName} />
-          <DataRow label="Date" value={formatDay(pass.date, "long")} />
-          <DataRow label="Window" value={`${pass.fromTime} — ${pass.toTime}`} mono />
-          <DataRow label="Destination" value={pass.destination} />
-          <DataRow label="Category" value={PASS_CATEGORY_LABEL[pass.category] ?? pass.category} />
-          <DataRow label="Reason" value={pass.reason} />
+          <DataRow label="Course" value={<strong>{courseName}</strong>} />
+          {level ? <DataRow label="Level" value={level} /> : null}
+          <DataRow label="Slot Date" value={formatDay(pass.date, "long")} />
+          <DataRow label="Slot Timing" value={`${pass.fromTime} – ${pass.toTime}`} mono />
+          {pass.remark ? <DataRow label="Course Status" value={pass.remark} /> : null}
         </dl>
 
         <div className="mt-4 rounded-[12px] border p-3" style={{ borderColor: "var(--line-default)", background: "#fff" }}>
           <Barcode value={pass.passCode} height={54} />
         </div>
-
-        <p className="mt-3 text-center text-[10.5px] leading-relaxed" style={{ color: "var(--text-faint)" }}>
-          Issued by the DesignSeries Portal for the time window shown above.
-        </p>
       </div>
     </div>
   );

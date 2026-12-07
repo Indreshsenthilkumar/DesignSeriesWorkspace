@@ -261,10 +261,10 @@ export async function studentDashboard(user: {
       select: { id: true, title: true, status: true, priority: true, dueDate: true, points: true },
     }),
     prisma.activityPass.findMany({
-      where: { userId: user.id, date: { gte: today } },
+      where: { userId: user.id, date: { gte: today }, status: { not: "CANCELLED" } },
       orderBy: { date: "asc" },
       take: 3,
-      select: { id: true, date: true, fromTime: true, toTime: true, destination: true, status: true, passCode: true },
+      select: { id: true, date: true, fromTime: true, toTime: true, destination: true, status: true, remark: true, passCode: true },
     }),
     visibleNotifications(user),
     leaderboardRank(user.id),

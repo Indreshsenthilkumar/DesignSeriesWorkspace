@@ -507,11 +507,11 @@ export function PersonDetailClient({
             </Card>
           ) : null}
 
-          {/* Activity Passes */}
+          {/* PS Slots */}
           <Card>
-            <CardHeader icon="ticket" title="Activity Passes" subtitle="Gate passes & approvals." />
+            <CardHeader icon="ticket" title="PS Slots" subtitle="Booked course slots & completion status." />
             {passes.length === 0 ? (
-              <EmptyState compact icon="ticket" title="No passes requested" />
+              <EmptyState compact icon="ticket" title="No PS slots booked" />
             ) : (
               <ul className="flex flex-col gap-2">
                 {passes.map((pass) => (

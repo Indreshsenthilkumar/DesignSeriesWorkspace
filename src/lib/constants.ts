@@ -54,7 +54,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   permAttendanceLogs: "Missed OTP Attendance",
   permWorklogs: "Worklogs",
   permMentorTasks: "Tasks",
-  permActivityApproval: "Approvals",
+  permActivityApproval: "PS Slots",
   permExtensionRequest: "Extensions",
   permNotifications: "Announcements",
   permLinkedinTracker: "LinkedIn tracker",
@@ -70,7 +70,7 @@ export const PERMISSION_HINT: Record<Permission, string> = {
   permAttendanceLogs: "The full attendance matrix, plus manual entry.",
   permWorklogs: "Read every submission and leave mentor remarks.",
   permMentorTasks: "Assign sprint work and track completion.",
-  permActivityApproval: "Approve or reject gate pass requests.",
+  permActivityApproval: "View student PS slot entries and course completion statuses.",
   permExtensionRequest: "Reopen a locked worklog date for a student who missed the window.",
   permNotifications: "Publish notices to the whole programme or a single cohort.",
   permLinkedinTracker: "Verify build-in-public posts submitted by students.",
@@ -90,7 +90,7 @@ export const PORTAL_MODULES = [
   { key: "tasks", href: "/tasks", label: "Tasks", hint: "Sprint deliverables assigned to you by your mentor." },
   { key: "rewards", href: "/rewards", label: "Reward Points", hint: "Your dynamic reward score, activity breakdown, transactions and performance." },
   { key: "leaves", href: "/leaves", label: "My Leave", hint: "Apply for leaves or OnDuty requests and track mentor approvals." },
-  { key: "passes", href: "/passes", label: "Activity passes", hint: "Request a gate pass and carry the approved slip on your phone." },
+  { key: "passes", href: "/passes", label: "PS Slot", hint: "Book PS course slots with level & timing and update completion status after the slot." },
   { key: "announcements", href: "/announcements", label: "Announcements", hint: "Programme-wide notices from the DesignSeries team." },
   { key: "leaderboard", href: "/leaderboard", label: "Leaderboard", hint: "Reward points across the cohort." },
   { key: "notes", href: "/notes", label: "Notes", hint: "Your private scratchpad. Never visible to anyone else." },
@@ -160,15 +160,16 @@ export const TASK_PRIORITY = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
 export type TaskPriority = (typeof TASK_PRIORITY)[number];
 
 // ---------------------------------------------------------------------------
-// Activity passes
+// PS Slots (backed by ActivityPass table)
 // ---------------------------------------------------------------------------
 
-export const PASS_STATUS = ["PENDING", "APPROVED", "REJECTED", "CANCELLED"] as const;
+export const PASS_STATUS = ["BOOKED", "COMPLETED", "NOT_COMPLETED", "PENDING", "APPROVED", "REJECTED", "CANCELLED"] as const;
 export type PassStatus = (typeof PASS_STATUS)[number];
 
-export const PASS_CATEGORY = ["ACTIVITY", "MEDICAL", "PLACEMENT", "EVENT", "OTHER"] as const;
+export const PASS_CATEGORY = ["PS_SLOT", "ACTIVITY", "MEDICAL", "PLACEMENT", "EVENT", "OTHER"] as const;
 
 export const PASS_CATEGORY_LABEL: Record<string, string> = {
+  PS_SLOT: "PS Slot",
   ACTIVITY: "Activity",
   MEDICAL: "Medical",
   PLACEMENT: "Placement",

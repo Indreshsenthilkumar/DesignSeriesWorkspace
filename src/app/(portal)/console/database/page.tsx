@@ -24,7 +24,7 @@ const TABLES: Array<{
   { key: "students", label: "People", icon: "users", tone: "blue", description: "The full roster with roles, permissions and account status." },
   { key: "attendance", label: "Attendance", icon: "check-circle", tone: "green", description: "One row per student, per day, per hour." },
   { key: "worklogs", label: "Worklogs", icon: "clipboard", tone: "amber", description: "Every slot write-up with its mentor remark." },
-  { key: "passes", label: "Activity passes", icon: "ticket", tone: "red", description: "Requests, decisions and issued pass codes." },
+  { key: "passes", label: "PS Slots", icon: "ticket", tone: "red", description: "PS course slot bookings, timings and completion statuses." },
   { key: "tasks", label: "Tasks", icon: "target", tone: "blue", description: "Assignments, status and points awarded." },
   { key: "linkedin", label: "LinkedIn posts", icon: "linkedin", tone: "green", description: "Submissions with verification state and engagement." },
   { key: "rewards", label: "Reward ledger", icon: "trophy", tone: "amber", description: "Every points movement, with its reason." },

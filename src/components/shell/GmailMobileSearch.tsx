@@ -84,7 +84,7 @@ const QUICK_SHORTCUTS = [
   { label: "Apply for Leave", href: "/leaves", icon: "calendar" as IconName, tag: "Leaves" },
   { label: "Daily Worklog", href: "/worklog", icon: "layers" as IconName, tag: "Worklog" },
   { label: "Sprint Tasks", href: "/tasks", icon: "clipboard" as IconName, tag: "Tasks" },
-  { label: "Gate Passes", href: "/passes", icon: "ticket" as IconName, tag: "Passes" },
+  { label: "PS Slot", href: "/passes", icon: "ticket" as IconName, tag: "Slots" },
   { label: "Reward Points Ledger", href: "/rewards", icon: "trophy" as IconName, tag: "Rewards" },
   { label: "Help & Support Tickets", href: "/support", icon: "sparkle" as IconName, tag: "Support" },
 ];

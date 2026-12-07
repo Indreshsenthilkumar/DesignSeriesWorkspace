@@ -98,11 +98,11 @@ export default async function ConsolePage() {
           footer={<ProgressBar value={overview.worklogRateToday} tone={overview.worklogRateToday >= 70 ? "green" : "amber"} />}
         />
         <StatTile
-          label="Passes awaiting you"
+          label="PS Slots"
           value={overview.pendingPasses}
           icon="ticket"
-          tone={overview.pendingPasses > 0 ? "amber" : "slate"}
-          caption={overview.pendingPasses > 0 ? "Students are waiting" : "Queue is clear"}
+          tone={overview.pendingPasses > 0 ? "blue" : "slate"}
+          caption={overview.pendingPasses > 0 ? "View student PS slot list" : "No pending entries"}
           href={can(subject, "permActivityApproval") ? "/console/passes" : undefined}
         />
         <StatTile
@@ -163,16 +163,16 @@ export default async function ConsolePage() {
             <Card>
               <CardHeader
                 icon="ticket"
-                title="Pass requests waiting"
-                subtitle="Oldest first — these students cannot leave until you decide."
+                title="PS Slots"
+                subtitle="Student PS course slot entries and completion status."
                 action={
                   <LinkButton href="/console/passes" size="sm" variant="ghost" iconRight="chevron-right">
-                    Review all
+                    View list
                   </LinkButton>
                 }
               />
               {pendingPasses.length === 0 ? (
-                <EmptyState compact tone="green" icon="check-circle" title="Nothing waiting" description="Every request has been decided." />
+                <EmptyState compact tone="green" icon="check-circle" title="All caught up" description="Open PS Slots list to inspect all student course slots." />
               ) : (
                 <ul className="flex flex-col gap-2">
                   {pendingPasses.map((pass) => (

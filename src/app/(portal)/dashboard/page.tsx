@@ -135,8 +135,8 @@ async function MentorDashboard({
     hasPasses
       ? Promise.all([
           prisma.activityPass.findMany({
-            where: { status: "PENDING" },
-            orderBy: { createdAt: "asc" },
+            where: { status: { not: "CANCELLED" } },
+            orderBy: [{ date: "desc" }, { createdAt: "desc" }],
             take: 5,
             select: {
               id: true,
@@ -144,11 +144,12 @@ async function MentorDashboard({
               fromTime: true,
               toTime: true,
               destination: true,
+              status: true,
               createdAt: true,
               user: { select: { id: true, name: true, rollNo: true } },
             },
           }),
-          prisma.activityPass.count({ where: { status: "PENDING" } }),
+          prisma.activityPass.count({ where: { status: { not: "CANCELLED" } } }),
         ])
       : Promise.resolve([[], 0] as const),
     visibleNotifications(user),
@@ -554,16 +555,16 @@ async function MentorDashboard({
             </Card>
           ) : null}
 
-          {/* Activity Passes (if enabled) */}
+          {/* PS Slots (if enabled) */}
           {hasPasses ? (
             <Card className="animate-rise">
               <CardHeader
                 icon="ticket"
-                title="Gate Pass Approvals"
-                subtitle="Passes waiting for approval."
+                title="PS Slots"
+                subtitle="Recent student PS course slots."
                 action={
                   <LinkButton href="/console/passes" size="sm" variant="ghost" iconRight="chevron-right">
-                    Review all
+                    View all
                   </LinkButton>
                 }
               />
@@ -572,8 +573,8 @@ async function MentorDashboard({
                   compact
                   tone="green"
                   icon="check-circle"
-                  title="No pass requests waiting"
-                  description="Every student pass application has been decided."
+                  title="No recent PS slots"
+                  description="Student PS slot entries will appear here once booked."
                 />
               ) : (
                 <ul className="flex flex-col gap-2">
@@ -597,7 +598,9 @@ async function MentorDashboard({
                             {pass.fromTime}–{pass.toTime}
                           </span>
                         </div>
-                        <Badge tone="amber">Pending</Badge>
+                        <Badge tone={pass.status === "COMPLETED" ? "green" : pass.status === "NOT_COMPLETED" ? "red" : "blue"}>
+                          {pass.status === "COMPLETED" ? "Completed" : pass.status === "NOT_COMPLETED" ? "Not Completed" : "Scheduled"}
+                        </Badge>
                       </Link>
                     </li>
                   ))}
@@ -1115,8 +1118,8 @@ async function StudentDashboard({
           <Card className="animate-rise">
             <CardHeader
               icon="ticket"
-              title="Activity passes"
-              subtitle="Recent self-issued passes."
+              title="PS Slot"
+              subtitle="Recent PS course slots."
               action={
                 <LinkButton href="/passes" size="sm" variant="ghost" iconRight="chevron-right">
                   All
@@ -1127,11 +1130,11 @@ async function StudentDashboard({
               <EmptyState
                 compact
                 icon="ticket"
-                title="No activity passes yet"
-                description="Create a pass freely anytime during studio hours."
+                title="No PS slots booked yet"
+                description="Book a PS course slot with level and From–To timing."
                 action={
                   <LinkButton href="/passes" size="sm" variant="secondary" icon="plus">
-                    Create pass
+                    Book PS Slot
                   </LinkButton>
                 }
               />
@@ -1148,11 +1151,13 @@ async function StudentDashboard({
                           {formatDay(pass.date, "medium")} · {pass.fromTime}–{pass.toTime}
                         </p>
                       </div>
-                      <Badge tone="green">Issued</Badge>
+                      <Badge tone={pass.status === "COMPLETED" ? "green" : pass.status === "NOT_COMPLETED" ? "red" : "blue"}>
+                        {pass.status === "COMPLETED" ? "Completed" : pass.status === "NOT_COMPLETED" ? "Not Completed" : "Scheduled"}
+                      </Badge>
                     </div>
-                    {pass.passCode ? (
-                      <p className="mt-2 font-mono text-[11px]" style={{ color: "var(--color-brand-green)" }}>
-                        {pass.passCode}
+                    {pass.remark ? (
+                      <p className="mt-1.5 text-[11px] truncate" style={{ color: "var(--text-muted)" }}>
+                        {pass.remark}
                       </p>
                     ) : null}
                   </li>
@@ -1208,7 +1213,7 @@ function StudentQuickLinks({ isStaff }: { isStaff: boolean }) {
       <CardHeader icon="sparkle" title="Quick actions" />
       <div className="grid grid-cols-2 gap-2">
         <StudentQuickLink href="/worklog" icon="clipboard" label="Log today's work" tone="blue" />
-        <StudentQuickLink href="/passes" icon="ticket" label="Request a pass" tone="amber" />
+        <StudentQuickLink href="/passes" icon="ticket" label="Book PS Slot" tone="amber" />
         <StudentQuickLink href="/linkedin" icon="linkedin" label="Submit LinkedIn post" tone="green" />
         {isStaff ? (
           <StudentQuickLink href="/console" icon="chart" label="Admin console" tone="red" />

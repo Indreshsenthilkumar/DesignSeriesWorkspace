@@ -1515,58 +1515,58 @@ export function ManageDialog({
 
         {/* 1. Admin Console Navigation Section (hidden for regular students) */}
         {form.role !== "STUDENT" ? (
-        <section className="rounded-xl border p-4 space-y-3" style={{ borderColor: "var(--line-soft)", background: "var(--surface-raised)" }}>
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b" style={{ borderColor: "var(--line-soft)" }}>
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-strong)] flex items-center gap-2">
-                <Icon name="shield" className="h-4 w-4 text-[var(--accent)]" />
-                Admin Console Navigation ({PERMISSIONS.filter((p) => permissions[p]).length}/{PERMISSIONS.length})
-              </h3>
-              <p className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
-                {permissionsLocked
-                  ? "Super admins hold every console module implicitly."
-                  : "Enable or disable individual sections in the Admin Console sidebar."}
-              </p>
-            </div>
-            {!permissionsLocked && (
-              <div className="flex items-center gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const allTrue = Object.fromEntries(PERMISSIONS.map((p) => [p, true]));
-                    setPermissions(allTrue as Record<Permission, boolean>);
-                  }}
-                  className="font-semibold text-[var(--accent)] hover:underline"
-                >
-                  Select all
-                </button>
-                <span className="text-[var(--text-faint)]">•</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const allFalse = Object.fromEntries(PERMISSIONS.map((p) => [p, false]));
-                    setPermissions(allFalse as Record<Permission, boolean>);
-                  }}
-                  className="font-semibold text-[var(--text-muted)] hover:underline"
-                >
-                  Clear
-                </button>
+          <section className="rounded-xl border p-4 space-y-3" style={{ borderColor: "var(--line-soft)", background: "var(--surface-raised)" }}>
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b" style={{ borderColor: "var(--line-soft)" }}>
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-strong)] flex items-center gap-2">
+                  <Icon name="shield" className="h-4 w-4 text-[var(--accent)]" />
+                  Admin Console Navigation ({PERMISSIONS.filter((p) => permissions[p]).length}/{PERMISSIONS.length})
+                </h3>
+                <p className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
+                  {permissionsLocked
+                    ? "Super admins hold every console module implicitly."
+                    : "Enable or disable individual sections in the Admin Console sidebar."}
+                </p>
               </div>
-            )}
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {PERMISSIONS.map((permission) => (
-              <Checkbox
-                key={permission}
-                label={PERMISSION_LABEL[permission]}
-                description={PERMISSION_HINT[permission]}
-                checked={permissionsLocked ? true : permissions[permission]}
-                disabled={permissionsLocked}
-                onChange={(e) => setPermissions({ ...permissions, [permission]: e.target.checked })}
-              />
-            ))}
-          </div>
-        </section>
+              {!permissionsLocked && (
+                <div className="flex items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const allTrue = Object.fromEntries(PERMISSIONS.map((p) => [p, true]));
+                      setPermissions(allTrue as Record<Permission, boolean>);
+                    }}
+                    className="font-semibold text-[var(--accent)] hover:underline"
+                  >
+                    Select all
+                  </button>
+                  <span className="text-[var(--text-faint)]">•</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const allFalse = Object.fromEntries(PERMISSIONS.map((p) => [p, false]));
+                      setPermissions(allFalse as Record<Permission, boolean>);
+                    }}
+                    className="font-semibold text-[var(--text-muted)] hover:underline"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {PERMISSIONS.map((permission) => (
+                <Checkbox
+                  key={permission}
+                  label={PERMISSION_LABEL[permission]}
+                  description={PERMISSION_HINT[permission]}
+                  checked={permissionsLocked ? true : permissions[permission]}
+                  disabled={permissionsLocked}
+                  onChange={(e) => setPermissions({ ...permissions, [permission]: e.target.checked })}
+                />
+              ))}
+            </div>
+          </section>
         ) : null}
 
         {/* 2. My Portal Navigation Section */}
@@ -2183,58 +2183,58 @@ function CreatePersonDialog({
 
         {/* 1. Admin Console Navigation Section (hidden for regular students) */}
         {form.role !== "STUDENT" ? (
-        <section className="rounded-xl border p-4 space-y-3" style={{ borderColor: "var(--line-soft)", background: "var(--surface-raised)" }}>
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b" style={{ borderColor: "var(--line-soft)" }}>
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-strong)] flex items-center gap-2">
-                <Icon name="shield" className="h-4 w-4 text-[var(--accent)]" />
-                Admin Console Navigation ({PERMISSIONS.filter((p) => permissions[p]).length}/{PERMISSIONS.length})
-              </h3>
-              <p className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
-                {permissionsLocked
-                  ? "Super admins hold every console module implicitly."
-                  : "Select the specific console modules this staff member can access."}
-              </p>
-            </div>
-            {!permissionsLocked && (
-              <div className="flex items-center gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const allTrue = Object.fromEntries(PERMISSIONS.map((p) => [p, true]));
-                    setPermissions(allTrue as Record<Permission, boolean>);
-                  }}
-                  className="font-semibold text-[var(--accent)] hover:underline"
-                >
-                  Select all
-                </button>
-                <span className="text-[var(--text-faint)]">•</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const allFalse = Object.fromEntries(PERMISSIONS.map((p) => [p, false]));
-                    setPermissions(allFalse as Record<Permission, boolean>);
-                  }}
-                  className="font-semibold text-[var(--text-muted)] hover:underline"
-                >
-                  Clear
-                </button>
+          <section className="rounded-xl border p-4 space-y-3" style={{ borderColor: "var(--line-soft)", background: "var(--surface-raised)" }}>
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b" style={{ borderColor: "var(--line-soft)" }}>
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-strong)] flex items-center gap-2">
+                  <Icon name="shield" className="h-4 w-4 text-[var(--accent)]" />
+                  Admin Console Navigation ({PERMISSIONS.filter((p) => permissions[p]).length}/{PERMISSIONS.length})
+                </h3>
+                <p className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
+                  {permissionsLocked
+                    ? "Super admins hold every console module implicitly."
+                    : "Select the specific console modules this staff member can access."}
+                </p>
               </div>
-            )}
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {PERMISSIONS.map((permission) => (
-              <Checkbox
-                key={permission}
-                label={PERMISSION_LABEL[permission]}
-                description={PERMISSION_HINT[permission]}
-                checked={permissionsLocked ? true : permissions[permission]}
-                disabled={permissionsLocked}
-                onChange={(e) => setPermissions({ ...permissions, [permission]: e.target.checked })}
-              />
-            ))}
-          </div>
-        </section>
+              {!permissionsLocked && (
+                <div className="flex items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const allTrue = Object.fromEntries(PERMISSIONS.map((p) => [p, true]));
+                      setPermissions(allTrue as Record<Permission, boolean>);
+                    }}
+                    className="font-semibold text-[var(--accent)] hover:underline"
+                  >
+                    Select all
+                  </button>
+                  <span className="text-[var(--text-faint)]">•</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const allFalse = Object.fromEntries(PERMISSIONS.map((p) => [p, false]));
+                      setPermissions(allFalse as Record<Permission, boolean>);
+                    }}
+                    className="font-semibold text-[var(--text-muted)] hover:underline"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {PERMISSIONS.map((permission) => (
+                <Checkbox
+                  key={permission}
+                  label={PERMISSION_LABEL[permission]}
+                  description={PERMISSION_HINT[permission]}
+                  checked={permissionsLocked ? true : permissions[permission]}
+                  disabled={permissionsLocked}
+                  onChange={(e) => setPermissions({ ...permissions, [permission]: e.target.checked })}
+                />
+              ))}
+            </div>
+          </section>
         ) : null}
 
         {/* 2. My Portal Navigation Section */}

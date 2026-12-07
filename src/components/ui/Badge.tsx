@@ -25,7 +25,10 @@ export const STATUS_TONE: Record<string, Tone> = {
   IN_PROGRESS: "blue",
   DONE: "green",
   BLOCKED: "red",
-  // Passes
+  // PS Slots & Legacy Passes
+  BOOKED: "blue",
+  COMPLETED: "green",
+  NOT_COMPLETED: "red",
   PENDING: "amber",
   APPROVED: "green",
   REJECTED: "red",
