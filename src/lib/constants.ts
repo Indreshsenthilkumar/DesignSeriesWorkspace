@@ -119,8 +119,11 @@ export const HOUR_WINDOW: Record<number, string> = {
 export const ATTENDANCE_STATUS = ["PRESENT", "LATE", "EXCUSED", "ABSENT"] as const;
 export type AttendanceStatus = (typeof ATTENDANCE_STATUS)[number];
 
-/** Submissions close at 23:30 local time, matching the legacy portal rule. */
-export const ATTENDANCE_CUTOFF_MINUTES = 23 * 60 + 30;
+/** Missed OTP Attendance closes at 4:00 PM (16:00) IST on the same day. */
+export const ATTENDANCE_CUTOFF_MINUTES = 16 * 60;
+
+/** Worklogs close at 8:00 PM (20:00) IST on the same day. */
+export const WORKLOG_CUTOFF_MINUTES = 20 * 60;
 
 // ---------------------------------------------------------------------------
 // Worklog slots

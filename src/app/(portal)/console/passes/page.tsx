@@ -22,7 +22,7 @@ export default async function ConsolePassesPage({
   const user = await requireUser();
   await markSectionViewed(user.id, "console_passes");
   const params = await searchParams;
-  const status = params.status ?? "PENDING";
+  const status = params.status ?? "ALL";
 
   const [passes, counts] = await Promise.all([
     prisma.activityPass.findMany({

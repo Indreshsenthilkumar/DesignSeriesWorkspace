@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 
 import { PageHeader } from "@/components/shell/PageHeader";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
+import { WORKLOG_CUTOFF_MINUTES } from "@/lib/constants";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { worklogSummary } from "@/lib/queries";
-import { startOfWeek, toDayKey } from "@/lib/dates";
+import { minutesSinceMidnight, startOfWeek, toDayKey } from "@/lib/dates";
 import { markSectionViewed } from "@/lib/badge-tracking";
 
 import { WorklogClient, type WorklogRow } from "./WorklogClient";
@@ -18,7 +19,7 @@ export default async function WorklogPage() {
   await markSectionViewed(user.id, "worklog");
   const today = toDayKey();
 
-  const [summary, openTasks, reviewed, extensionRows] = await Promise.all([
+  const [summary, openTasks, reviewed, extensionRows, allRecentLogs] = await Promise.all([
     worklogSummary(user.id),
     prisma.task.findMany({
       where: { assigneeId: user.id, status: { notIn: ["DONE"] } },
@@ -28,13 +29,21 @@ export default async function WorklogPage() {
     prisma.worklog.count({ where: { userId: user.id, status: "REVIEWED" } }),
     prisma.extensionRequest.findMany({
       where: { userId: user.id },
-      select: { date: true, status: true },
+      orderBy: { date: "desc" },
+      select: { date: true, status: true, reason: true, remark: true },
+    }),
+    prisma.worklog.findMany({
+      where: { userId: user.id },
+      orderBy: { date: "desc" },
+      take: 120,
+      include: { task: { select: { id: true, title: true } } },
     }),
   ]);
 
   const extensions = Object.fromEntries(extensionRows.map((row) => [row.date, row.status]));
+  const todayClosed = minutesSinceMidnight() > WORKLOG_CUTOFF_MINUTES;
 
-  const logs: WorklogRow[] = summary.recent.map((log) => ({
+  const logs: WorklogRow[] = allRecentLogs.map((log) => ({
     id: log.id,
     date: log.date,
     s1: log.s1,
@@ -120,7 +129,14 @@ export default async function WorklogPage() {
         </div>
       </div>
 
-      <WorklogClient logs={logs} tasks={openTasks} todayLog={todayLog} extensions={extensions} />
+      <WorklogClient
+        logs={logs}
+        tasks={openTasks}
+        todayLog={todayLog}
+        extensions={extensions}
+        extensionRequests={extensionRows}
+        todayClosed={todayClosed}
+      />
     </div>
   );
 }

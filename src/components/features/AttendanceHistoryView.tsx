@@ -74,6 +74,7 @@ export function AttendanceHistoryView({
   const [reasonFilter, setReasonFilter] = useState("all");
 
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [delayedModalOpen, setDelayedModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<AttendanceHistoryRecord | null>(null);
   const [selectedLeave, setSelectedLeave] = useState<ActiveLeaveInfo | null>(null);
@@ -244,8 +245,14 @@ export function AttendanceHistoryView({
           <div className="hidden md:flex items-center gap-2">
             {!todayAllBlocked ? (
               <Button
-                onClick={() => setAddModalOpen(true)}
-                icon="plus"
+                onClick={() => {
+                  if (closed && todayHours.length === 0) {
+                    setDelayedModalOpen(true);
+                  } else {
+                    setAddModalOpen(true);
+                  }
+                }}
+                icon={closed && todayHours.length === 0 ? "clock" : "plus"}
                 size="sm"
               >
                 Add attendance hour
@@ -784,16 +791,55 @@ export function AttendanceHistoryView({
         </Modal>
       ) : null}
 
+      <Modal
+        open={delayedModalOpen}
+        onClose={() => setDelayedModalOpen(false)}
+        title="Delayed Attendance — Contact Admin"
+        description="Same-day self check-in closed at 4:00 PM."
+        size="sm"
+        footer={
+          <div className="flex justify-end w-full">
+            <Button variant="primary" onClick={() => setDelayedModalOpen(false)}>
+              Got it
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3 py-1 text-[13px]">
+          <div className="rounded-[10px] border border-red-200 bg-red-50 p-3.5 text-red-900 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
+            <div className="flex items-start gap-2.5">
+              <Icon name="clock" className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+              <div className="space-y-1">
+                <p className="font-semibold">4:00 PM cutoff passed</p>
+                <p className="text-[12.5px] leading-relaxed text-red-800/90 dark:text-red-200/90">
+                  Missed OTP attendance can only be logged up to 4:00 PM on the same day. Since today&apos;s window is delayed, please contact your mentor or admin to add your hours for {formatDay(today, "medium")}.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Modal>
+
       {/* Floating Action Button (FAB) for mobile view — sits above the bottom navigation bar */}
       <MobileFAB
         onClick={() => {
           if (!todayAllBlocked) {
-            setAddModalOpen(true);
+            if (closed && todayHours.length === 0) {
+              setDelayedModalOpen(true);
+            } else {
+              setAddModalOpen(true);
+            }
           } else if (todayActiveLeave) {
             setSelectedLeave(todayActiveLeave);
           }
         }}
-        label={!todayAllBlocked ? "Add attendance hour" : "Active Leave Details"}
+        label={
+          !todayAllBlocked
+            ? closed && todayHours.length === 0
+              ? "Delayed check-in — Contact Admin"
+              : "Add attendance hour"
+            : "Active Leave Details"
+        }
       />
     </div>
   );

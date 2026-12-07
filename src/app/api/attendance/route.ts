@@ -37,7 +37,7 @@ export const POST = handler(async (request: Request) => {
     );
   }
   if (minutesSinceMidnight() > ATTENDANCE_CUTOFF_MINUTES) {
-    return fail("Missed OTP Attendance for today closed at 11:30 PM.", 422);
+    return fail("Missed OTP Attendance for today closed at 4:00 PM. Delayed submissions must be added by your mentor or admin.", 422);
   }
 
   // Deduplicate and sort requested hours (1 to 7)

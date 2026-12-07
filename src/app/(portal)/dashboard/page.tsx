@@ -1116,7 +1116,7 @@ async function StudentDashboard({
             <CardHeader
               icon="ticket"
               title="Activity passes"
-              subtitle="Upcoming and pending requests."
+              subtitle="Recent self-issued passes."
               action={
                 <LinkButton href="/passes" size="sm" variant="ghost" iconRight="chevron-right">
                   All
@@ -1127,11 +1127,11 @@ async function StudentDashboard({
               <EmptyState
                 compact
                 icon="ticket"
-                title="No upcoming passes"
-                description="Request one when you need to be off the floor during session hours."
+                title="No activity passes yet"
+                description="Create a pass freely anytime during studio hours."
                 action={
                   <LinkButton href="/passes" size="sm" variant="secondary" icon="plus">
-                    Request a pass
+                    Create pass
                   </LinkButton>
                 }
               />
@@ -1148,9 +1148,9 @@ async function StudentDashboard({
                           {formatDay(pass.date, "medium")} · {pass.fromTime}–{pass.toTime}
                         </p>
                       </div>
-                      <StatusBadge status={pass.status} />
+                      <Badge tone="green">Issued</Badge>
                     </div>
-                    {pass.status === "APPROVED" ? (
+                    {pass.passCode ? (
                       <p className="mt-2 font-mono text-[11px]" style={{ color: "var(--color-brand-green)" }}>
                         {pass.passCode}
                       </p>

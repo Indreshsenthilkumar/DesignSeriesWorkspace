@@ -7,7 +7,33 @@
  * the class of bug the legacy sheet-based portal suffered from.
  */
 
-export function toDayKey(date: Date = new Date()): string {
+const IST_PARTS = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Kolkata",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+function getIstParts(date: Date = new Date()) {
+  const parts = IST_PARTS.formatToParts(date);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
+  return {
+    year: get("year"),
+    month: get("month"),
+    day: get("day"),
+    hour: Number(get("hour")) % 24,
+    minute: Number(get("minute")),
+  };
+}
+
+export function toDayKey(date?: Date): string {
+  if (!date) {
+    const p = getIstParts(new Date());
+    return `${p.year}-${p.month}-${p.day}`;
+  }
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
   const d = String(date.getDate()).padStart(2, "0");
@@ -138,7 +164,11 @@ export function weekdayShort(key: string): string {
   return (WEEKDAYS[fromDayKey(key).getDay()] ?? "").slice(0, 3);
 }
 
-export function minutesSinceMidnight(date: Date = new Date()): number {
+export function minutesSinceMidnight(date?: Date): number {
+  if (!date) {
+    const p = getIstParts(new Date());
+    return p.hour * 60 + p.minute;
+  }
   return date.getHours() * 60 + date.getMinutes();
 }
 

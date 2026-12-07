@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { WorklogEditor, type WorklogDraft } from "@/components/features/WorklogEditor";
@@ -14,7 +14,8 @@ import { Card, CardHeader } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
 import { WORKLOG_SLOTS } from "@/lib/constants";
-import { formatDay, toDayKey } from "@/lib/dates";
+import { addDays, formatDay, toDayKey } from "@/lib/dates";
+import { cn } from "@/lib/utils";
 
 export type WorklogRow = {
   id: string;
@@ -30,23 +31,59 @@ export type WorklogRow = {
   task: { id: string; title: string } | null;
 };
 
+export type ExtensionRequestItem = {
+  date: string;
+  status: string;
+  reason: string;
+  remark: string;
+};
+
+const WEEKDAY_HEADERS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] as const;
+
+function buildMonthGrid(monthKey: string) {
+  const [yStr, mStr] = monthKey.split("-");
+  const year = Number(yStr);
+  const monthIdx = Number(mStr) - 1;
+  const firstDay = new Date(year, monthIdx, 1);
+  const startOffset = firstDay.getDay();
+  const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+  const label = firstDay.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+
+  const cells: Array<{ key: string; day: number } | null> = [];
+  for (let i = 0; i < startOffset; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) {
+    cells.push({
+      key: `${monthKey}-${String(d).padStart(2, "0")}`,
+      day: d,
+    });
+  }
+  return { label, cells };
+}
+
+function shiftMonth(monthKey: string, delta: number): string {
+  const [yStr, mStr] = monthKey.split("-");
+  const d = new Date(Number(yStr), Number(mStr) - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
 /**
- * The worklog history list plus the editor it opens.
- *
- * Rows expand in place rather than navigating — reading back a day's write-up
- * is a glance, not a destination.
+ * The worklog history list plus interactive workflow calendar & editor.
  */
 export function WorklogClient({
   logs,
   tasks,
   todayLog,
   extensions,
+  extensionRequests = [],
+  todayClosed = false,
 }: {
   logs: WorklogRow[];
   tasks: Array<{ id: string; title: string }>;
   todayLog: WorklogRow | null;
   /** date -> extension status, for the locked-row affordance. */
   extensions: Record<string, string>;
+  extensionRequests?: ExtensionRequestItem[];
+  todayClosed?: boolean;
 }) {
   const [editorOpen, setEditorOpen] = useState(false);
   const [draft, setDraft] = useState<Partial<WorklogDraft> | undefined>(undefined);
@@ -57,13 +94,37 @@ export function WorklogClient({
   const [expanded, setExpanded] = useState<string | null>(null);
   const [extensionFor, setExtensionFor] = useState<string | null>(null);
 
-  // ── Search + Filter state ─────────────────────────────────────────────
+  const today = toDayKey();
+  const minExtDate = useMemo(() => addDays(today, -30), [today]);
+
+  // ── Search + Filter + Calendar state ──────────────────────────────────
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [monthFilter, setMonthFilter] = useState("ALL");
+  const [showCalendar, setShowCalendar] = useState(true);
+  const [calendarMonth, setCalendarMonth] = useState(() => today.slice(0, 7));
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
-  const today = toDayKey();
   const flaggedLogs = logs.filter((l) => l.status === "FLAGGED");
+  const logByDate = useMemo(() => {
+    const map = new Map<string, WorklogRow>();
+    for (const row of logs) map.set(row.date, row);
+    return map;
+  }, [logs]);
+
+  // Only show Pending / Approved extension cards if worklog for that date has NOT been logged yet.
+  const activeExtensionCards = useMemo(
+    () =>
+      extensionRequests.filter(
+        (ext) =>
+          !logByDate.has(ext.date) &&
+          (ext.status === "PENDING" || ext.status === "APPROVED")
+      ),
+    [extensionRequests, logByDate]
+  );
+
+  const todayExtStatus = extensions[today];
+  const canWriteToday = !todayClosed || todayExtStatus === "APPROVED" || todayLog?.status === "FLAGGED";
 
   const openFor = (log: WorklogRow | null, date = today) => {
     setDraft(
@@ -80,8 +141,23 @@ export function WorklogClient({
 
   // Unique months from logs for the month dropdown (YYYY-MM)
   const months = Array.from(new Set(logs.map((l) => l.date.slice(0, 7)))).sort().reverse();
+  const { label: calendarLabel, cells: calendarCells } = useMemo(
+    () => buildMonthGrid(calendarMonth),
+    [calendarMonth]
+  );
+
+  const selectedLog = selectedDate ? logByDate.get(selectedDate) ?? null : null;
+  const selectedExtStatus = selectedDate ? extensions[selectedDate] : undefined;
+  const selectedIsLockedDay = Boolean(
+    selectedDate &&
+      selectedDate <= today &&
+      !selectedLog &&
+      (selectedDate < today || todayClosed)
+  );
+  const selectedWithinExtWindow = Boolean(selectedDate && selectedDate >= minExtDate && selectedDate <= today);
 
   const filteredLogs = logs.filter((log) => {
+    if (selectedDate && log.date !== selectedDate) return false;
     if (statusFilter !== "ALL" && log.status !== statusFilter) return false;
     if (monthFilter !== "ALL" && !log.date.startsWith(monthFilter)) return false;
     if (query.trim()) {
@@ -161,35 +237,132 @@ export function WorklogClient({
         </div>
       ) : null}
 
+      {activeExtensionCards.length > 0 ? (
+        <div className="mb-4 sm:mb-5 flex flex-col gap-2.5" data-testid="extension-status-cards">
+          {activeExtensionCards.map((ext) => {
+            const isApproved = ext.status === "APPROVED";
+            return (
+              <div
+                key={ext.date}
+                data-accent={isApproved ? "green" : "amber"}
+                className="rounded-[16px] border p-4"
+                style={{
+                  borderColor: "color-mix(in srgb, var(--tone) 38%, transparent)",
+                  background: "color-mix(in srgb, var(--tone) 7%, var(--surface-raised))",
+                }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <span
+                      className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px]"
+                      style={{ background: "var(--tone)", color: "#fff" }}
+                    >
+                      <Icon name={isApproved ? "check-circle" : "clock"} className="h-4.5 w-4.5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-[14px] font-bold" style={{ color: "var(--text-strong)" }}>
+                          {isApproved
+                            ? `Extension approved — ${formatDay(ext.date, "long")}`
+                            : `Extension requested — ${formatDay(ext.date, "long")}`}
+                        </p>
+                        <Badge tone={isApproved ? "green" : "amber"}>
+                          {isApproved ? "Approved" : "Pending approval"}
+                        </Badge>
+                      </div>
+                      <p className="mt-0.5 text-[12.5px] line-clamp-2" style={{ color: "var(--text-muted)" }}>
+                        {isApproved
+                          ? ext.remark
+                            ? `Mentor note: ${ext.remark} — submit your worklog to clear this card.`
+                            : "Your worklog window is unlocked. Log your work for this date to clear this notice."
+                          : `Reason: ${ext.reason}`}
+                      </p>
+                    </div>
+                  </div>
+                  {isApproved ? (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon="edit"
+                      onClick={() => openFor(null, ext.date)}
+                      className="shrink-0"
+                    >
+                      Log work
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
       <Card thread className="mb-4 sm:mb-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <span
-              data-accent={todayLog ? "green" : "amber"}
+              data-accent={todayLog ? "green" : todayClosed && todayExtStatus !== "APPROVED" ? "red" : "amber"}
               className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px]"
               style={{ background: "var(--tone-soft)", color: "var(--tone)" }}
             >
-              <Icon name={todayLog ? "check-circle" : "clipboard"} className="h-5 w-5" />
+              <Icon
+                name={todayLog ? "check-circle" : todayClosed && todayExtStatus !== "APPROVED" ? "clock" : "clipboard"}
+                className="h-5 w-5"
+              />
             </span>
             <div className="min-w-0">
-              <p className="text-[15px] font-semibold" style={{ color: "var(--text-strong)" }}>
-                {todayLog ? "Today's worklog is in" : "Today's worklog is not written yet"}
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-[15px] font-semibold" style={{ color: "var(--text-strong)" }}>
+                  {todayLog
+                    ? "Today's worklog is in"
+                    : todayClosed && todayExtStatus === "APPROVED"
+                      ? "Today's extension is approved"
+                      : todayClosed && todayExtStatus === "PENDING"
+                        ? "Today's extension is pending approval"
+                        : todayClosed
+                          ? "Today's 8:00 PM worklog window closed"
+                          : "Today's worklog is not written yet"}
+                </p>
+                {!todayLog && todayClosed && todayExtStatus === "PENDING" ? (
+                  <Badge tone="amber">Pending approval</Badge>
+                ) : !todayLog && todayClosed && todayExtStatus !== "APPROVED" ? (
+                  <Badge tone="red">Closed at 8:00 PM</Badge>
+                ) : null}
+              </div>
               <p className="mt-0.5 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
                 {todayLog
-                  ? `Submitted for ${formatDay(today, "long")}. You can still edit it until 11:30 PM.`
-                  : "Four required slots, plus an optional extra. Takes about two minutes."}
+                  ? todayClosed && todayExtStatus !== "APPROVED" && todayLog.status !== "FLAGGED"
+                    ? `Submitted for ${formatDay(today, "long")}. Same-day edits closed at 8:00 PM.`
+                    : `Submitted for ${formatDay(today, "long")}. You can edit it until 8:00 PM today.`
+                  : todayClosed && todayExtStatus === "APPROVED"
+                    ? "Your extension for today was approved — submit your worklog now."
+                    : todayClosed && todayExtStatus === "PENDING"
+                      ? "You raised an extension request for today. You can log once a mentor approves it."
+                      : todayClosed
+                        ? "Worklogs must be logged by 8:00 PM. Raise an extension request below to reopen today."
+                        : "Four required slots, plus an optional extra. Must be submitted by 8:00 PM today."}
               </p>
             </div>
           </div>
-          <Button
-            onClick={() => openFor(todayLog)}
-            icon={todayLog ? "edit" : "plus"}
-            variant={todayLog ? "secondary" : "primary"}
-            className="hidden md:inline-flex shrink-0"
-          >
-            {todayLog ? "Edit today's log" : "Write today's log"}
-          </Button>
+          {canWriteToday ? (
+            <Button
+              onClick={() => openFor(todayLog)}
+              icon={todayLog ? "edit" : "plus"}
+              variant={todayLog ? "secondary" : "primary"}
+              className="hidden md:inline-flex shrink-0"
+            >
+              {todayLog ? "Edit today's log" : "Write today's log"}
+            </Button>
+          ) : !todayLog && todayExtStatus !== "PENDING" ? (
+            <Button
+              onClick={() => setExtensionFor(today)}
+              icon="clock"
+              variant="primary"
+              className="hidden md:inline-flex shrink-0"
+            >
+              Request extension
+            </Button>
+          ) : null}
         </div>
       </Card>
 
@@ -200,11 +373,11 @@ export function WorklogClient({
           subtitle={`${filteredLogs.length} of ${logs.length} ${logs.length === 1 ? "entry" : "entries"} — newest first. Tap a row to read it back.`}
         />
 
-        {/* Search + filter bar */}
-        {logs.length > 0 && (
-          <div className="mb-4 grid gap-2 sm:grid-cols-3">
+        {/* Search + filter bar + interactive workflow calendar */}
+        <div className="mb-4 space-y-3">
+          <div className="grid gap-2 sm:grid-cols-4">
             {/* Search */}
-            <div className="relative">
+            <div className="relative sm:col-span-2">
               <span
                 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
                 style={{ color: "var(--text-faint)" }}
@@ -239,55 +412,285 @@ export function WorklogClient({
               aria-label="Filter by status"
             >
               <option value="ALL">All statuses</option>
-              <option value="SUBMITTED">Awaiting review</option>
+              <option value="SUBMITTED">Logged (Submitted)</option>
               <option value="REVIEWED">Reviewed</option>
-              <option value="FLAGGED">Flagged</option>
+              <option value="FLAGGED">Flagged for revision</option>
             </select>
 
-            {/* Month filter */}
-            <select
-              value={monthFilter}
-              onChange={(e) => setMonthFilter(e.target.value)}
-              className="h-9 w-full rounded-[8px] border px-3 text-[12.5px] focus:outline-none focus:ring-2"
-              style={{
-                borderColor: "var(--line-default)",
-                background: "var(--surface-raised)",
-                color: "var(--text-default)",
-              }}
-              aria-label="Filter by month"
-            >
-              <option value="ALL">All months</option>
-              {months.map((m) => {
-                const [y, mo] = m.split("-");
-                const label = new Date(Number(y), Number(mo) - 1, 1).toLocaleString("default", {
-                  month: "long",
-                  year: "numeric",
-                });
-                return (
-                  <option key={m} value={m}>
-                    {label}
-                  </option>
-                );
-              })}
-            </select>
+            {/* Calendar toggle & month filter */}
+            <div className="flex items-center gap-1.5">
+              <select
+                value={monthFilter}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setMonthFilter(val);
+                  if (val !== "ALL") setCalendarMonth(val);
+                }}
+                className="h-9 min-w-0 flex-1 rounded-[8px] border px-2.5 text-[12.5px] focus:outline-none focus:ring-2"
+                style={{
+                  borderColor: "var(--line-default)",
+                  background: "var(--surface-raised)",
+                  color: "var(--text-default)",
+                }}
+                aria-label="Filter by month"
+              >
+                <option value="ALL">All months</option>
+                {months.map((m) => {
+                  const [y, mo] = m.split("-");
+                  const label = new Date(Number(y), Number(mo) - 1, 1).toLocaleString("default", {
+                    month: "short",
+                    year: "numeric",
+                  });
+                  return (
+                    <option key={m} value={m}>
+                      {label}
+                    </option>
+                  );
+                })}
+              </select>
+              <button
+                type="button"
+                onClick={() => setShowCalendar((v) => !v)}
+                className={cn(
+                  "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[8px] border px-2.5 text-[12px] font-medium transition-colors cursor-pointer",
+                  showCalendar
+                    ? "border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] text-[var(--accent)]"
+                    : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-default)]"
+                )}
+                aria-expanded={showCalendar}
+                aria-label="Toggle workflow calendar"
+              >
+                <Icon name="calendar" className="h-3.5 w-3.5" />
+                <span>Calendar</span>
+              </button>
+            </div>
           </div>
-        )}
+
+          {showCalendar ? (
+            <div
+              className="rounded-[12px] border p-3 sm:p-4"
+              style={{ borderColor: "var(--line-soft)", background: "var(--surface-sunken)" }}
+            >
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCalendarMonth((m) => shiftMonth(m, -1))}
+                    className="grid h-7 w-7 place-items-center rounded-[7px] border border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-muted)] hover:text-[var(--text-strong)] cursor-pointer"
+                    aria-label="Previous month"
+                  >
+                    <Icon name="chevron-left" className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="min-w-[126px] text-center text-[13px] font-bold" style={{ color: "var(--text-strong)" }}>
+                    {calendarLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCalendarMonth((m) => shiftMonth(m, 1))}
+                    className="grid h-7 w-7 place-items-center rounded-[7px] border border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-muted)] hover:text-[var(--text-strong)] cursor-pointer"
+                    aria-label="Next month"
+                  >
+                    <Icon name="chevron-right" className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {/* Color legend */}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-blue-500" /> Logged
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Reviewed
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-rose-500" /> Flagged for revision
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> Extension pending
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-teal-500" /> Extension approved
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full border border-dashed border-slate-400" /> Not logged
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1 sm:gap-1.5 text-center">
+                {WEEKDAY_HEADERS.map((d) => (
+                  <div
+                    key={d}
+                    className="py-1 text-[10px] font-bold uppercase tracking-wider"
+                    style={{ color: "var(--text-faint)" }}
+                  >
+                    {d}
+                  </div>
+                ))}
+
+                {calendarCells.map((cell, idx) => {
+                  if (!cell) {
+                    return <div key={`pad-${idx}`} className="h-9 sm:h-10" />;
+                  }
+                  const log = logByDate.get(cell.key);
+                  const ext = extensions[cell.key];
+                  const isFuture = cell.key > today;
+                  const isTodayCell = cell.key === today;
+                  const isSelected = selectedDate === cell.key;
+                  const isClosedUnlogged = !log && !isFuture && (cell.key < today || todayClosed);
+
+                  let toneClasses =
+                    "border-[var(--line-soft)] bg-[var(--surface-raised)] text-[var(--text-default)] hover:border-[var(--line-strong)]";
+                  let dotColor = "";
+
+                  if (isFuture) {
+                    toneClasses = "border-transparent bg-transparent text-[var(--text-faint)] opacity-45 cursor-default";
+                  } else if (log?.status === "REVIEWED") {
+                    toneClasses =
+                      "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700/70 dark:bg-emerald-950/40 dark:text-emerald-200";
+                    dotColor = "bg-emerald-500";
+                  } else if (log?.status === "FLAGGED") {
+                    toneClasses =
+                      "border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-700/70 dark:bg-rose-950/40 dark:text-rose-200";
+                    dotColor = "bg-rose-500";
+                  } else if (log?.status === "SUBMITTED") {
+                    toneClasses =
+                      "border-blue-300 bg-blue-50 text-blue-900 dark:border-blue-700/70 dark:bg-blue-950/40 dark:text-blue-200";
+                    dotColor = "bg-blue-500";
+                  } else if (ext === "APPROVED") {
+                    toneClasses =
+                      "border-teal-300 bg-teal-50 text-teal-900 dark:border-teal-700/70 dark:bg-teal-950/40 dark:text-teal-200";
+                    dotColor = "bg-teal-500";
+                  } else if (ext === "PENDING") {
+                    toneClasses =
+                      "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200";
+                    dotColor = "bg-amber-500";
+                  } else if (isClosedUnlogged) {
+                    toneClasses =
+                      "border-dashed border-slate-300 bg-[var(--surface-raised)]/60 text-[var(--text-muted)] hover:border-[var(--accent)] dark:border-slate-700";
+                  }
+
+                  return (
+                    <button
+                      key={cell.key}
+                      type="button"
+                      disabled={isFuture}
+                      onClick={() => {
+                        if (isSelected) {
+                          setSelectedDate(null);
+                          return;
+                        }
+                        setSelectedDate(cell.key);
+                        if (log) setExpanded(log.id);
+                      }}
+                      title={formatDay(cell.key, "long")}
+                      className={cn(
+                        "relative flex h-9 sm:h-10 flex-col items-center justify-center rounded-[8px] border text-[12px] font-semibold transition-all",
+                        !isFuture && "cursor-pointer",
+                        toneClasses,
+                        isSelected && "ring-2 ring-[var(--accent)] ring-offset-1",
+                        isTodayCell && !isSelected && "font-extrabold underline decoration-2 underline-offset-2"
+                      )}
+                    >
+                      <span className="tabular-nums leading-none">{cell.day}</span>
+                      {dotColor ? (
+                        <span className={cn("mt-1 h-1.5 w-1.5 rounded-full", dotColor)} />
+                      ) : isClosedUnlogged ? (
+                        <span className="mt-1 h-1 w-1 rounded-full bg-slate-400/70" />
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {selectedDate ? (
+                <div
+                  className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-[10px] border px-3 py-2.5"
+                  style={{ borderColor: "var(--line-default)", background: "var(--surface-raised)" }}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[12.5px] font-bold" style={{ color: "var(--text-strong)" }}>
+                        {formatDay(selectedDate, "long")}
+                      </span>
+                      {selectedLog ? (
+                        <StatusBadge status={selectedLog.status} />
+                      ) : selectedExtStatus === "APPROVED" ? (
+                        <Badge tone="green">Extension approved</Badge>
+                      ) : selectedExtStatus === "PENDING" ? (
+                        <Badge tone="amber">Extension pending approval</Badge>
+                      ) : selectedDate === today && !todayClosed ? (
+                        <Badge tone="blue">Open until 8:00 PM</Badge>
+                      ) : (
+                        <Badge tone="slate">Not logged (Locked)</Badge>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                      {selectedLog
+                        ? "Showing worklog entry for this date below."
+                        : selectedExtStatus === "APPROVED"
+                          ? "Extension approved — log your worklog for this date now."
+                          : selectedExtStatus === "PENDING"
+                            ? "Your extension request for this date is awaiting mentor approval."
+                            : selectedDate === today && !todayClosed
+                              ? "Today's window is open until 8:00 PM."
+                              : selectedWithinExtWindow
+                                ? "Window closed — raise an extension request to unlock logging for this date."
+                                : "Dates older than 30 days can no longer be reopened."}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {!selectedLog && (selectedDate === today && !todayClosed || selectedExtStatus === "APPROVED") ? (
+                      <Button size="sm" variant="primary" icon="edit" onClick={() => openFor(null, selectedDate)}>
+                        Log work
+                      </Button>
+                    ) : null}
+                    {selectedIsLockedDay && selectedWithinExtWindow && selectedExtStatus !== "APPROVED" && selectedExtStatus !== "PENDING" ? (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        icon="clock"
+                        onClick={() => setExtensionFor(selectedDate)}
+                      >
+                        Request extension
+                      </Button>
+                    ) : null}
+                    <Button size="sm" variant="ghost" onClick={() => setSelectedDate(null)}>
+                      Show all dates
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
 
         {filteredLogs.length === 0 ? (
-          logs.length === 0 ? (
+          logs.length === 0 && !selectedDate ? (
             <EmptyState
               title="No worklogs yet"
               description="Your worklog is the record of what you actually built each day. It is what your mentor reads before a review."
               action={
-                <Button onClick={() => openFor(null)} icon="plus">
-                  Write your first log
-                </Button>
+                canWriteToday ? (
+                  <Button onClick={() => openFor(null)} icon="plus">
+                    Write your first log
+                  </Button>
+                ) : (
+                  <Button onClick={() => setExtensionFor(today)} icon="clock">
+                    Request extension for today
+                  </Button>
+                )
               }
             />
           ) : (
             <EmptyState
               title="No matching logs"
-              description="Try adjusting the search query, status filter, or month."
+              description={
+                selectedDate
+                  ? `No worklog logged on ${formatDay(selectedDate, "long")}.`
+                  : "Try adjusting the search query, status filter, or month."
+              }
               action={
                 <Button
                   variant="secondary"
@@ -295,6 +698,7 @@ export function WorklogClient({
                     setQuery("");
                     setStatusFilter("ALL");
                     setMonthFilter("ALL");
+                    setSelectedDate(null);
                   }}
                 >
                   Clear filters
@@ -307,7 +711,7 @@ export function WorklogClient({
             {filteredLogs.map((log) => {
               const isOpen = expanded === log.id;
               const isFlagged = log.status === "FLAGGED";
-              const editable = log.date >= yesterdayKey() || isFlagged;
+              const editable = (log.date === today && !todayClosed) || isFlagged || extensions[log.date] === "APPROVED";
 
               return (
                 <li
@@ -455,7 +859,11 @@ export function WorklogClient({
       ) : null}
 
       {/* Floating Action Button (FAB) for mobile view — sits above the bottom navigation bar */}
-      <MobileFAB onClick={() => openFor(todayLog)} label={todayLog ? "Edit today's log" : "Write today's log"} />
+      {canWriteToday ? (
+        <MobileFAB onClick={() => openFor(todayLog)} label={todayLog ? "Edit today's log" : "Write today's log"} />
+      ) : !todayLog && todayExtStatus !== "PENDING" ? (
+        <MobileFAB onClick={() => setExtensionFor(today)} label="Request extension" />
+      ) : null}
     </>
   );
 }
@@ -498,7 +906,7 @@ function ExtensionDialog({ date, onClose }: { date: string; onClose: () => void 
       onClose={onClose}
       size="sm"
       title={`Reopen ${formatDay(date, "long")}?`}
-      description="Worklogs lock a day after their date. Explain why you could not log this one in time — your mentor decides."
+      description="Worklogs close at 8:00 PM on their date. Explain why you could not log this one in time — your mentor decides."
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={saving}>
@@ -521,15 +929,9 @@ function ExtensionDialog({ date, onClose }: { date: string; onClose: () => void 
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           rows={4}
-          placeholder="e.g. I was at the inter-college event all day and the studio wifi was down when I got back after 11:30."
+          placeholder="e.g. I was at the inter-college event all day and the studio wifi was down when I got back after 8:00 PM."
         />
       </Field>
     </Modal>
   );
-}
-
-function yesterdayKey(): string {
-  const date = new Date();
-  date.setDate(date.getDate() - 1);
-  return toDayKey(date);
 }

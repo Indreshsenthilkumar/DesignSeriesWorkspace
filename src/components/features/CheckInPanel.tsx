@@ -32,7 +32,7 @@ interface CheckInPanelProps {
   date: string;
   loggedHours: number[];
   loggedReason?: string | null;
-  /** True once the 23:30 cutoff has passed. */
+  /** True once the 4:00 PM same-day cutoff has passed. */
   closed: boolean;
   compact?: boolean;
   activeLeave?: ActiveLeaveInfo | null;
@@ -81,6 +81,7 @@ export function CheckInPanel({
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
+  const [delayedModalOpen, setDelayedModalOpen] = useState(false);
 
   // Track double-tap timing for each hour button
   const lastTapRef = useRef<Record<number, number>>({});
@@ -202,7 +203,7 @@ export function CheckInPanel({
             </Badge>
           ) : closed ? (
             <Badge tone="red" icon="clock">
-              Check-in Closed (23:30 Cutoff)
+              Closed (4:00 PM)
             </Badge>
           ) : (
             <Badge tone="blue" icon="clock">
@@ -317,14 +318,25 @@ export function CheckInPanel({
           </div>
         </div>
       ) : closed ? (
-        /* --- State 2: Closed for Today ----------------------------------- */
+        /* --- State 2: Closed for Today (4:00 PM Same-Day Cutoff) ---------- */
         <div className="rounded-[12px] border border-red-200 bg-red-50 p-4 dark:border-red-900 dark:bg-red-950/30">
-          <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
-            <Icon name="clock" className="h-5 w-5" />
-            <h4 className="text-[14px] font-bold">Check-in closed for today</h4>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
+              <Icon name="clock" className="h-5 w-5" />
+              <h4 className="text-[14px] font-bold">Check-in closed for today (4:00 PM cutoff)</h4>
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon="mail"
+              onClick={() => setDelayedModalOpen(true)}
+              className="border-red-200 bg-white text-red-700 hover:bg-red-100/60 dark:border-red-800 dark:bg-red-950/60 dark:text-red-300"
+            >
+              Contact Admin
+            </Button>
           </div>
           <p className="mt-1.5 text-[12.5px] text-[var(--text-muted)]">
-            Attendance logging closed at 11:30 PM. If you missed logging your hours, please reach out to your mentor or coordinator.
+            Missed OTP attendance can only be logged up to 4:00 PM on the same day. Since today&apos;s submission is delayed, please contact an admin to update your attendance.
           </p>
         </div>
       ) : (
@@ -574,6 +586,35 @@ export function CheckInPanel({
           </div>
         </Modal>
       ) : null}
+
+      <Modal
+        open={delayedModalOpen}
+        onClose={() => setDelayedModalOpen(false)}
+        title="Delayed Attendance — Contact Admin"
+        description="Same-day self check-in closed at 4:00 PM."
+        size="sm"
+        footer={
+          <div className="flex justify-end w-full">
+            <Button variant="primary" onClick={() => setDelayedModalOpen(false)}>
+              Got it
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3 py-1 text-[13px]">
+          <div className="rounded-[10px] border border-red-200 bg-red-50 p-3.5 text-red-900 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
+            <div className="flex items-start gap-2.5">
+              <Icon name="clock" className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+              <div className="space-y-1">
+                <p className="font-semibold">4:00 PM deadline has passed</p>
+                <p className="text-[12.5px] leading-relaxed text-red-800/90 dark:text-red-200/90">
+                  Missed OTP attendance must be submitted before 4:00 PM on the same day. Please contact your studio mentor or admin to log delayed hours for {formatDay(date, "medium")}.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -113,7 +113,7 @@ export function PeopleClient({
     const q = query.trim().toLowerCase();
     const list = people.filter((person) => {
       if (role !== "ALL") {
-        if (role === "STUDENT") {
+        if (role === "STUDENT_ALL") {
           if (person.role !== "STUDENT" && person.role !== "STUDENT_ADMIN") return false;
         } else if (person.role !== role) {
           return false;
@@ -310,9 +310,11 @@ export function PeopleClient({
           </div>
           <Select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Filter by role">
             <option value="ALL">All roles</option>
-            {ROLES.map((r) => (
+            <option value="STUDENT">Student</option>
+            <option value="STUDENT_ALL">All Students (incl. Admin)</option>
+            {ROLES.filter((r) => r !== "STUDENT").map((r) => (
               <option key={r} value={r}>
-                {r === "STUDENT" ? "Students (incl. Admin)" : ROLE_LABEL[r]}
+                {ROLE_LABEL[r]}
               </option>
             ))}
           </Select>
@@ -363,9 +365,11 @@ export function PeopleClient({
               className="shrink-0 rounded-full border border-[var(--line-default)] bg-[var(--surface-sunken)] px-3 py-1.5 text-xs font-semibold text-[var(--text-default)]"
             >
               <option value="ALL">Role: All</option>
-              {ROLES.map((r) => (
+              <option value="STUDENT">Student</option>
+              <option value="STUDENT_ALL">All Students</option>
+              {ROLES.filter((r) => r !== "STUDENT").map((r) => (
                 <option key={r} value={r}>
-                  {r === "STUDENT" ? "Students" : ROLE_LABEL[r]}
+                  {ROLE_LABEL[r]}
                 </option>
               ))}
             </select>
@@ -805,7 +809,7 @@ export function ExportPeopleModal({
   const matching = useMemo(() => {
     return people.filter((p) => {
       if (role !== "ALL") {
-        if (role === "STUDENT") {
+        if (role === "STUDENT_ALL") {
           if (p.role !== "STUDENT" && p.role !== "STUDENT_ADMIN") return false;
         } else if (p.role !== role) {
           return false;
@@ -1011,9 +1015,11 @@ export function ExportPeopleModal({
           <Field label="Role" htmlFor="exp-role">
             <Select id="exp-role" value={role} onChange={(e) => setRole(e.target.value)}>
               <option value="ALL">All roles</option>
-              {ROLES.map((r) => (
+              <option value="STUDENT">Student</option>
+              <option value="STUDENT_ALL">All Students (incl. Admin)</option>
+              {ROLES.filter((r) => r !== "STUDENT").map((r) => (
                 <option key={r} value={r}>
-                  {r === "STUDENT" ? "Students (incl. Student Admin)" : ROLE_LABEL[r]}
+                  {ROLE_LABEL[r]}
                 </option>
               ))}
             </Select>

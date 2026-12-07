@@ -3,7 +3,7 @@ import { z } from "zod";
 import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiPermission, requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { ATTENDANCE_CUTOFF_MINUTES, REWARD_RULES } from "@/lib/constants";
+import { REWARD_RULES, WORKLOG_CUTOFF_MINUTES } from "@/lib/constants";
 import { minutesSinceMidnight, toDayKey } from "@/lib/dates";
 
 const slot = z.string().trim().max(1200);
@@ -27,41 +27,48 @@ export const POST = handler(async (request: Request) => {
   const user = await requireApiUser();
   const data = schema.parse(await request.json());
 
-  const existing = await prisma.worklog.findUnique({
-    where: { userId_date: { userId: user.id, date: data.date } },
-    select: { id: true, s1: true, s2: true, s3: true, s4: true, s5: true, status: true },
-  });
+  const [existing, extension] = await Promise.all([
+    prisma.worklog.findUnique({
+      where: { userId_date: { userId: user.id, date: data.date } },
+      select: { id: true, s1: true, s2: true, s3: true, s4: true, s5: true, status: true },
+    }),
+    prisma.extensionRequest.findUnique({
+      where: { userId_date: { userId: user.id, date: data.date } },
+      select: { status: true },
+    }),
+  ]);
   const isFlaggedRevision = existing?.status === "FLAGGED";
+  const hasApprovedExtension = extension?.status === "APPROVED";
 
   const today = toDayKey();
   if (data.date > today) return fail("You cannot log work for a future date.", 422);
 
-  // Flagged worklogs stay open so the student can revise and resubmit them
-  // even after the daily deadline or date window has closed.
-  if (data.date === today && minutesSinceMidnight() > ATTENDANCE_CUTOFF_MINUTES && !isFlaggedRevision) {
-    return fail("Worklog submission for today closed at 11:30 PM.", 422);
+  // Flagged worklogs and approved extensions stay open past the 8:00 PM daily cutoff.
+  if (
+    data.date === today &&
+    minutesSinceMidnight() > WORKLOG_CUTOFF_MINUTES &&
+    !isFlaggedRevision &&
+    !hasApprovedExtension
+  ) {
+    return fail(
+      extension?.status === "PENDING"
+        ? "Worklog closed at 8:00 PM and your extension request is pending approval."
+        : "Worklog submission for today closed at 8:00 PM. Raise an extension request for today to reopen it.",
+      422
+    );
   }
 
   const daysOld = Math.round(
     (new Date(today).getTime() - new Date(data.date).getTime()) / 86_400_000
   );
   // Lock ANY past date unless an approved extension exists or mentor flagged it for revision.
-  if (daysOld > 0 && !isFlaggedRevision) {
-    // A locked date is still writable if a mentor approved an extension for
-    // exactly that day — that is the whole point of the extension flow.
-    const extension = await prisma.extensionRequest.findUnique({
-      where: { userId_date: { userId: user.id, date: data.date } },
-      select: { status: true },
-    });
-
-    if (extension?.status !== "APPROVED") {
-      return fail(
-        extension?.status === "PENDING"
-          ? "That date is locked and your extension request is still awaiting a decision."
-          : "This date is locked. Raise an extension request and your mentor can reopen it.",
-        422
-      );
-    }
+  if (daysOld > 0 && !isFlaggedRevision && !hasApprovedExtension) {
+    return fail(
+      extension?.status === "PENDING"
+        ? "That date is locked and your extension request is still awaiting a decision."
+        : "This date is locked. Raise an extension request and your mentor can reopen it.",
+      422
+    );
   }
 
   // Only accept a task the student actually owns.
