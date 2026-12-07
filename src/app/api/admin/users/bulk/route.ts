@@ -1,14 +1,19 @@
 import { z } from "zod";
 
-import { audit, fail, handler, ok } from "@/lib/api";
+import { audit, handler, ok } from "@/lib/api";
 import { ApiError, hashPassword, requireApiUser } from "@/lib/auth";
+import { defaultConsolePermsForRole, normalizeBulkRole } from "@/lib/bulk-import-schema";
+import { PERMISSIONS, type Permission } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
-import { ROLES, type Role } from "@/lib/constants";
-import { can, isStaff, type PermissionSubject } from "@/lib/permissions";
+import { can, type PermissionSubject } from "@/lib/permissions";
+
+const permSchemaFields = Object.fromEntries(
+  PERMISSIONS.map((p) => [p, z.boolean().optional()])
+) as Record<Permission, z.ZodOptional<z.ZodBoolean>>;
 
 const itemSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(160),
-  rollNo: z.string().trim().min(1, "Roll number is required").max(60),
+  rollNo: z.string().trim().min(1, "Roll number / Faculty ID is required").max(60),
   email: z.string().trim().email("Invalid email address").max(180),
   department: z.string().trim().max(180).default(""),
   year: z.string().trim().max(120).default(""),
@@ -22,22 +27,17 @@ const itemSchema = z.object({
   github: z.string().trim().max(400).default(""),
   role: z.string().trim().default("STUDENT"),
   password: z.string().trim().optional(),
+  systemStatus: z.enum(["ACTIVE", "SUSPENDED"]).optional(),
+  rewardPointsEnabled: z.boolean().optional(),
+  portalNavDisabled: z.string().max(600).optional(),
+  hasExplicitConsolePerms: z.boolean().optional(),
+  hasExplicitPortalNav: z.boolean().optional(),
+  ...permSchemaFields,
 });
 
 const bulkSchema = z.object({
   users: z.array(itemSchema).min(1, "Please provide at least one user to import."),
 });
-
-function normalizeRole(raw: string): Role {
-  const clean = raw.trim().toUpperCase().replace(/\s+/g, "_");
-  if (clean === "STUDENT_ADMIN" || clean === "STUDENT+ADMIN" || clean === "STUDENT_+_ADMIN" || clean.includes("STUDENT_ADMIN") || clean.includes("STUDENT+")) {
-    return "STUDENT_ADMIN";
-  }
-  if (clean === "SUPER_ADMIN" || clean === "SUPERADMIN") return "SUPER_ADMIN";
-  if (clean === "ADMIN") return "ADMIN";
-  if (clean === "MENTOR") return "MENTOR";
-  return "STUDENT";
-}
 
 export const POST = handler(async (request: Request) => {
   const admin = await requireApiUser();
@@ -64,7 +64,25 @@ export const POST = handler(async (request: Request) => {
     const rowNum = i + 1;
     const normalizedEmail = raw.email.toLowerCase().trim();
     const normalizedRollNo = raw.rollNo.toUpperCase().trim();
-    const targetRole = normalizeRole(raw.role);
+    const targetRole = normalizeBulkRole(raw.role);
+    const roleDefaults = defaultConsolePermsForRole(targetRole);
+
+    const resolvePermissions = (forCreate: boolean): Partial<Record<Permission, boolean>> => {
+      if (targetRole === "STUDENT") {
+        return Object.fromEntries(PERMISSIONS.map((p) => [p, false])) as Record<Permission, boolean>;
+      }
+      if (targetRole === "SUPER_ADMIN") {
+        return Object.fromEntries(PERMISSIONS.map((p) => [p, true])) as Record<Permission, boolean>;
+      }
+      if (!forCreate && !raw.hasExplicitConsolePerms) {
+        return {};
+      }
+      const next: Partial<Record<Permission, boolean>> = {};
+      for (const p of PERMISSIONS) {
+        next[p] = raw[p] ?? roleDefaults[p];
+      }
+      return next;
+    };
 
     try {
       const existing = await prisma.user.findFirst({
@@ -74,7 +92,7 @@ export const POST = handler(async (request: Request) => {
       });
 
       if (existing) {
-        // Update existing record
+        const permUpdates = resolvePermissions(false);
         await prisma.user.update({
           where: { id: existing.id },
           data: {
@@ -92,9 +110,15 @@ export const POST = handler(async (request: Request) => {
             linkedin: raw.linkedin.trim() || existing.linkedin,
             github: raw.github.trim() || existing.github,
             role: targetRole,
-            ...(raw.password
+            ...(raw.systemStatus ? { systemStatus: raw.systemStatus } : {}),
+            ...(raw.rewardPointsEnabled !== undefined ? { rewardPointsEnabled: raw.rewardPointsEnabled } : {}),
+            ...(raw.hasExplicitPortalNav && raw.portalNavDisabled !== undefined
+              ? { portalNavDisabled: raw.portalNavDisabled }
+              : {}),
+            ...permUpdates,
+            ...(raw.password?.trim()
               ? {
-                  passwordHash: await hashPassword(raw.password),
+                  passwordHash: await hashPassword(raw.password.trim()),
                   mustChangePassword: true,
                 }
               : {}),
@@ -102,8 +126,8 @@ export const POST = handler(async (request: Request) => {
         });
         updatedCount++;
       } else {
-        // Create new record
         const initialPassword = raw.password?.trim() || normalizedRollNo || "designseries@2026";
+        const permCreate = resolvePermissions(true);
         await prisma.user.create({
           data: {
             id: normalizedEmail,
@@ -111,9 +135,9 @@ export const POST = handler(async (request: Request) => {
             rollNo: normalizedRollNo,
             email: normalizedEmail,
             department: raw.department.trim(),
-            year: raw.year.trim(),
+            year: raw.year.trim() || (targetRole === "MENTOR" || targetRole === "ADMIN" || targetRole === "SUPER_ADMIN" ? "Staff" : ""),
             mobile: raw.mobile.trim(),
-            domain: raw.domain.trim() || "Data not Feeded",
+            domain: raw.domain.trim() || (targetRole === "MENTOR" ? raw.designation.trim() || "Staff" : "Data not Feeded"),
             mentorName: raw.mentorName.trim(),
             gender: raw.gender.trim(),
             legend: raw.legend.trim(),
@@ -121,21 +145,12 @@ export const POST = handler(async (request: Request) => {
             linkedin: raw.linkedin.trim(),
             github: raw.github.trim(),
             role: targetRole,
-            systemStatus: "ACTIVE",
+            systemStatus: raw.systemStatus ?? "ACTIVE",
+            rewardPointsEnabled: raw.rewardPointsEnabled ?? true,
+            portalNavDisabled: raw.portalNavDisabled ?? "",
             passwordHash: await hashPassword(initialPassword),
             mustChangePassword: true,
-            // If created as admin/super admin, automatically enable admin permissions
-            ...(targetRole === "ADMIN" || targetRole === "STUDENT_ADMIN"
-              ? {
-                  permUserManagement: true,
-                  permAttendanceLogs: true,
-                  permWorklogs: true,
-                  permMentorTasks: true,
-                  permActivityApproval: true,
-                  permNotifications: true,
-                  permScanStudentQr: true,
-                }
-              : {}),
+            ...permCreate,
           },
         });
         createdCount++;

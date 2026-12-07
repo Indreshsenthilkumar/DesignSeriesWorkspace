@@ -1,10 +1,14 @@
+import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
 import { ApiError, hashPassword, requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { PERMISSIONS, ROLES } from "@/lib/constants";
-import { can, isStaff, outranks, type PermissionSubject } from "@/lib/permissions";
+import { toDayKey } from "@/lib/dates";
+import { can, type PermissionSubject } from "@/lib/permissions";
+import { ALL_CATEGORY_KEYS, buildUserDataExport } from "@/lib/user-export";
+import { serializeExportPackage } from "@/lib/user-export-formatters";
 
 const permissionShape = Object.fromEntries(
   PERMISSIONS.map((p) => [p, z.boolean().optional()])
@@ -45,6 +49,47 @@ async function requireCanManageUsers() {
   }
   return user;
 }
+
+export const GET = handler(async (request: Request) => {
+  const admin = await requireCanManageUsers();
+  const { searchParams } = new URL(request.url);
+  const exportUserId = searchParams.get("exportUserId")?.trim();
+
+  if (!exportUserId) {
+    return fail("Missing exportUserId query parameter.", 400);
+  }
+
+  const target = await prisma.user.findUnique({
+    where: { id: exportUserId },
+    select: { id: true, name: true, rollNo: true, email: true, role: true },
+  });
+  if (!target) {
+    return fail("That account does not exist.", 404);
+  }
+
+  const pkg = await buildUserDataExport(exportUserId, {
+    categories: ALL_CATEGORY_KEYS,
+    format: "ZIP",
+  });
+  const { buffer, contentType, extension } = serializeExportPackage(pkg, "ZIP");
+  const safeRoll = (target.rollNo || target.id).replace(/[^a-zA-Z0-9_-]/g, "_");
+  const filename = `designseries-user-backup-${safeRoll}-${toDayKey()}.${extension}`;
+
+  await audit(admin.id, "USER_DATA_BACKUP_EXPORT", "User", target.id, {
+    targetName: target.name,
+    targetEmail: target.email,
+    recordCount: pkg.metadata.totalRecords,
+  });
+
+  return new NextResponse(new Uint8Array(buffer), {
+    status: 200,
+    headers: {
+      "Content-Type": contentType,
+      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
 
 export const POST = handler(async (request: Request) => {
   const admin = await requireCanManageUsers();
@@ -211,20 +256,66 @@ export const PATCH = handler(async (request: Request) => {
 // ---------------------------------------------------------------------------
 
 /**
- * Deactivation rather than deletion: attendance, worklogs and passes are the
- * programme's record and must survive an account being closed.
+ * Suspend (default) OR permanently delete a user account (`permanent: true`).
+ * When permanently deleting, cleans up non-cascading nullable FK references first
+ * inside a transaction so relational integrity stays intact.
  */
 export const DELETE = handler(async (request: Request) => {
   const admin = await requireCanManageUsers();
-  const { id } = z.object({ id: z.string().min(1) }).parse(await request.json());
+  const { id, permanent } = z
+    .object({ id: z.string().min(1), permanent: z.boolean().optional().default(false) })
+    .parse(await request.json());
 
-  if (id === admin.id) return fail("You cannot suspend your own account.", 403);
+  if (id === admin.id) {
+    return fail(
+      permanent ? "You cannot delete your own account." : "You cannot suspend your own account.",
+      403
+    );
+  }
 
-  const target = await prisma.user.findUnique({ where: { id }, select: { role: true } });
+  const target = await prisma.user.findUnique({
+    where: { id },
+    select: { id: true, name: true, email: true, rollNo: true, role: true },
+  });
   if (!target) return fail("That account no longer exists.", 404);
 
-  await prisma.user.update({ where: { id }, data: { systemStatus: "SUSPENDED" } });
-  await audit(admin.id, "USER_SUSPEND", "User", id);
+  if (!permanent) {
+    await prisma.user.update({ where: { id }, data: { systemStatus: "SUSPENDED" } });
+    await audit(admin.id, "USER_SUSPEND", "User", id);
+    return ok({ id, systemStatus: "SUSPENDED" });
+  }
 
-  return ok({ id, systemStatus: "SUSPENDED" });
+  if (target.role === "SUPER_ADMIN") {
+    if (admin.role !== "SUPER_ADMIN") {
+      return fail("Only a Super Admin can delete another Super Admin account.", 403);
+    }
+    const superAdminCount = await prisma.user.count({ where: { role: "SUPER_ADMIN" } });
+    if (superAdminCount <= 1) {
+      return fail("Cannot delete the last remaining Super Admin account.", 409);
+    }
+  }
+
+  await prisma.$transaction(
+    async (tx) => {
+      await Promise.all([
+        tx.task.updateMany({ where: { assigneeId: id }, data: { assigneeId: null } }),
+        tx.activityPass.updateMany({ where: { reviewerId: id }, data: { reviewerId: null } }),
+        tx.extensionRequest.updateMany({ where: { reviewerId: id }, data: { reviewerId: null } }),
+        tx.leaveRequest.updateMany({ where: { reviewerId: id }, data: { reviewerId: null } }),
+        tx.auditLog.updateMany({ where: { actorId: id }, data: { actorId: null } }),
+        tx.supportTicket.updateMany({ where: { assignedToId: id }, data: { assignedToId: null } }),
+      ]);
+      await tx.user.delete({ where: { id } });
+    },
+    { maxWait: 10000, timeout: 30000 }
+  );
+
+  await audit(admin.id, "USER_DELETE_PERMANENT", "User", id, {
+    deletedName: target.name,
+    deletedEmail: target.email,
+    deletedRollNo: target.rollNo,
+    deletedRole: target.role,
+  });
+
+  return ok({ id, deleted: true });
 });

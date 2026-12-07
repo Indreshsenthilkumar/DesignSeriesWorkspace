@@ -84,6 +84,8 @@ export function PeopleClient({
 
   const [editing, setEditing] = useState<PersonRow | null>(null);
   const [suspending, setSuspending] = useState<PersonRow | null>(null);
+  const [deleting, setDeleting] = useState<PersonRow | null>(null);
+  const [deleteBusyMode, setDeleteBusyMode] = useState<null | "download" | "skip">(null);
   const [creating, setCreating] = useState(false);
   const [managingOptions, setManagingOptions] = useState(false);
   const [importingBulk, setImportingBulk] = useState(false);
@@ -199,6 +201,59 @@ export function PeopleClient({
       toast.error("Network problem");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const deleteUser = async (downloadFirst: boolean) => {
+    if (!deleting) return;
+    setDeleteBusyMode(downloadFirst ? "download" : "skip");
+    try {
+      if (downloadFirst) {
+        const exportRes = await fetch(
+          `/api/admin/users?exportUserId=${encodeURIComponent(deleting.id)}`
+        );
+        if (!exportRes.ok) {
+          const errPayload = await exportRes.json().catch(() => null);
+          toast.error("Could not download user data", errPayload?.error || "Deletion cancelled to protect user data.");
+          return;
+        }
+        const blob = await exportRes.blob();
+        const cd = exportRes.headers.get("content-disposition") || "";
+        const match = cd.match(/filename="([^"]+)"/i);
+        const filename = match?.[1] || `designseries-user-backup-${deleting.rollNo || deleting.id}.zip`;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      }
+
+      const response = await fetch("/api/admin/users", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: deleting.id, permanent: true }),
+      });
+      const payload = await response.json();
+      if (!payload.ok) {
+        toast.error("Could not delete account", payload.error);
+        return;
+      }
+
+      toast.success(
+        "User permanently deleted",
+        downloadFirst
+          ? `Backup downloaded and ${deleting.name}'s account was removed.`
+          : `${deleting.name}'s account was removed without backup download.`
+      );
+      setDeleting(null);
+      router.refresh();
+    } catch {
+      toast.error("Network problem", "Could not complete deletion.");
+    } finally {
+      setDeleteBusyMode(null);
     }
   };
 
@@ -659,9 +714,20 @@ export function PeopleClient({
                     <TD>
                       <span className="flex justify-end gap-1">
                         {canManage ? (
-                          <Button size="sm" variant="ghost" icon="settings" onClick={() => setEditing(person)}>
-                            Manage
-                          </Button>
+                          <>
+                            <Button size="sm" variant="ghost" icon="settings" onClick={() => setEditing(person)}>
+                              Manage
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              icon="trash"
+                              onClick={() => setDeleting(person)}
+                              aria-label={`Delete ${person.name}`}
+                              title={`Delete ${person.name}`}
+                              className="text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30"
+                            />
+                          </>
                         ) : null}
                       </span>
                     </TD>
@@ -672,14 +738,14 @@ export function PeopleClient({
           </TableWrap>
 
           {/* Cards below lg */}
-          <ul className="grid gap-2.5 sm:grid-cols-2 lg:hidden">
+          <ul className="grid min-w-0 gap-2.5 sm:grid-cols-2 lg:hidden">
             {filtered.map((person) => (
-              <li key={person.id} className="surface-flat p-3.5">
-                <div className="flex items-start justify-between gap-2">
-                  <Link href={`/console/people/${person.id}`} className="min-w-0">
+              <li key={person.id} className="surface-flat min-w-0 overflow-hidden p-3.5">
+                <div className="flex min-w-0 items-start justify-between gap-2">
+                  <Link href={`/console/people/${person.id}`} className="min-w-0 flex-1">
                     <PersonCell name={person.name} seed={person.id} meta={`${person.rollNo} · ${person.domain}`} />
                   </Link>
-                  <StatusBadge status={person.role} label={ROLE_LABEL[person.role as Role]} />
+                  <StatusBadge status={person.role} label={ROLE_LABEL[person.role as Role]} className="shrink-0" />
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-1.5">
                   <Badge tone="slate">{shortYear(person.year)}</Badge>
@@ -688,9 +754,19 @@ export function PeopleClient({
                   </Badge>
                   <StatusBadge status={person.systemStatus} />
                   {canManage ? (
-                    <Button size="sm" variant="ghost" icon="settings" className="ml-auto" onClick={() => setEditing(person)}>
-                      Manage
-                    </Button>
+                    <div className="ml-auto flex items-center gap-1">
+                      <Button size="sm" variant="ghost" icon="settings" onClick={() => setEditing(person)}>
+                        Manage
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon="trash"
+                        onClick={() => setDeleting(person)}
+                        aria-label={`Delete ${person.name}`}
+                        className="text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30"
+                      />
+                    </div>
                   ) : null}
                 </div>
               </li>
@@ -707,6 +783,10 @@ export function PeopleClient({
           onClose={() => setEditing(null)}
           onSuspend={() => {
             setSuspending(editing);
+            setEditing(null);
+          }}
+          onDelete={() => {
+            setDeleting(editing);
             setEditing(null);
           }}
         />
@@ -758,6 +838,84 @@ export function PeopleClient({
         message="They will be signed out and unable to log in. Attendance, worklogs and passes are kept — this is a deactivation, not a deletion, so the programme record stays intact."
         confirmLabel="Suspend account"
       />
+
+      {deleting ? (
+        <Modal
+          open
+          onClose={() => {
+            if (!deleteBusyMode) setDeleting(null);
+          }}
+          size="md"
+          title={`Delete ${deleting.name}?`}
+          description="This action permanently deletes the account and its associated records."
+          footer={
+            <div className="flex flex-wrap items-center justify-end gap-2 w-full">
+              <Button
+                variant="secondary"
+                onClick={() => setDeleting(null)}
+                disabled={Boolean(deleteBusyMode)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="secondary"
+                icon="trash"
+                loading={deleteBusyMode === "skip"}
+                disabled={deleteBusyMode === "download"}
+                onClick={() => deleteUser(false)}
+                className="border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/40"
+              >
+                Skip &amp; Delete
+              </Button>
+              <Button
+                variant="primary"
+                icon="download"
+                loading={deleteBusyMode === "download"}
+                disabled={deleteBusyMode === "skip"}
+                onClick={() => deleteUser(true)}
+                style={{ background: "var(--color-brand-red)", borderColor: "var(--color-brand-red)" }}
+              >
+                Download User Data &amp; Delete
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-3.5 text-[13px]">
+            <div className="rounded-[12px] border border-rose-200 bg-rose-50 p-3.5 text-rose-950 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-100">
+              <div className="flex items-start gap-2.5">
+                <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                <div className="space-y-1">
+                  <p className="font-bold">Permanent Account Deletion</p>
+                  <p className="text-[12px] leading-relaxed text-rose-800 dark:text-rose-200">
+                    All personal data, worklogs, attendance records, leave requests, activity passes, notes, reward points, and LinkedIn posts owned by this user will be permanently deleted and cannot be undone.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 rounded-[12px] border border-[var(--line-soft)] bg-[var(--surface-sunken)] p-3.5 text-[12px]">
+              <div>
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">Name</span>
+                <p className="mt-0.5 font-semibold text-[var(--text-strong)] truncate">{deleting.name}</p>
+              </div>
+              <div>
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">Roll / Faculty ID</span>
+                <p className="mt-0.5 font-mono font-semibold text-[var(--text-strong)]">{deleting.rollNo}</p>
+              </div>
+              <div className="col-span-2">
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">Email · Role</span>
+                <p className="mt-0.5 text-[var(--text-muted)] truncate">
+                  {deleting.email} · {ROLE_LABEL[deleting.role as Role] ?? deleting.role}
+                </p>
+              </div>
+            </div>
+
+            <p className="text-[12px] text-[var(--text-muted)]">
+              Do you want to download a complete ZIP backup of {deleting.name}&apos;s portal data before deleting, or skip the download and delete immediately?
+            </p>
+          </div>
+        </Modal>
+      ) : null}
 
       {canManage && <MobileFAB onClick={() => setCreating(true)} label="Add Person" />}
     </>
@@ -1075,12 +1233,14 @@ export function ManageDialog({
   actorRole,
   onClose,
   onSuspend,
+  onDelete,
 }: {
   person: PersonRow;
   options: { departments: string[]; years: string[]; domains: string[]; mentors: string[] };
   actorRole: string;
   onClose: () => void;
   onSuspend: () => void;
+  onDelete?: () => void;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -1188,11 +1348,18 @@ export function ManageDialog({
       description={`${person.rollNo} · ${person.email}`}
       footer={
         <>
-          {person.systemStatus === "ACTIVE" ? (
-            <Button variant="ghost" icon="lock" onClick={onSuspend} className="mr-auto" style={{ color: "var(--color-brand-red)" }}>
-              Suspend account
-            </Button>
-          ) : null}
+          <div className="mr-auto flex flex-wrap items-center gap-1">
+            {person.systemStatus === "ACTIVE" ? (
+              <Button variant="ghost" icon="lock" onClick={onSuspend} style={{ color: "var(--color-brand-amber-600)" }}>
+                Suspend
+              </Button>
+            ) : null}
+            {onDelete ? (
+              <Button variant="ghost" icon="trash" onClick={onDelete} style={{ color: "var(--color-brand-red)" }}>
+                Delete
+              </Button>
+            ) : null}
+          </div>
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
