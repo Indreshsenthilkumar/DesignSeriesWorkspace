@@ -23,7 +23,7 @@ export function attachmentDownloadUrl(id: string): string {
 }
 
 /**
- * Compact Gmail-style pills shown inside a collapsed announcement preview row.
+ * Compact Gmail-style pills shown in collapsed announcement rows.
  */
 export function AttachmentChipStrip({
   attachments,
@@ -37,13 +37,13 @@ export function AttachmentChipStrip({
   const extra = attachments.length - visible.length;
 
   return (
-    <span className="mt-2 flex flex-wrap items-center gap-1.5">
+    <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
       {visible.map((att) => {
         const badge = getAttachmentKindBadge(att.mimeType, att.fileName);
         return (
           <span
             key={att.id}
-            className="inline-flex max-w-[190px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+            className="inline-flex max-w-[180px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
             style={{
               borderColor: "var(--line-default)",
               background: "var(--surface-raised)",
@@ -59,14 +59,14 @@ export function AttachmentChipStrip({
       })}
       {extra > 0 ? (
         <span
-          className="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold"
+          className="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium"
           style={{
             borderColor: "var(--line-default)",
             background: "var(--surface-raised)",
             color: "var(--text-muted)",
           }}
         >
-          +{extra} more
+          +{extra}
         </span>
       ) : null}
     </span>
@@ -74,7 +74,8 @@ export function AttachmentChipStrip({
 }
 
 /**
- * Gmail-style attachment cards + interactive lightbox previewer.
+ * Uniform Gmail-style attachment cards grid — images, PDFs, and documents
+ * share the exact same card height, footer bar, and alignment.
  */
 export function AttachmentGallery({
   attachments,
@@ -88,16 +89,16 @@ export function AttachmentGallery({
   if (!attachments.length) return null;
 
   return (
-    <div className={cn(compact ? "mt-2.5" : "mt-3.5")}>
+    <div className={cn(compact ? "mt-2.5" : "mt-4")}>
       <p
-        className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold"
+        className="mb-2 flex items-center gap-1.5 text-[11.5px] font-medium"
         style={{ color: "var(--text-muted)" }}
       >
         <Icon name="paperclip" className="h-3.5 w-3.5" />
         {attachments.length} {attachments.length === 1 ? "attachment" : "attachments"}
       </p>
 
-      <div className="grid grid-cols-1 items-start gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
         {attachments.map((att) => {
           const badge = getAttachmentKindBadge(att.mimeType, att.fileName);
           const isImage = isImageAttachment(att.mimeType);
@@ -105,114 +106,107 @@ export function AttachmentGallery({
           const viewSrc = attachmentViewUrl(att.id);
           const downloadHref = attachmentDownloadUrl(att.id);
 
-          if (isImage) {
-            return (
-              <div
-                key={att.id}
-                className="group relative overflow-hidden rounded-xl border transition-all hover:border-[var(--color-brand-blue)]"
-                style={{
-                  borderColor: "var(--line-default)",
-                  background: "var(--surface-raised)",
-                }}
+          const openAttachment = () => {
+            if (inlineOk) setPreviewing(att);
+            else window.open(downloadHref, "_blank", "noopener,noreferrer");
+          };
+
+          return (
+            <div
+              key={att.id}
+              className="group flex flex-col overflow-hidden rounded-xl border transition-all hover:border-[#1a73e8]"
+              style={{
+                borderColor: "var(--line-default)",
+                background: "var(--surface-raised)",
+              }}
+            >
+              {/* Uniform-height top preview canvas (matches Gmail tiles across PDF/Image/Doc) */}
+              <button
+                type="button"
+                onClick={openAttachment}
+                className={cn(
+                  "relative flex w-full items-center justify-center overflow-hidden bg-[var(--surface-sunken)] cursor-pointer",
+                  compact ? "h-[96px]" : "h-[116px]"
+                )}
+                aria-label={`Preview ${att.fileName}`}
               >
-                <button
-                  type="button"
-                  onClick={() => setPreviewing(att)}
-                  className="block w-full overflow-hidden bg-[var(--surface-sunken)] cursor-pointer"
-                  aria-label={`Preview ${att.fileName}`}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                {isImage ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
                   <img
                     src={viewSrc}
                     alt={att.fileName}
-                    className={cn(
-                      "w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]",
-                      compact ? "h-28" : "h-36"
-                    )}
+                    className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
                   />
-                </button>
-                <div className="flex items-center justify-between gap-2 border-t px-2.5 py-2" style={{ borderColor: "var(--line-soft)" }}>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewing(att)}
-                    className="min-w-0 flex-1 text-left cursor-pointer"
+                ) : (
+                  <div className="flex flex-col items-center justify-center gap-1.5 p-3">
+                    <div
+                      className={cn(
+                        "flex h-11 w-9 flex-col items-center justify-center rounded-lg border border-black/5 dark:border-white/10 shadow-xs",
+                        badge.colorClass
+                      )}
+                    >
+                      <span className="text-[11px] font-extrabold tracking-tight">
+                        {badge.label}
+                      </span>
+                    </div>
+                    <span className="text-[10.5px] text-[var(--text-faint)]">
+                      {inlineOk ? "Click to preview" : "Click to download"}
+                    </span>
+                  </div>
+                )}
+              </button>
+
+              {/* Uniform bottom Gmail attachment footer bar */}
+              <div
+                className="flex h-11 items-center justify-between gap-2 border-t px-2.5"
+                style={{ borderColor: "var(--line-soft)" }}
+              >
+                <button
+                  type="button"
+                  onClick={openAttachment}
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
+                >
+                  <span
+                    className={cn(
+                      "shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-bold leading-none",
+                      badge.colorClass
+                    )}
                   >
-                    <p className="truncate text-[12px] font-medium text-[var(--text-strong)]">
+                    {badge.label}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[12px] font-medium text-[var(--text-strong)] leading-tight">
                       {att.fileName}
-                    </p>
-                    <p className="text-[10.5px] text-[var(--text-faint)]">
-                      {badge.label} · {formatFileSize(att.sizeBytes)}
-                    </p>
-                  </button>
+                    </span>
+                    <span className="block text-[10px] text-[var(--text-faint)] leading-tight">
+                      {formatFileSize(att.sizeBytes)}
+                    </span>
+                  </span>
+                </button>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  {inlineOk ? (
+                    <button
+                      type="button"
+                      onClick={() => setPreviewing(att)}
+                      className="grid h-7 w-7 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)] hover:text-[#1a73e8] cursor-pointer"
+                      title={`Preview ${att.fileName}`}
+                      aria-label={`Preview ${att.fileName}`}
+                    >
+                      <Icon name="eye" className="h-3.5 w-3.5" />
+                    </button>
+                  ) : null}
                   <a
                     href={downloadHref}
                     download={att.fileName}
                     onClick={(e) => e.stopPropagation()}
-                    className="grid h-7 w-7 shrink-0 place-items-center rounded-full border transition-colors hover:border-[var(--color-brand-blue)] hover:text-[var(--color-brand-blue)]"
-                    style={{ borderColor: "var(--line-default)", color: "var(--text-muted)" }}
+                    className="grid h-7 w-7 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)] hover:text-[#1a73e8]"
                     title={`Download ${att.fileName}`}
                     aria-label={`Download ${att.fileName}`}
                   >
                     <Icon name="download" className="h-3.5 w-3.5" />
                   </a>
                 </div>
-              </div>
-            );
-          }
-
-          return (
-            <div
-              key={att.id}
-              className="flex items-center justify-between gap-2.5 rounded-xl border p-2.5 transition-colors hover:border-[var(--color-brand-blue)]"
-              style={{
-                borderColor: "var(--line-default)",
-                background: "var(--surface-raised)",
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  if (inlineOk) setPreviewing(att);
-                  else window.open(downloadHref, "_blank", "noopener,noreferrer");
-                }}
-                className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
-              >
-                <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[10.5px] font-bold", badge.colorClass)}>
-                  {badge.label}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12px] font-medium text-[var(--text-strong)]">
-                    {att.fileName}
-                  </span>
-                  <span className="block text-[10.5px] text-[var(--text-faint)]">
-                    {formatFileSize(att.sizeBytes)}
-                  </span>
-                </span>
-              </button>
-
-              <div className="flex items-center gap-1 shrink-0">
-                {inlineOk ? (
-                  <button
-                    type="button"
-                    onClick={() => setPreviewing(att)}
-                    className="grid h-7 w-7 place-items-center rounded-full border transition-colors hover:border-[var(--color-brand-blue)] hover:text-[var(--color-brand-blue)] cursor-pointer"
-                    style={{ borderColor: "var(--line-default)", color: "var(--text-muted)" }}
-                    title={`Preview ${att.fileName}`}
-                    aria-label={`Preview ${att.fileName}`}
-                  >
-                    <Icon name="eye" className="h-3.5 w-3.5" />
-                  </button>
-                ) : null}
-                <a
-                  href={downloadHref}
-                  download={att.fileName}
-                  className="grid h-7 w-7 place-items-center rounded-full border transition-colors hover:border-[var(--color-brand-blue)] hover:text-[var(--color-brand-blue)]"
-                  style={{ borderColor: "var(--line-default)", color: "var(--text-muted)" }}
-                  title={`Download ${att.fileName}`}
-                  aria-label={`Download ${att.fileName}`}
-                >
-                  <Icon name="download" className="h-3.5 w-3.5" />
-                </a>
               </div>
             </div>
           );
@@ -238,21 +232,22 @@ export function AttachmentGallery({
                 <Icon name="arrow-up-right" className="h-3.5 w-3.5" />
                 Open in new tab
               </a>
-              <div className="flex items-center gap-2">
-                <a
-                  href={attachmentDownloadUrl(previewing.id)}
-                  download={previewing.fileName}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--color-brand-blue)] px-4 text-[12.5px] font-semibold text-white transition-opacity hover:opacity-90"
-                >
-                  <Icon name="download" className="h-3.5 w-3.5" />
-                  Download
-                </a>
-              </div>
+              <a
+                href={attachmentDownloadUrl(previewing.id)}
+                download={previewing.fileName}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#1a73e8] px-4 text-[12.5px] font-semibold text-white transition-opacity hover:opacity-90"
+              >
+                <Icon name="download" className="h-3.5 w-3.5" />
+                Download
+              </a>
             </div>
           }
         >
           {isImageAttachment(previewing.mimeType) ? (
-            <div className="flex max-h-[70vh] items-center justify-center overflow-auto rounded-xl border bg-[var(--surface-sunken)] p-2" style={{ borderColor: "var(--line-soft)" }}>
+            <div
+              className="flex max-h-[70vh] items-center justify-center overflow-auto rounded-xl border bg-[var(--surface-sunken)] p-2"
+              style={{ borderColor: "var(--line-soft)" }}
+            >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={attachmentViewUrl(previewing.id)}
@@ -269,7 +264,10 @@ export function AttachmentGallery({
               />
             </div>
           ) : (
-            <div className="flex flex-col items-center justify-center gap-3 rounded-xl border p-8 text-center" style={{ borderColor: "var(--line-soft)", background: "var(--surface-sunken)" }}>
+            <div
+              className="flex flex-col items-center justify-center gap-3 rounded-xl border p-8 text-center"
+              style={{ borderColor: "var(--line-soft)", background: "var(--surface-sunken)" }}
+            >
               <Icon name="file" className="h-10 w-10 text-[var(--text-muted)]" />
               <p className="text-[13px] font-medium text-[var(--text-strong)]">{previewing.fileName}</p>
               <p className="text-[12px] text-[var(--text-muted)]">

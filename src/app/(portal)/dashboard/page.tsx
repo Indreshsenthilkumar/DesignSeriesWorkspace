@@ -981,6 +981,7 @@ async function StudentDashboard({
               closed={closed}
               compact
               activeLeave={todayActiveLeave}
+              activeLeaves={userApprovedLeaves}
             />
           </Card>
 

@@ -3,15 +3,16 @@ import type { Metadata } from "next";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { LinkButton } from "@/components/ui/Button";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
+import { formatLeaveWindowSummary, getLeavesCoveringDate } from "@/lib/attendance-leave";
 import { requirePermission, requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { filterOptions } from "@/lib/queries";
-import { toDayKey, startOfMonth, endOfMonth } from "@/lib/dates";
+import { toDayKey, endOfMonth, rangeOfDays } from "@/lib/dates";
 import { markSectionViewed } from "@/lib/badge-tracking";
 
 import { WorklogReview, type ReviewRow } from "./WorklogReview";
 import { WorklogConsoleShell } from "./WorklogConsoleShell";
-import type { GridRow } from "./WorklogMonthlyGrid";
+import type { GridLeaveInfo, GridRow } from "./WorklogMonthlyGrid";
 
 export const metadata: Metadata = { title: "Worklog review" };
 export const dynamic = "force-dynamic";
@@ -95,8 +96,9 @@ export default async function ConsoleWorklogsPage({
   // ── Monthly grid data ───────────────────────────────────────────────────
   const monthFrom = `${month}-01`;
   const monthTo = endOfMonth(monthFrom);
+  const monthDays = rangeOfDays(monthFrom, monthTo);
 
-  const [monthlyLogs, allStudents] = await Promise.all([
+  const [monthlyLogs, allStudents, approvedLeaves] = await Promise.all([
     prisma.worklog.findMany({
       where: {
         date: { gte: monthFrom, lte: monthTo },
@@ -114,7 +116,30 @@ export default async function ConsoleWorklogsPage({
       select: { id: true, name: true, rollNo: true, role: true, domain: true, year: true, department: true },
       orderBy: { name: "asc" },
     }),
+    prisma.leaveRequest.findMany({
+      where: {
+        status: { in: ["APPROVED", "Approved", "approved"] },
+        user: { role: { in: ["STUDENT", "STUDENT_ADMIN", "ADMIN"] }, systemStatus: "ACTIVE" },
+      },
+      select: {
+        id: true,
+        userId: true,
+        leaveType: true,
+        fromDate: true,
+        toDate: true,
+        status: true,
+        duration: true,
+        reason: true,
+      },
+    }),
   ]);
+
+  const leavesByStudent = new Map<string, typeof approvedLeaves>();
+  for (const lv of approvedLeaves) {
+    const arr = leavesByStudent.get(lv.userId) ?? [];
+    arr.push(lv);
+    leavesByStudent.set(lv.userId, arr);
+  }
 
   // Build grid rows — one per student
   const gridRows: GridRow[] = allStudents.map((student) => {
@@ -132,6 +157,27 @@ export default async function ConsoleWorklogsPage({
         mentorRemark: l.mentorRemark,
       };
     }
+
+    const studentLeaves = leavesByStudent.get(student.id) ?? [];
+    const leavesMap: Record<string, GridLeaveInfo> = {};
+    if (studentLeaves.length > 0) {
+      for (const day of monthDays) {
+        const covering = getLeavesCoveringDate(day, studentLeaves);
+        if (covering.length > 0) {
+          const primary = covering[0];
+          leavesMap[day] = {
+            id: primary.id,
+            leaveType: primary.leaveType,
+            fromDate: primary.fromDate,
+            toDate: primary.toDate,
+            duration: primary.duration,
+            reason: primary.reason,
+            windowLabel: formatLeaveWindowSummary(primary),
+          };
+        }
+      }
+    }
+
     return {
       studentId: student.id,
       name: student.name,
@@ -141,6 +187,7 @@ export default async function ConsoleWorklogsPage({
       year: student.year ?? "",
       department: student.department ?? "",
       logs: logsMap,
+      leaves: leavesMap,
     };
   });
 

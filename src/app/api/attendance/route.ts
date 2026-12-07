@@ -2,10 +2,11 @@ import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiPermission, requireApiUser } from "@/lib/auth";
+import { formatLeaveWindowSummary, getBlockedHoursForDate } from "@/lib/attendance-leave";
 import { can, isStaff } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { ATTENDANCE_CUTOFF_MINUTES, ATTENDANCE_HOURS, REWARD_RULES } from "@/lib/constants";
-import { isDayWithinRange, minutesSinceMidnight, toDayKey } from "@/lib/dates";
+import { minutesSinceMidnight, toDayKey } from "@/lib/dates";
 
 const checkInSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format."),
@@ -39,7 +40,13 @@ export const POST = handler(async (request: Request) => {
     return fail("Missed OTP Attendance for today closed at 11:30 PM.", 422);
   }
 
-  // Check if user has an APPROVED leave covering this date (bypassed if manual entry by admin/staff)
+  // Deduplicate and sort requested hours (1 to 7)
+  const uniqueHours = Array.from(new Set(hours)).sort((a, b) => a - b);
+  if (uniqueHours.length === 0) {
+    return fail("Select at least one valid hour (1 to 7).", 422);
+  }
+
+  // Check if user has an APPROVED leave overlapping the requested hours (bypassed if manual entry by admin/staff)
   const isAdminOrStaff = isStaff(user) || can(user, "permAttendanceLogs");
   if (!isAdminOrStaff) {
     const userLeaves = await prisma.leaveRequest.findMany({
@@ -50,11 +57,13 @@ export const POST = handler(async (request: Request) => {
       select: { id: true, leaveType: true, fromDate: true, toDate: true, status: true, reason: true },
     });
 
-    const activeLeave = userLeaves.find((l) => isDayWithinRange(date, l.fromDate, l.toDate));
+    const blockedMap = getBlockedHoursForDate(date, userLeaves);
+    const conflictingHours = uniqueHours.filter((h) => blockedMap.has(h));
 
-    if (activeLeave) {
+    if (conflictingHours.length > 0) {
+      const sampleLeave = blockedMap.get(conflictingHours[0])!;
       return fail(
-        `You have an approved leave (${activeLeave.leaveType}) covering this date. Missed OTP attendance cannot be logged for approved leave dates.`,
+        `Hour${conflictingHours.length > 1 ? "s" : ""} ${conflictingHours.join(", ")} overlap with your approved leave (${sampleLeave.leaveType}: ${formatLeaveWindowSummary(sampleLeave)}). Log only the hours outside your leave window.`,
         400
       );
     }
@@ -71,12 +80,6 @@ export const POST = handler(async (request: Request) => {
       "You have already submitted Missed OTP Attendance for today. You can edit your logged hours in the attendance history section below.",
       409
     );
-  }
-
-  // Deduplicate and sort requested hours (1 to 7)
-  const uniqueHours = Array.from(new Set(hours)).sort((a, b) => a - b);
-  if (uniqueHours.length === 0) {
-    return fail("Select at least one valid hour (1 to 7).", 422);
   }
 
   // Authoritative timestamp for all rows in this submission batch
@@ -160,7 +163,9 @@ export const PUT = handler(async (request: Request) => {
 
   if (date > toDayKey()) return fail("You cannot record attendance for a future date.", 422);
 
-  // If user is editing their own attendance, ensure they don't have an approved leave on this date
+  const uniqueHours = Array.from(new Set(hours)).sort((a, b) => a - b);
+
+  // If user is editing their own attendance, ensure requested hours don't overlap an approved leave
   // Bypassed if manual entry by admin/staff
   const isAdminOrStaff = isStaff(caller) || can(caller, "permAttendanceLogs");
   if (isSelf && !isAdminOrStaff) {
@@ -171,10 +176,12 @@ export const PUT = handler(async (request: Request) => {
       },
       select: { id: true, leaveType: true, fromDate: true, toDate: true, status: true, reason: true },
     });
-    const activeLeave = userLeaves.find((l) => isDayWithinRange(date, l.fromDate, l.toDate));
-    if (activeLeave) {
+    const blockedMap = getBlockedHoursForDate(date, userLeaves);
+    const conflictingHours = uniqueHours.filter((h) => blockedMap.has(h));
+    if (conflictingHours.length > 0) {
+      const sampleLeave = blockedMap.get(conflictingHours[0])!;
       return fail(
-        `You have an approved leave (${activeLeave.leaveType}) covering this date. Attendance cannot be edited for approved leave dates.`,
+        `Hour${conflictingHours.length > 1 ? "s" : ""} ${conflictingHours.join(", ")} overlap with your approved leave (${sampleLeave.leaveType}: ${formatLeaveWindowSummary(sampleLeave)}).`,
         400
       );
     }
@@ -192,7 +199,6 @@ export const PUT = handler(async (request: Request) => {
     select: { id: true, hour: true, status: true, reason: true },
   });
   const hadFullDay = existingRows.length >= ATTENDANCE_HOURS.length;
-  const uniqueHours = Array.from(new Set(hours)).sort((a, b) => a - b);
   const nowHasFullDay = uniqueHours.length >= ATTENDANCE_HOURS.length;
   const editTimestamp = new Date();
 

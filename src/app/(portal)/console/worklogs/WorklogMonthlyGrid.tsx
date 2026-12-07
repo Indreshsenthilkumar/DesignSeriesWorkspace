@@ -18,6 +18,16 @@ const QUICK_REMARKS = [
   "Nice work this week.",
 ];
 
+export type GridLeaveInfo = {
+  id: string;
+  leaveType: string;
+  fromDate: string;
+  toDate: string;
+  duration: string;
+  reason: string;
+  windowLabel: string;
+};
+
 export type GridRow = {
   studentId: string;
   name: string;
@@ -40,6 +50,7 @@ export type GridRow = {
       mentorRemark: string;
     }
   >;
+  leaves?: Record<string, GridLeaveInfo>;
 };
 
 export function WorklogMonthlyGrid({
@@ -61,7 +72,8 @@ export function WorklogMonthlyGrid({
     rollNo: string;
     domain: string;
     date: string;
-    log: GridRow["logs"][string];
+    log: GridRow["logs"][string] | null;
+    leave?: GridLeaveInfo;
   } | null>(null);
   const [localOverrides, setLocalOverrides] = useState<
     Record<string, { status: string; mentorRemark: string }>
@@ -154,6 +166,9 @@ export function WorklogMonthlyGrid({
       const roleStr = isStudentAdmin ? "Student + Admin" : "Student";
       const dayValues = days.map((day) => {
         const log = r.logs[day];
+        const leave = r.leaves?.[day];
+        if (log && leave) return `${log.status} (Leave)`;
+        if (leave) return `Leave (${leave.leaveType})`;
         if (!log) {
           const isSun = fromDayKey(day).getDay() === 0;
           return isSun ? "Sunday" : "-";
@@ -367,6 +382,17 @@ export function WorklogMonthlyGrid({
             <span>Flagged</span>
           </span>
 
+          {/* Approved Leave - Yellow */}
+          <span className="flex items-center gap-1.5 font-medium" style={{ color: "var(--text-muted)" }}>
+            <span
+              className="flex h-5 w-5 items-center justify-center rounded-[5px] text-[10px] font-extrabold"
+              style={{ background: "#fef08a", border: "1.5px solid #eab308", color: "#854d0e" }}
+            >
+              L
+            </span>
+            <span>Approved leave</span>
+          </span>
+
           {/* Missing - Clean Outline Box */}
           <span className="flex items-center gap-1.5 font-medium" style={{ color: "var(--text-muted)" }}>
             <span
@@ -528,14 +554,42 @@ export function WorklogMonthlyGrid({
                       const rawLog = row.logs[day];
                       const override = rawLog ? localOverrides[rawLog.id] : undefined;
                       const log = rawLog && override ? { ...rawLog, ...override } : rawLog;
+                      const leave = row.leaves?.[day];
                       const isSun = fromDayKey(day).getDay() === 0;
                       const isFuture = day > today;
+                      const clickable = Boolean(log || leave);
 
                       let cellBg = "#ffffff";
                       let cellBorder = "1.5px solid #cbd5e1";
                       let iconEl = null;
 
-                      if (log) {
+                      if (leave) {
+                        cellBg = "#fef08a";
+                        cellBorder = "1.5px solid #eab308";
+                        if (log) {
+                          const iconColor =
+                            log.status === "REVIEWED"
+                              ? "#15803d"
+                              : log.status === "FLAGGED"
+                                ? "#b91c1c"
+                                : "#0284c7";
+                          iconEl = (
+                            <span style={{ color: iconColor }}>
+                              {log.status === "FLAGGED" ? (
+                                <FlagIcon className="h-3.5 w-3.5" />
+                              ) : (
+                                <CheckIcon className="h-4 w-4" strokeWidth={3} />
+                              )}
+                            </span>
+                          );
+                        } else {
+                          iconEl = (
+                            <span className="text-[11px] font-extrabold leading-none" style={{ color: "#854d0e" }}>
+                              L
+                            </span>
+                          );
+                        }
+                      } else if (log) {
                         if (log.status === "REVIEWED") {
                           // Reviewed - Vibrant Green
                           cellBg = "#dcfce7";
@@ -586,39 +640,44 @@ export function WorklogMonthlyGrid({
                         >
                           <button
                             type="button"
-                            disabled={!log}
+                            disabled={!clickable}
                             onClick={() =>
-                              log &&
+                              clickable &&
                               setPopover({
                                 studentName: row.name,
                                 rollNo: row.rollNo,
                                 domain: row.domain,
                                 date: day,
-                                log,
+                                log: log ?? null,
+                                leave,
                               })
                             }
                             className="mx-auto flex h-7 w-7 items-center justify-center rounded-[6px] transition-all hover:scale-105 active:scale-95"
                             style={{
                               background: cellBg,
                               border: cellBorder,
-                              cursor: log ? "pointer" : "default",
-                              opacity: isFuture ? 0.35 : 1,
-                              boxShadow: log ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+                              cursor: clickable ? "pointer" : "default",
+                              opacity: isFuture && !leave ? 0.35 : 1,
+                              boxShadow: clickable ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
                             }}
                             title={
-                              log
-                                ? `${row.name} — ${formatDay(day, "medium")} (${
-                                    log.status === "REVIEWED"
-                                      ? "Reviewed"
-                                      : log.status === "FLAGGED"
-                                      ? "Flagged"
-                                      : "Submitted"
-                                  })`
-                                : isSun
-                                ? "Sunday"
-                                : isFuture
-                                ? "Future Date"
-                                : "No worklog submitted"
+                              leave && log
+                                ? `${row.name} — ${formatDay(day, "medium")} · Approved Leave (${leave.leaveType}: ${leave.windowLabel}) · Worklog: ${log.status}`
+                                : leave
+                                  ? `${row.name} — ${formatDay(day, "medium")} · Approved Leave (${leave.leaveType}: ${leave.windowLabel})`
+                                  : log
+                                    ? `${row.name} — ${formatDay(day, "medium")} (${
+                                        log.status === "REVIEWED"
+                                          ? "Reviewed"
+                                          : log.status === "FLAGGED"
+                                          ? "Flagged"
+                                          : "Submitted"
+                                      })`
+                                    : isSun
+                                      ? "Sunday"
+                                      : isFuture
+                                        ? "Future Date"
+                                        : "No worklog submitted"
                             }
                           >
                             {iconEl}
@@ -634,7 +693,7 @@ export function WorklogMonthlyGrid({
         </table>
       </div>
 
-      {/* Detail & Review Modal */}
+      {/* Detail & Review / Leave Modal */}
       {popover ? (
         <LogDetailModal
           studentName={popover.studentName}
@@ -642,16 +701,19 @@ export function WorklogMonthlyGrid({
           domain={popover.domain}
           date={popover.date}
           log={popover.log}
-          busy={busyId === popover.log.id}
+          leave={popover.leave}
+          busy={popover.log ? busyId === popover.log.id : false}
           onClose={() => setPopover(null)}
           onReview={async (nextStatus, remark) => {
-            setBusyId(popover.log.id);
+            if (!popover.log) return;
+            const logId = popover.log.id;
+            setBusyId(logId);
             try {
               const response = await fetch("/api/worklog", {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                  id: popover.log.id,
+                  id: logId,
                   status: nextStatus,
                   mentorRemark: remark,
                 }),
@@ -663,7 +725,7 @@ export function WorklogMonthlyGrid({
               }
               setLocalOverrides((prev) => ({
                 ...prev,
-                [popover.log.id]: { status: nextStatus, mentorRemark: remark },
+                [logId]: { status: nextStatus, mentorRemark: remark },
               }));
               toast.success(
                 nextStatus === "REVIEWED"
@@ -724,6 +786,7 @@ function LogDetailModal({
   domain,
   date,
   log,
+  leave,
   busy,
   onClose,
   onReview,
@@ -732,12 +795,13 @@ function LogDetailModal({
   rollNo: string;
   domain: string;
   date: string;
-  log: GridRow["logs"][string];
+  log: GridRow["logs"][string] | null;
+  leave?: GridLeaveInfo;
   busy: boolean;
   onClose: () => void;
   onReview: (status: "SUBMITTED" | "REVIEWED" | "FLAGGED", remark: string) => void;
 }) {
-  const [remark, setRemark] = useState(log.mentorRemark || "");
+  const [remark, setRemark] = useState(log?.mentorRemark || "");
 
   return (
     <Modal
@@ -745,112 +809,153 @@ function LogDetailModal({
       onClose={onClose}
       size="lg"
       title={`${studentName} — ${formatDay(date, "long")}`}
-      description={[rollNo, domain].filter(Boolean).join(" · ") || "Worklog review"}
+      description={[rollNo, domain].filter(Boolean).join(" · ") || (leave && !log ? "Approved Leave Details" : "Worklog review")}
       footer={
-        <div className="flex w-full flex-wrap items-center justify-end gap-2">
-          <Button
-            variant="danger"
-            icon="flag"
-            loading={busy}
-            disabled={remark.trim().length < 4}
-            onClick={() => onReview("FLAGGED", remark.trim())}
-            title={remark.trim().length < 4 ? "Write at least 4 characters in remark before flagging" : undefined}
-          >
-            Flag for revision
-          </Button>
-          {log.status !== "SUBMITTED" ? (
+        log ? (
+          <div className="flex w-full flex-wrap items-center justify-end gap-2">
             <Button
-              variant="ghost"
-              disabled={busy}
-              onClick={() => onReview("SUBMITTED", remark.trim())}
+              variant="danger"
+              icon="flag"
+              loading={busy}
+              disabled={remark.trim().length < 4}
+              onClick={() => onReview("FLAGGED", remark.trim())}
+              title={remark.trim().length < 4 ? "Write at least 4 characters in remark before flagging" : undefined}
             >
-              Reopen
+              Flag for revision
             </Button>
-          ) : null}
-          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            {log.status !== "SUBMITTED" ? (
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() => onReview("SUBMITTED", remark.trim())}
+              >
+                Reopen
+              </Button>
+            ) : null}
+            <Button variant="secondary" onClick={onClose} disabled={busy}>
+              Close
+            </Button>
+            <Button
+              variant="success"
+              icon="check"
+              loading={busy}
+              onClick={() => onReview("REVIEWED", remark.trim())}
+            >
+              Sign off
+            </Button>
+          </div>
+        ) : (
+          <Button variant="secondary" onClick={onClose}>
             Close
           </Button>
-          <Button
-            variant="success"
-            icon="check"
-            loading={busy}
-            onClick={() => onReview("REVIEWED", remark.trim())}
-          >
-            Sign off
-          </Button>
-        </div>
+        )
       }
     >
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge status={log.status} />
-          {rollNo ? (
-            <span className="text-[12px] font-medium" style={{ color: "var(--text-muted)" }}>
-              {rollNo} {domain ? `· ${domain}` : ""}
-            </span>
-          ) : null}
-        </div>
+        {leave ? (
+          <div
+            className="rounded-xl border border-amber-300 dark:border-amber-700/70 bg-amber-50/90 dark:bg-amber-950/35 p-3.5 text-[12.5px]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-bold text-amber-900 dark:text-amber-200">
+                <Icon name="calendar" className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                Active Approved Leave · {leave.leaveType}
+              </span>
+              <span className="rounded-full bg-amber-200/80 dark:bg-amber-900/70 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-900 dark:text-amber-100">
+                {leave.windowLabel}
+              </span>
+            </div>
+            {leave.duration ? (
+              <p className="mt-1.5 text-[12px] text-amber-800 dark:text-amber-300">
+                Duration: <strong>{leave.duration}</strong>
+              </p>
+            ) : null}
+            {leave.reason ? (
+              <p className="mt-1 text-[12px] text-amber-900/85 dark:text-amber-200/90 whitespace-pre-wrap">
+                Reason: {leave.reason}
+              </p>
+            ) : null}
+            <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">
+              {log
+                ? "Student submitted a worklog alongside their approved leave."
+                : "No worklog submitted for this date yet — student can still log worklogs normally."}
+            </p>
+          </div>
+        ) : null}
 
-        <dl className="flex flex-col gap-2.5">
-          {WORKLOG_SLOTS.map((slot) => {
-            const value = log[slot.key as keyof typeof log] as string;
-            if (!value) return null;
-            return (
-              <div key={slot.key} className="inset-panel p-3">
-                <dt className="flex items-baseline justify-between">
-                  <span
-                    className="text-[10.5px] font-bold uppercase tracking-[0.08em]"
-                    style={{ color: "var(--text-faint)" }}
-                  >
-                    {slot.label}
-                  </span>
-                  <span className="font-mono text-[10.5px]" style={{ color: "var(--text-faint)" }}>
-                    {slot.window}
-                  </span>
-                </dt>
-                <dd
-                  className="mt-1.5 whitespace-pre-wrap break-words text-[12.5px] leading-relaxed"
-                  style={{ color: "var(--text-default)" }}
-                >
-                  {value}
-                </dd>
-              </div>
-            );
-          })}
-        </dl>
+        {log ? (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={log.status} />
+              {rollNo ? (
+                <span className="text-[12px] font-medium" style={{ color: "var(--text-muted)" }}>
+                  {rollNo} {domain ? `· ${domain}` : ""}
+                </span>
+              ) : null}
+            </div>
 
-        <Field
-          label="Mentor remark"
-          htmlFor="monthly-review-remark"
-          help="Required to flag a log for revision (min 4 characters). Optional when you sign off."
-        >
-          <Textarea
-            id="monthly-review-remark"
-            value={remark}
-            onChange={(e) => setRemark(e.target.value)}
-            rows={3}
-            placeholder="What was good, and what should change next time?"
-          />
-        </Field>
+            <dl className="flex flex-col gap-2.5">
+              {WORKLOG_SLOTS.map((slot) => {
+                const value = log[slot.key as keyof typeof log] as string;
+                if (!value) return null;
+                return (
+                  <div key={slot.key} className="inset-panel p-3">
+                    <dt className="flex items-baseline justify-between">
+                      <span
+                        className="text-[10.5px] font-bold uppercase tracking-[0.08em]"
+                        style={{ color: "var(--text-faint)" }}
+                      >
+                        {slot.label}
+                      </span>
+                      <span className="font-mono text-[10.5px]" style={{ color: "var(--text-faint)" }}>
+                        {slot.window}
+                      </span>
+                    </dt>
+                    <dd
+                      className="mt-1.5 whitespace-pre-wrap break-words text-[12.5px] leading-relaxed"
+                      style={{ color: "var(--text-default)" }}
+                    >
+                      {value}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
 
-        <div className="flex flex-wrap gap-1.5">
-          {QUICK_REMARKS.map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              onClick={() => setRemark(preset)}
-              className="rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors hover:border-[var(--accent)] cursor-pointer"
-              style={{ borderColor: "var(--line-default)", color: "var(--text-muted)" }}
+            <Field
+              label="Mentor remark"
+              htmlFor="monthly-review-remark"
+              help="Required to flag a log for revision (min 4 characters). Optional when you sign off."
             >
-              {preset}
-            </button>
-          ))}
-        </div>
+              <Textarea
+                id="monthly-review-remark"
+                value={remark}
+                onChange={(e) => setRemark(e.target.value)}
+                rows={3}
+                placeholder="What was good, and what should change next time?"
+              />
+            </Field>
 
-        <p className="flex items-start gap-2 text-[11.5px]" style={{ color: "var(--text-faint)" }}>
-          <Icon name="info" className="mt-px h-3.5 w-3.5 shrink-0" />
-          Flagging sends the log back to the student for revision so they can update and resubmit it.
-        </p>
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_REMARKS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setRemark(preset)}
+                  className="rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors hover:border-[var(--accent)] cursor-pointer"
+                  style={{ borderColor: "var(--line-default)", color: "var(--text-muted)" }}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+
+            <p className="flex items-start gap-2 text-[11.5px]" style={{ color: "var(--text-faint)" }}>
+              <Icon name="info" className="mt-px h-3.5 w-3.5 shrink-0" />
+              Flagging sends the log back to the student for revision so they can update and resubmit it.
+            </p>
+          </>
+        ) : null}
       </div>
     </Modal>
   );

@@ -2,7 +2,12 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { formatDay, isDayWithinRange } from "@/lib/dates";
+import { formatDay } from "@/lib/dates";
+import {
+  formatLeaveWindowSummary,
+  getBlockedHoursForDate,
+  getLeavesCoveringDate,
+} from "@/lib/attendance-leave";
 import { ATTENDANCE_HOURS, HOUR_WINDOW } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { Icon } from "@/components/ui/Icon";
@@ -74,11 +79,16 @@ export function AttendanceHistoryView({
   const [selectedLeave, setSelectedLeave] = useState<ActiveLeaveInfo | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  const todayActiveLeave = useMemo(
-    () =>
-      activeLeaves.find((l) => isDayWithinRange(today, l.fromDate, l.toDate)) || null,
+  const todayBlockedHours = useMemo(
+    () => getBlockedHoursForDate(today, activeLeaves),
     [activeLeaves, today]
   );
+  const todayCoveringLeaves = useMemo(
+    () => getLeavesCoveringDate(today, activeLeaves),
+    [activeLeaves, today]
+  );
+  const todayActiveLeave = todayCoveringLeaves[0] || null;
+  const todayAllBlocked = todayBlockedHours.size >= ATTENDANCE_HOURS.length;
 
   const handleRefresh = () => {
     setRefreshing(true);
@@ -232,7 +242,7 @@ export function AttendanceHistoryView({
         title="Missed OTP Attendance history"
         actions={
           <div className="hidden md:flex items-center gap-2">
-            {!todayActiveLeave ? (
+            {!todayAllBlocked ? (
               <Button
                 onClick={() => setAddModalOpen(true)}
                 icon="plus"
@@ -240,7 +250,8 @@ export function AttendanceHistoryView({
               >
                 Add attendance hour
               </Button>
-            ) : (
+            ) : null}
+            {todayActiveLeave ? (
               <Button
                 variant="secondary"
                 size="sm"
@@ -248,9 +259,11 @@ export function AttendanceHistoryView({
                 icon="calendar"
                 className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/30 dark:text-amber-200"
               >
-                Active Leave ({todayActiveLeave.leaveType})
+                {todayAllBlocked
+                  ? `Active Leave (${todayActiveLeave.leaveType})`
+                  : `Partial Leave (${ATTENDANCE_HOURS.length - todayBlockedHours.size} hrs open)`}
               </Button>
-            )}
+            ) : null}
             {canManage && (
               <Button
                 variant="secondary"
@@ -392,9 +405,10 @@ export function AttendanceHistoryView({
                 <EmptyRow colSpan={5} message="No attendance logs found." />
               ) : (
                 filteredRecords.map((record) => {
-                  const recordLeave = activeLeaves.find((l) =>
-                    isDayWithinRange(record.date, l.fromDate, l.toDate)
-                  );
+                  const recLeaves = getLeavesCoveringDate(record.date, activeLeaves);
+                  const recordLeave = recLeaves[0] || null;
+                  const recBlocked = getBlockedHoursForDate(record.date, activeLeaves);
+                  const recAllBlocked = recBlocked.size >= ATTENDANCE_HOURS.length;
                   return (
                   <TR key={record.date} interactive>
                     {/* Column 1: Date */}
@@ -478,7 +492,7 @@ export function AttendanceHistoryView({
 
                     {/* Column 5: Action */}
                     <TD className="text-right">
-                      {!canManage && recordLeave ? (
+                      {!canManage && recAllBlocked && recordLeave ? (
                         <Button
                           size="sm"
                           variant="secondary"
@@ -495,7 +509,7 @@ export function AttendanceHistoryView({
                             <button
                               type="button"
                               onClick={() => setSelectedLeave(recordLeave)}
-                              className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200 border border-amber-300"
+                              className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200 border border-amber-300 cursor-pointer"
                             >
                               Leave
                             </button>
@@ -537,9 +551,9 @@ export function AttendanceHistoryView({
         ) : (
           filteredRecords.map((record) => {
             const isOneDay = record.absentDays === 1;
-            const recordLeave = activeLeaves.find((l) =>
-              isDayWithinRange(record.date, l.fromDate, l.toDate)
-            );
+            const recLeaves = getLeavesCoveringDate(record.date, activeLeaves);
+            const recordLeave = recLeaves[0] || null;
+            const recAllBlocked = getBlockedHoursForDate(record.date, activeLeaves).size >= ATTENDANCE_HOURS.length;
 
             return (
               <div
@@ -630,7 +644,7 @@ export function AttendanceHistoryView({
                     <Icon name="check-circle" className="h-3.5 w-3.5 shrink-0" />
                     <span className="truncate">Verified log</span>
                   </div>
-                  {!canManage && recordLeave ? (
+                  {!canManage && recAllBlocked && recordLeave ? (
                     <Button
                       size="sm"
                       variant="secondary"
@@ -687,6 +701,7 @@ export function AttendanceHistoryView({
             loggedReason={todayReason}
             closed={closed}
             activeLeave={todayActiveLeave}
+            activeLeaves={activeLeaves}
           />
         </div>
       </Modal>
@@ -701,6 +716,7 @@ export function AttendanceHistoryView({
         <EditAttendanceDialog
           record={editingRecord}
           userId={userId}
+          activeLeaves={canManage ? [] : activeLeaves}
           onClose={() => setEditingRecord(null)}
           onSaved={() => {
             setEditingRecord(null);
@@ -745,13 +761,9 @@ export function AttendanceHistoryView({
                   {selectedLeave.status.toLowerCase()}
                 </p>
               </div>
-              <div>
-                <span className="text-[11px] font-medium text-[var(--text-faint)] uppercase tracking-wider">From Date</span>
-                <p className="mt-0.5 font-semibold text-[var(--text-strong)]">{formatDay(selectedLeave.fromDate.slice(0, 10), "medium")}</p>
-              </div>
-              <div>
-                <span className="text-[11px] font-medium text-[var(--text-faint)] uppercase tracking-wider">To Date</span>
-                <p className="mt-0.5 font-semibold text-[var(--text-strong)]">{formatDay(selectedLeave.toDate.slice(0, 10), "medium")}</p>
+              <div className="col-span-2">
+                <span className="text-[11px] font-medium text-[var(--text-faint)] uppercase tracking-wider">Leave Window</span>
+                <p className="mt-0.5 font-semibold text-[var(--text-strong)]">{formatLeaveWindowSummary(selectedLeave)}</p>
               </div>
               {selectedLeave.duration ? (
                 <div className="col-span-2">
@@ -775,13 +787,13 @@ export function AttendanceHistoryView({
       {/* Floating Action Button (FAB) for mobile view — sits above the bottom navigation bar */}
       <MobileFAB
         onClick={() => {
-          if (!todayActiveLeave) {
+          if (!todayAllBlocked) {
             setAddModalOpen(true);
-          } else {
+          } else if (todayActiveLeave) {
             setSelectedLeave(todayActiveLeave);
           }
         }}
-        label={!todayActiveLeave ? "Add attendance hour" : "Active Leave Details"}
+        label={!todayAllBlocked ? "Add attendance hour" : "Active Leave Details"}
       />
     </div>
   );
@@ -794,20 +806,29 @@ export function AttendanceHistoryView({
 function EditAttendanceDialog({
   record,
   userId,
+  activeLeaves = [],
   onClose,
   onSaved,
 }: {
   record: AttendanceHistoryRecord;
   userId: string;
+  activeLeaves?: ActiveLeaveInfo[];
   onClose: () => void;
   onSaved: () => void;
 }) {
   const toast = useToast();
-  const [hours, setHours] = useState<Set<number>>(() => new Set(record.hours));
+  const blockedMap = useMemo(
+    () => getBlockedHoursForDate(record.date, activeLeaves),
+    [record.date, activeLeaves]
+  );
+  const [hours, setHours] = useState<Set<number>>(
+    () => new Set(record.hours.filter((h) => !blockedMap.has(h)))
+  );
   const [reason, setReason] = useState(record.reason || "");
   const [saving, setSaving] = useState(false);
 
   const toggle = (hour: number) => {
+    if (blockedMap.has(hour)) return;
     setHours((current) => {
       const next = new Set(current);
       if (next.has(hour)) next.delete(hour);
@@ -816,7 +837,8 @@ function EditAttendanceDialog({
     });
   };
 
-  const selectAll = () => setHours(new Set(ATTENDANCE_HOURS));
+  const selectAll = () =>
+    setHours(new Set(ATTENDANCE_HOURS.filter((h) => !blockedMap.has(h))));
   const clearAll = () => setHours(new Set());
 
   // Dynamic absent days calculation
@@ -956,27 +978,40 @@ function EditAttendanceDialog({
           <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
             {ATTENDANCE_HOURS.map((hour) => {
               const selected = hours.has(hour);
+              const blockedLeave = blockedMap.get(hour);
+              const isBlocked = Boolean(blockedLeave);
               return (
                 <button
                   key={hour}
                   type="button"
+                  disabled={isBlocked}
                   onClick={() => toggle(hour)}
-                  title={`Hour ${hour} (${HOUR_WINDOW[hour] || ""})`}
+                  title={
+                    isBlocked && blockedLeave
+                      ? `Hour ${hour} (${HOUR_WINDOW[hour] || ""}) — Disabled (${blockedLeave.leaveType})`
+                      : `Hour ${hour} (${HOUR_WINDOW[hour] || ""})`
+                  }
                   className={cn(
-                    "flex flex-col items-center justify-center rounded-[10px] py-2.5 transition-all cursor-pointer border select-none",
-                    selected
-                      ? "border-[var(--color-brand-blue)] bg-[var(--color-brand-blue)] text-white shadow-xs"
-                      : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-strong)] hover:border-[var(--line-strong)]"
+                    "flex flex-col items-center justify-center rounded-[10px] py-2.5 transition-all border select-none",
+                    isBlocked
+                      ? "border-amber-300 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 opacity-70 cursor-not-allowed"
+                      : selected
+                        ? "border-[var(--color-brand-blue)] bg-[var(--color-brand-blue)] text-white shadow-xs cursor-pointer"
+                        : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-strong)] hover:border-[var(--line-strong)] cursor-pointer"
                   )}
                 >
                   <span className="text-[14px] font-bold leading-none">{hour}</span>
                   <span
                     className={cn(
                       "mt-1 text-[9.5px] font-medium leading-none",
-                      selected ? "text-blue-100" : "text-[var(--text-faint)]"
+                      isBlocked
+                        ? "text-amber-700 dark:text-amber-400"
+                        : selected
+                          ? "text-blue-100"
+                          : "text-[var(--text-faint)]"
                     )}
                   >
-                    {hour <= 4 ? "H1" : "H2"}
+                    {isBlocked ? "Leave" : hour <= 4 ? "H1" : "H2"}
                   </span>
                 </button>
               );

@@ -9,6 +9,11 @@ import { Icon } from "@/components/ui/Icon";
 import { Badge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
+import {
+  formatLeaveWindowSummary,
+  getBlockedHoursForDate,
+  getLeavesCoveringDate,
+} from "@/lib/attendance-leave";
 import { ATTENDANCE_HOURS, HOUR_WINDOW } from "@/lib/constants";
 import { formatDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
@@ -31,6 +36,7 @@ interface CheckInPanelProps {
   closed: boolean;
   compact?: boolean;
   activeLeave?: ActiveLeaveInfo | null;
+  activeLeaves?: ActiveLeaveInfo[];
 }
 
 /**
@@ -50,9 +56,23 @@ export function CheckInPanel({
   closed,
   compact = false,
   activeLeave = null,
+  activeLeaves = [],
 }: CheckInPanelProps) {
   const router = useRouter();
   const toast = useToast();
+
+  const mergedLeaves = useMemo(() => {
+    const byId = new Map<string, ActiveLeaveInfo>();
+    if (activeLeave) byId.set(activeLeave.id, activeLeave);
+    for (const l of activeLeaves) byId.set(l.id, l);
+    return Array.from(byId.values());
+  }, [activeLeave, activeLeaves]);
+
+  const blockedHours = useMemo(() => getBlockedHoursForDate(date, mergedLeaves), [date, mergedLeaves]);
+  const coveringLeaves = useMemo(() => getLeavesCoveringDate(date, mergedLeaves), [date, mergedLeaves]);
+  const primaryLeave = coveringLeaves[0] ?? null;
+  const allHoursBlocked = blockedHours.size >= ATTENDANCE_HOURS.length;
+  const blockedHourList = useMemo(() => Array.from(blockedHours.keys()).sort((a, b) => a - b), [blockedHours]);
 
   const logged = useMemo(() => new Set(loggedHours), [loggedHours]);
   const hasAlreadySubmitted = logged.size > 0;
@@ -66,7 +86,7 @@ export function CheckInPanel({
   const lastTapRef = useRef<Record<number, number>>({});
 
   const handleHourClick = (hour: number) => {
-    if (hasAlreadySubmitted || closed) return;
+    if (hasAlreadySubmitted || closed || blockedHours.has(hour)) return;
 
     const now = Date.now();
     const lastTap = lastTapRef.current[hour] || 0;
@@ -79,14 +99,12 @@ export function CheckInPanel({
       setSelected((prev) => {
         const next = new Set(prev);
         if (isCurrentlyActive) {
-          // Deselect Hours 1..hour
           for (let h = 1; h <= hour; h++) {
             next.delete(h);
           }
         } else {
-          // Select Hours 1..hour
           for (let h = 1; h <= hour; h++) {
-            next.add(h);
+            if (!blockedHours.has(h)) next.add(h);
           }
         }
         return next;
@@ -103,7 +121,8 @@ export function CheckInPanel({
     }
   };
 
-  const selectAll = () => setSelected(new Set(ATTENDANCE_HOURS));
+  const selectAll = () =>
+    setSelected(new Set(ATTENDANCE_HOURS.filter((h) => !blockedHours.has(h))));
   const clearSelection = () => setSelected(new Set());
 
   const submit = async () => {
@@ -167,15 +186,19 @@ export function CheckInPanel({
         </div>
 
         <div>
-          {activeLeave ? (
+          {allHoursBlocked && primaryLeave ? (
             <Badge tone="amber" icon="calendar">
-              Active Leave ({activeLeave.leaveType})
+              Active Leave ({primaryLeave.leaveType})
             </Badge>
           ) : hasAlreadySubmitted ? (
             <Badge tone="green" icon="check-circle">
               {logged.size === ATTENDANCE_HOURS.length
                 ? `Full Day Logged (${logged.size}/7 hrs)`
                 : `${logged.size} of 7 Hours Logged`}
+            </Badge>
+          ) : blockedHours.size > 0 && primaryLeave ? (
+            <Badge tone="amber" icon="clock">
+              Partial Leave · {ATTENDANCE_HOURS.length - blockedHours.size} hrs open
             </Badge>
           ) : closed ? (
             <Badge tone="red" icon="clock">
@@ -189,8 +212,8 @@ export function CheckInPanel({
         </div>
       </div>
 
-      {/* --- State 0: Active Leave Applied (Hours Hidden & Locked) ----------- */}
-      {activeLeave ? (
+      {/* --- State 0: Full-Day Leave Applied (All 7 Hours Blocked) ----------- */}
+      {allHoursBlocked && primaryLeave ? (
         <div className="space-y-4">
           <div
             onClick={() => setLeaveModalOpen(true)}
@@ -208,18 +231,18 @@ export function CheckInPanel({
               <div className="flex-1 min-w-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-[14.5px] font-bold text-amber-950 dark:text-amber-100">
-                    Active Leave Applied · {activeLeave.leaveType}
+                    Active Leave Applied · {primaryLeave.leaveType}
                   </h4>
                   <span className="rounded-full bg-amber-200/90 dark:bg-amber-800/70 px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-amber-900 dark:text-amber-100">
-                    {activeLeave.status}
+                    {primaryLeave.status}
                   </span>
                 </div>
                 <p className="mt-1 text-[13px] leading-relaxed text-amber-900/80 dark:text-amber-200/90">
-                  You have an approved leave covering this date ({formatDay(activeLeave.fromDate.slice(0, 10), "medium")} – {formatDay(activeLeave.toDate.slice(0, 10), "medium")}).
+                  Approved leave covers all studio hours ({formatLeaveWindowSummary(primaryLeave)}).
                 </p>
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-amber-200/60 dark:border-amber-800/40">
                   <span className="text-[12px] font-medium text-amber-800 dark:text-amber-300">
-                    Attendance hours cannot be submitted on leave days
+                    Attendance hours are disabled during this leave window
                   </span>
                   <div className="flex items-center gap-1 text-[12px] font-bold text-amber-700 dark:text-amber-300 group-hover:underline">
                     <span>View Leave Details</span>
@@ -307,6 +330,24 @@ export function CheckInPanel({
       ) : (
         /* --- State 3: Interactive Selection & Submission ----------------- */
         <div>
+          {blockedHours.size > 0 && primaryLeave ? (
+            <button
+              type="button"
+              onClick={() => setLeaveModalOpen(true)}
+              className="mb-3 flex w-full items-center justify-between gap-2 rounded-[10px] border border-amber-300 dark:border-amber-700/60 bg-amber-50/80 dark:bg-amber-950/30 px-3 py-2 text-left transition-colors hover:border-amber-400 cursor-pointer"
+            >
+              <span className="flex min-w-0 items-center gap-2 text-[12px] font-medium text-amber-900 dark:text-amber-200">
+                <Icon name="clock" className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span className="truncate">
+                  {primaryLeave.leaveType} ({formatLeaveWindowSummary(primaryLeave)}): Hr {blockedHourList.join(", ")} locked; other hours can be logged
+                </span>
+              </span>
+              <span className="shrink-0 text-[11px] font-bold text-amber-700 dark:text-amber-300 underline">
+                Details
+              </span>
+            </button>
+          ) : null}
+
           <div className="mb-2.5 flex items-center justify-between">
             <span className="text-[12px] font-semibold text-[var(--text-muted)]">
               Select Attendance Hours (1 – 7)
@@ -317,7 +358,7 @@ export function CheckInPanel({
                 onClick={selectAll}
                 className="text-[11.5px] font-semibold text-[var(--accent)] hover:underline"
               >
-                Select all (1–7)
+                {blockedHours.size > 0 ? "Select open hrs" : "Select all (1–7)"}
               </button>
               {selected.size > 0 ? (
                 <>
@@ -338,26 +379,39 @@ export function CheckInPanel({
           <div className="grid grid-cols-7 gap-1 sm:gap-2">
             {ATTENDANCE_HOURS.map((hour) => {
               const isSelected = selected.has(hour);
+              const hourLeave = blockedHours.get(hour);
+              const isBlocked = Boolean(hourLeave);
 
               return (
                 <button
                   key={hour}
                   type="button"
+                  disabled={isBlocked}
                   onClick={() => handleHourClick(hour)}
                   aria-pressed={isSelected}
-                  title={`Hour ${hour} (${HOUR_WINDOW[hour]}) - Tap to toggle`}
+                  title={
+                    isBlocked && hourLeave
+                      ? `Hour ${hour} (${HOUR_WINDOW[hour]}) — Disabled due to ${hourLeave.leaveType} (${formatLeaveWindowSummary(hourLeave)})`
+                      : `Hour ${hour} (${HOUR_WINDOW[hour]}) - Tap to toggle`
+                  }
                   className={cn(
                     "group relative flex flex-col items-center justify-center gap-0.5 rounded-[10px] sm:rounded-[12px] border py-2 px-0.5 sm:py-2.5 sm:px-1 select-none",
-                    "transition-all duration-150 active:scale-95",
-                    isSelected
-                      ? "border-[var(--accent)] bg-[var(--accent-soft)] shadow-sm"
-                      : "border-[var(--line-default)] bg-[var(--surface-raised)] hover:border-[var(--text-faint)]"
+                    "transition-all duration-150",
+                    isBlocked
+                      ? "border-amber-300/80 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/25 opacity-70 cursor-not-allowed"
+                      : isSelected
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] shadow-sm active:scale-95 cursor-pointer"
+                        : "border-[var(--line-default)] bg-[var(--surface-raised)] hover:border-[var(--text-faint)] active:scale-95 cursor-pointer"
                   )}
                 >
                   <span
                     className={cn(
                       "text-[15px] sm:text-[17px] font-bold leading-none tabular-nums",
-                      isSelected ? "text-[var(--accent)]" : "text-[var(--text-strong)]"
+                      isBlocked
+                        ? "text-amber-800 dark:text-amber-300"
+                        : isSelected
+                          ? "text-[var(--accent)]"
+                          : "text-[var(--text-strong)]"
                     )}
                   >
                     {hour}
@@ -365,10 +419,14 @@ export function CheckInPanel({
                   <span
                     className={cn(
                       "text-[8px] sm:text-[9.5px] font-semibold uppercase tracking-[0.04em] sm:tracking-[0.06em]",
-                      isSelected ? "text-[var(--accent)] font-bold" : "text-[var(--text-faint)]"
+                      isBlocked
+                        ? "text-amber-700 dark:text-amber-400"
+                        : isSelected
+                          ? "text-[var(--accent)] font-bold"
+                          : "text-[var(--text-faint)]"
                     )}
                   >
-                    {isSelected ? "Selected" : `Hr ${hour}`}
+                    {isBlocked ? "Leave" : isSelected ? "Selected" : `Hr ${hour}`}
                   </span>
                   <span
                     className="mt-0.5 hidden text-[9px] tabular-nums sm:block text-[var(--text-faint)]"
@@ -452,12 +510,16 @@ export function CheckInPanel({
         </div>
       )}
 
-      {activeLeave ? (
+      {primaryLeave ? (
         <Modal
           open={leaveModalOpen}
           onClose={() => setLeaveModalOpen(false)}
           title="Active Leave Notice"
-          description="Attendance check-in is disabled during your active leave period."
+          description={
+            allHoursBlocked
+              ? "Attendance check-in is disabled during your active leave period."
+              : "Hours overlapping your leave window are locked; remaining studio hours are open."
+          }
           size="md"
           footer={
             <div className="flex justify-end w-full">
@@ -472,7 +534,9 @@ export function CheckInPanel({
               <div className="flex items-start gap-2.5">
                 <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                 <p className="font-medium text-[12.5px] leading-relaxed">
-                  You currently have an active leave covering this date. Attendance hours cannot be logged for active leave days.
+                  {allHoursBlocked
+                    ? "Your approved leave covers the entire studio day, so attendance hours are locked."
+                    : `Hours ${blockedHourList.join(", ")} overlap your leave window and are disabled. Hours outside that window can still be logged.`}
                 </p>
               </div>
             </div>
@@ -480,33 +544,29 @@ export function CheckInPanel({
             <div className="grid grid-cols-2 gap-3 rounded-[12px] border border-[var(--line-subtle)] bg-[var(--surface-sunken)] p-3.5">
               <div>
                 <span className="text-[11px] font-medium text-[var(--text-faint)] uppercase tracking-wider">Leave Type</span>
-                <p className="mt-0.5 font-bold text-[var(--text-strong)] text-[14px]">{activeLeave.leaveType}</p>
+                <p className="mt-0.5 font-bold text-[var(--text-strong)] text-[14px]">{primaryLeave.leaveType}</p>
               </div>
               <div>
                 <span className="text-[11px] font-medium text-[var(--text-faint)] uppercase tracking-wider">Status</span>
                 <p className="mt-0.5 font-bold capitalize text-amber-600 dark:text-amber-400 text-[14px]">
-                  {activeLeave.status.toLowerCase()}
+                  {primaryLeave.status.toLowerCase()}
                 </p>
               </div>
-              <div>
-                <span className="text-[11px] font-medium text-[var(--text-faint)] uppercase tracking-wider">From Date</span>
-                <p className="mt-0.5 font-semibold text-[var(--text-strong)]">{formatDay(activeLeave.fromDate.slice(0, 10), "medium")}</p>
+              <div className="col-span-2">
+                <span className="text-[11px] font-medium text-[var(--text-faint)] uppercase tracking-wider">Leave Window</span>
+                <p className="mt-0.5 font-semibold text-[var(--text-strong)]">{formatLeaveWindowSummary(primaryLeave)}</p>
               </div>
-              <div>
-                <span className="text-[11px] font-medium text-[var(--text-faint)] uppercase tracking-wider">To Date</span>
-                <p className="mt-0.5 font-semibold text-[var(--text-strong)]">{formatDay(activeLeave.toDate.slice(0, 10), "medium")}</p>
-              </div>
-              {activeLeave.duration ? (
+              {primaryLeave.duration ? (
                 <div className="col-span-2">
                   <span className="text-[11px] font-medium text-[var(--text-faint)] uppercase tracking-wider">Duration</span>
-                  <p className="mt-0.5 font-semibold text-[var(--text-strong)]">{activeLeave.duration}</p>
+                  <p className="mt-0.5 font-semibold text-[var(--text-strong)]">{primaryLeave.duration}</p>
                 </div>
               ) : null}
-              {activeLeave.reason ? (
+              {primaryLeave.reason ? (
                 <div className="col-span-2">
                   <span className="text-[11px] font-medium text-[var(--text-faint)] uppercase tracking-wider">Reason</span>
                   <p className="mt-1 text-[12.5px] text-[var(--text-muted)] bg-[var(--surface-raised)] p-2.5 rounded-[8px] border border-[var(--line-subtle)] whitespace-pre-wrap">
-                    {activeLeave.reason}
+                    {primaryLeave.reason}
                   </p>
                 </div>
               ) : null}
