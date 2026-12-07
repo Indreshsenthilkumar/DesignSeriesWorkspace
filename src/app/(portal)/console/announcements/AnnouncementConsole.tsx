@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { AttachmentGallery } from "@/components/features/AnnouncementAttachments";
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -14,6 +15,16 @@ import { MobileFAB } from "@/components/ui/MobileFAB";
 import { useToast } from "@/components/ui/Toast";
 import { NOTIFICATION_CATEGORY, ROLES, ROLE_LABEL, type Role } from "@/lib/constants";
 import { relativeTime } from "@/lib/dates";
+import {
+  ALLOWED_ATTACHMENT_ACCEPT,
+  MAX_NOTIFICATION_ATTACHMENTS,
+  MAX_NOTIFICATION_ATTACHMENT_BYTES,
+  formatFileSize,
+  getAttachmentKindBadge,
+  isImageAttachment,
+  resolveSafeMimeType,
+  type NotificationAttachmentMeta,
+} from "@/lib/notification-attachments";
 import {
   doesUserMatchTargets,
   normalizeAudienceTargets,
@@ -46,6 +57,7 @@ export type PublishedRow = {
   authorName: string;
   readCount: number;
   targetCount: number;
+  attachments?: NotificationAttachmentMeta[];
 };
 
 type InfoPayload = {
@@ -292,6 +304,10 @@ export function AnnouncementConsole({
                     <p className="mt-2.5 whitespace-pre-wrap break-words text-[12.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
                       {item.body}
                     </p>
+
+                    {item.attachments && item.attachments.length > 0 ? (
+                      <AttachmentGallery attachments={item.attachments} compact />
+                    ) : null}
 
                     <div className="mt-3 flex flex-wrap items-center gap-1.5">
                       <Badge tone={tone}>{item.category.toLowerCase()}</Badge>
@@ -604,6 +620,78 @@ function AnnouncementEditorDialog({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
+  const [keptAttachments, setKeptAttachments] = useState<NotificationAttachmentMeta[]>(
+    initial?.attachments ?? []
+  );
+  const [queuedFiles, setQueuedFiles] = useState<Array<{ key: string; file: File; previewUrl: string | null }>>([]);
+  const [dragOver, setDragOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const previewUrlsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const urls = previewUrlsRef.current;
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
+    };
+  }, []);
+
+  const addFiles = (incoming: FileList | File[]) => {
+    const list = Array.from(incoming);
+    if (list.length === 0) return;
+
+    const totalCurrent = keptAttachments.length + queuedFiles.length;
+    const room = MAX_NOTIFICATION_ATTACHMENTS - totalCurrent;
+    if (room <= 0) {
+      toast.warning(
+        "Attachment limit reached",
+        `Maximum ${MAX_NOTIFICATION_ATTACHMENTS} files per announcement.`
+      );
+      return;
+    }
+
+    const accepted: Array<{ key: string; file: File; previewUrl: string | null }> = [];
+    for (const file of list.slice(0, room)) {
+      if (file.size <= 0) {
+        toast.warning("Skipped empty file", file.name);
+        continue;
+      }
+      if (file.size > MAX_NOTIFICATION_ATTACHMENT_BYTES) {
+        toast.warning("File too large (max 4 MB)", `${file.name} (${formatFileSize(file.size)})`);
+        continue;
+      }
+      const mime = resolveSafeMimeType(file.name, file.type || "");
+      if (!mime) {
+        toast.warning("Unsupported file type", `${file.name} cannot be attached.`);
+        continue;
+      }
+      const previewUrl = isImageAttachment(mime) ? URL.createObjectURL(file) : null;
+      if (previewUrl) previewUrlsRef.current.add(previewUrl);
+      accepted.push({
+        key: `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        file,
+        previewUrl,
+      });
+    }
+    if (list.length > room) {
+      toast.info(`Only ${MAX_NOTIFICATION_ATTACHMENTS} attachments can be added per announcement.`);
+    }
+    if (accepted.length > 0) {
+      setQueuedFiles((prev) => [...prev, ...accepted]);
+    }
+  };
+
+  const removeQueuedFile = (key: string) => {
+    setQueuedFiles((prev) => {
+      const victim = prev.find((f) => f.key === key);
+      if (victim?.previewUrl) {
+        URL.revokeObjectURL(victim.previewUrl);
+        previewUrlsRef.current.delete(victim.previewUrl);
+      }
+      return prev.filter((f) => f.key !== key);
+    });
+  };
+
   const currentTargets: NotificationAudienceTargets = useMemo(
     () =>
       targetAll
@@ -660,7 +748,7 @@ function AnnouncementEditorDialog({
         method: mode === "edit" ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...(mode === "edit" && initial ? { id: initial.id } : {}),
+          ...(mode === "edit" && initial ? { id: initial.id, keepAttachmentIds: keptAttachments.map((a) => a.id) } : {}),
           title: title.trim(),
           body: body.trim(),
           category,
@@ -674,10 +762,36 @@ function AnnouncementEditorDialog({
         toast.error(mode === "edit" ? "Could not update" : "Could not publish", payload.error);
         return;
       }
-      toast.success(
-        mode === "edit" ? "Announcement updated" : "Announcement published",
-        mode === "edit" ? "Changes are now live." : `Delivered to ${matchedCount} matching recipients.`
-      );
+
+      const savedId = (payload.data?.id as string | undefined) || initial?.id;
+      let failedUploads = 0;
+      if (savedId && queuedFiles.length > 0) {
+        for (const item of queuedFiles) {
+          const fd = new FormData();
+          fd.append("notificationId", savedId);
+          fd.append("file", item.file);
+          const upRes = await fetch("/api/notifications/attachments", {
+            method: "POST",
+            body: fd,
+          });
+          const upJson = await upRes.json().catch(() => null);
+          if (!upRes.ok || !upJson?.ok) {
+            failedUploads += 1;
+          }
+        }
+      }
+
+      if (failedUploads > 0) {
+        toast.warning(
+          mode === "edit" ? "Announcement updated with warnings" : "Announcement published with warnings",
+          `${failedUploads} ${failedUploads === 1 ? "attachment" : "attachments"} failed to upload.`
+        );
+      } else {
+        toast.success(
+          mode === "edit" ? "Announcement updated" : "Announcement published",
+          mode === "edit" ? "Changes are now live." : `Delivered to ${matchedCount} matching recipients.`
+        );
+      }
       onClose();
       router.refresh();
     } catch {
@@ -760,6 +874,146 @@ function AnnouncementEditorDialog({
               invalid={Boolean(errors.link)}
             />
           </Field>
+        </div>
+
+        {/* Gmail-style File Attachments Dropzone & Chips */}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragOver(false);
+            if (e.dataTransfer.files?.length) addFiles(e.dataTransfer.files);
+          }}
+          className={cn(
+            "rounded-2xl border p-3.5 transition-colors",
+            dragOver
+              ? "border-[var(--color-brand-blue)] bg-[var(--color-brand-blue-050)]/60 dark:bg-blue-950/30"
+              : "border-[var(--line-default)] bg-[var(--surface-inset)]"
+          )}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[12.5px] font-bold text-[var(--text-strong)] flex items-center gap-1.5">
+                <Icon name="paperclip" className="h-3.5 w-3.5 text-[var(--color-brand-blue)]" />
+                Attachments ({keptAttachments.length + queuedFiles.length}/{MAX_NOTIFICATION_ATTACHMENTS})
+              </p>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Attach images, PDFs, or docs (max 4 MB each). Drop files here or browse.
+              </p>
+            </div>
+            <div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept={ALLOWED_ATTACHMENT_ACCEPT}
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files?.length) addFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                icon="paperclip"
+                disabled={keptAttachments.length + queuedFiles.length >= MAX_NOTIFICATION_ATTACHMENTS}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Attach files
+              </Button>
+            </div>
+          </div>
+
+          {(keptAttachments.length > 0 || queuedFiles.length > 0) ? (
+            <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+              {keptAttachments.map((att) => {
+                const badge = getAttachmentKindBadge(att.mimeType, att.fileName);
+                const img = isImageAttachment(att.mimeType);
+                return (
+                  <li
+                    key={att.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2"
+                    style={{ borderColor: "var(--line-default)", background: "var(--surface-raised)" }}
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {img ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={`/api/notifications/attachments/${encodeURIComponent(att.id)}`}
+                          alt={att.fileName}
+                          className="h-9 w-9 shrink-0 rounded-lg object-cover border border-[var(--line-soft)]"
+                        />
+                      ) : (
+                        <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[10px] font-bold", badge.colorClass)}>
+                          {badge.label}
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-[12px] font-medium text-[var(--text-strong)]">{att.fileName}</p>
+                        <p className="text-[10.5px] text-[var(--text-faint)]">{formatFileSize(att.sizeBytes)}</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setKeptAttachments((prev) => prev.filter((a) => a.id !== att.id))}
+                      className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[var(--text-faint)] hover:bg-[var(--surface-inset)] hover:text-[var(--color-brand-red)] cursor-pointer"
+                      aria-label={`Remove ${att.fileName}`}
+                      title="Remove attachment"
+                    >
+                      <Icon name="close" className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                );
+              })}
+
+              {queuedFiles.map((q) => {
+                const badge = getAttachmentKindBadge(q.file.type || "", q.file.name);
+                return (
+                  <li
+                    key={q.key}
+                    className="flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2"
+                    style={{ borderColor: "var(--color-brand-blue)", background: "var(--surface-raised)" }}
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {q.previewUrl ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={q.previewUrl}
+                          alt={q.file.name}
+                          className="h-9 w-9 shrink-0 rounded-lg object-cover border border-[var(--line-soft)]"
+                        />
+                      ) : (
+                        <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[10px] font-bold", badge.colorClass)}>
+                          {badge.label}
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-[12px] font-medium text-[var(--text-strong)]">{q.file.name}</p>
+                        <p className="text-[10.5px] text-[var(--color-brand-blue)] font-medium">
+                          Ready · {formatFileSize(q.file.size)}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => removeQueuedFile(q.key)}
+                      className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[var(--text-faint)] hover:bg-[var(--surface-inset)] hover:text-[var(--color-brand-red)] cursor-pointer"
+                      aria-label={`Remove ${q.file.name}`}
+                      title="Remove attachment"
+                    >
+                      <Icon name="close" className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
         </div>
 
         {/* Multi-Category & Specific Student Target Audience Picker */}

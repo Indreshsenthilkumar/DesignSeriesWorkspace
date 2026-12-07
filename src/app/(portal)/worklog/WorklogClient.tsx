@@ -50,6 +50,10 @@ export function WorklogClient({
 }) {
   const [editorOpen, setEditorOpen] = useState(false);
   const [draft, setDraft] = useState<Partial<WorklogDraft> | undefined>(undefined);
+  const [editingMeta, setEditingMeta] = useState<{ isRevision: boolean; mentorRemark: string }>({
+    isRevision: false,
+    mentorRemark: "",
+  });
   const [expanded, setExpanded] = useState<string | null>(null);
   const [extensionFor, setExtensionFor] = useState<string | null>(null);
 
@@ -59,6 +63,7 @@ export function WorklogClient({
   const [monthFilter, setMonthFilter] = useState("ALL");
 
   const today = toDayKey();
+  const flaggedLogs = logs.filter((l) => l.status === "FLAGGED");
 
   const openFor = (log: WorklogRow | null, date = today) => {
     setDraft(
@@ -66,6 +71,10 @@ export function WorklogClient({
         ? { date: log.date, s1: log.s1, s2: log.s2, s3: log.s3, s4: log.s4, s5: log.s5, taskId: log.taskId }
         : { date }
     );
+    setEditingMeta({
+      isRevision: log?.status === "FLAGGED",
+      mentorRemark: log?.mentorRemark ?? "",
+    });
     setEditorOpen(true);
   };
 
@@ -87,6 +96,71 @@ export function WorklogClient({
 
   return (
     <>
+      {flaggedLogs.length > 0 ? (
+        <div
+          data-accent="red"
+          role="alert"
+          className="mb-4 sm:mb-5 rounded-[16px] border p-4 sm:p-4.5"
+          style={{
+            borderColor: "color-mix(in srgb, var(--tone) 38%, transparent)",
+            background: "color-mix(in srgb, var(--tone) 7%, var(--surface-raised))",
+          }}
+        >
+          <div className="flex items-start gap-3">
+            <span
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px]"
+              style={{ background: "var(--tone)", color: "#fff" }}
+            >
+              <Icon name="flag" className="h-4.5 w-4.5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-[14.5px] font-bold" style={{ color: "var(--text-strong)" }}>
+                  {flaggedLogs.length === 1
+                    ? "You have to revise your worklog"
+                    : `You have ${flaggedLogs.length} worklogs to revise`}
+                </h2>
+                <Badge tone="red">Revision requested</Badge>
+              </div>
+              <p className="mt-0.5 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
+                Your mentor flagged {flaggedLogs.length === 1 ? "this entry" : "these entries"} for revision. Edit your response and resubmit it for review.
+              </p>
+
+              <ul className="mt-3 flex flex-col gap-2">
+                {flaggedLogs.map((fl) => (
+                  <li
+                    key={fl.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5"
+                    style={{
+                      borderColor: "var(--line-default)",
+                      background: "var(--surface-raised)",
+                    }}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-semibold" style={{ color: "var(--text-strong)" }}>
+                        {formatDay(fl.date, "long")}
+                      </p>
+                      <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-muted)" }}>
+                        {fl.mentorRemark ? `Remark: ${fl.mentorRemark}` : "Please update your worklog details and resubmit."}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon="edit"
+                      onClick={() => openFor(fl)}
+                      className="shrink-0"
+                    >
+                      Revise &amp; resubmit
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <Card thread className="mb-4 sm:mb-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
@@ -232,7 +306,8 @@ export function WorklogClient({
           <ul className="flex flex-col gap-2">
             {filteredLogs.map((log) => {
               const isOpen = expanded === log.id;
-              const editable = log.date >= yesterdayKey();
+              const isFlagged = log.status === "FLAGGED";
+              const editable = log.date >= yesterdayKey() || isFlagged;
 
               return (
                 <li
@@ -330,7 +405,11 @@ export function WorklogClient({
                       ) : null}
 
                       <div className="mt-3.5 flex justify-end">
-                        {editable ? (
+                        {isFlagged ? (
+                          <Button size="sm" variant="primary" icon="edit" onClick={() => openFor(log)}>
+                            Revise &amp; resubmit
+                          </Button>
+                        ) : editable ? (
                           <Button size="sm" variant="secondary" icon="edit" onClick={() => openFor(log)}>
                             Edit this log
                           </Button>
@@ -367,6 +446,8 @@ export function WorklogClient({
         onClose={() => setEditorOpen(false)}
         initial={draft}
         tasks={tasks}
+        isRevision={editingMeta.isRevision}
+        mentorRemark={editingMeta.mentorRemark}
       />
 
       {extensionFor ? (

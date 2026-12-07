@@ -27,6 +27,10 @@ const NOTIFICATION_SELECT = {
   link: true,
   createdAt: true,
   author: { select: { name: true, role: true } },
+  attachments: {
+    orderBy: { createdAt: "asc" as const },
+    select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
+  },
 } as const;
 
 /**
@@ -206,7 +210,7 @@ export async function worklogSummary(userId: string) {
   const weekStart = startOfWeek(today);
   const monthStart = startOfMonth(today);
 
-  const [thisWeek, thisMonth, todayLog, flagged, recent] = await Promise.all([
+  const [thisWeek, thisMonth, todayLog, flagged, recent, flaggedRows] = await Promise.all([
     prisma.worklog.count({ where: { userId, date: { gte: weekStart, lte: today } } }),
     prisma.worklog.count({ where: { userId, date: { gte: monthStart, lte: today } } }),
     prisma.worklog.findUnique({ where: { userId_date: { userId, date: today } } }),
@@ -217,9 +221,21 @@ export async function worklogSummary(userId: string) {
       take: 30,
       include: { task: { select: { id: true, title: true } } },
     }),
+    prisma.worklog.findMany({
+      where: { userId, status: "FLAGGED" },
+      orderBy: { date: "desc" },
+      include: { task: { select: { id: true, title: true } } },
+    }),
   ]);
 
-  return { thisWeek, thisMonth, todayLog, flagged, recent };
+  const seenIds = new Set(recent.map((r) => r.id));
+  const mergedRecent = [...recent];
+  for (const row of flaggedRows) {
+    if (!seenIds.has(row.id)) mergedRecent.push(row);
+  }
+  mergedRecent.sort((a, b) => b.date.localeCompare(a.date));
+
+  return { thisWeek, thisMonth, todayLog, flagged, recent: mergedRecent };
 }
 
 // ---------------------------------------------------------------------------

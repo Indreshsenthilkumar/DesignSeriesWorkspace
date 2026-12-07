@@ -202,6 +202,7 @@ export const POST = handler(async (request: Request) => {
 
 const editSchema = basePayloadSchema.extend({
   id: z.string().min(1),
+  keepAttachmentIds: z.array(z.string()).optional(),
 });
 
 export const PUT = handler(async (request: Request) => {
@@ -231,6 +232,15 @@ export const PUT = handler(async (request: Request) => {
     },
     select: { id: true, title: true },
   });
+
+  if (data.keepAttachmentIds !== undefined) {
+    await prisma.notificationAttachment.deleteMany({
+      where: {
+        notificationId: data.id,
+        ...(data.keepAttachmentIds.length > 0 ? { id: { notIn: data.keepAttachmentIds } } : {}),
+      },
+    });
+  }
 
   await audit(editor.id, "NOTIFICATION_EDIT", "Notification", data.id, {
     previousTitle: existing.title,

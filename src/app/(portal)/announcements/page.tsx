@@ -25,6 +25,7 @@ export default async function AnnouncementsPage() {
     link: item.link,
     createdAt: item.createdAt.toISOString(),
     read: item.read,
+    attachments: item.attachments,
   }));
 
   const unread = rows.filter((row) => !row.read).length;

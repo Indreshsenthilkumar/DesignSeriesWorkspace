@@ -32,6 +32,10 @@ export default async function ConsoleAnnouncementsPage() {
         createdAt: true,
         author: { select: { name: true } },
         _count: { select: { reads: true } },
+        attachments: {
+          orderBy: { createdAt: "asc" },
+          select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
+        },
       },
     }),
     filterOptions(),
@@ -72,6 +76,7 @@ export default async function ConsoleAnnouncementsPage() {
       authorName: item.author.name,
       readCount: item._count.reads,
       targetCount: Math.max(targetedCount, item._count.reads),
+      attachments: item.attachments,
     };
   });
 

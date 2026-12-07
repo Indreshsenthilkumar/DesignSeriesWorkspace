@@ -11,10 +11,10 @@
  */
 
 import {
-  AlertTriangle, ArrowRight, ArrowUpRight, Award, Bell, BookOpen, Calendar, Check, CheckCircle2,
+  AlertTriangle, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, Award, Bell, BookOpen, Calendar, Check, CheckCircle2,
   ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Clock, Download, Ellipsis,
-  Eye, EyeOff, Filter, Flag, Info, Layers, LayoutGrid, Link2,
-  Loader2, Lock, LogOut, Mail, Menu, MessageSquare, Minus, Moon, Pencil, Phone,
+  Eye, EyeOff, FileText, Filter, Flag, Image as ImageIcon, Info, Layers, LayoutGrid, Link2,
+  Loader2, Lock, LogOut, Mail, Menu, MessageSquare, Minus, Moon, Paperclip, Pencil, Phone,
   Pin, Plus, QrCode, RefreshCw, Search, Settings, Shield, Sparkles, Sun, Target,
   Ticket, Trash2, TrendingUp, Trophy, Upload, User, Users, X,
   type LucideIcon,
@@ -26,10 +26,10 @@ export type IconName =
   | "grid" | "calendar" | "check-circle" | "clock" | "clipboard" | "layers"
   | "bell" | "note" | "user" | "users" | "shield" | "chart" | "settings"
   | "search" | "plus" | "minus" | "close" | "check" | "chevron-down"
-  | "chevron-right" | "chevron-left" | "arrow-right" | "arrow-up-right"
+  | "chevron-right" | "chevron-left" | "arrow-right" | "arrow-up-right" | "arrow-up" | "arrow-down"
   | "arrow-trend" | "download" | "upload" | "filter" | "sun" | "moon"
   | "logout" | "menu" | "more" | "alert" | "info" | "pin" | "edit" | "trash"
-  | "link" | "linkedin" | "github" | "mail" | "phone" | "sparkle" | "target"
+  | "link" | "paperclip" | "file" | "image" | "linkedin" | "github" | "mail" | "phone" | "sparkle" | "target"
   | "flag" | "lock" | "eye" | "eye-off" | "refresh" | "qr" | "ticket" | "book"
   | "trophy" | "award" | "spinner" | "message";
 
@@ -60,6 +60,8 @@ const MAP: Record<IconName, Glyph> = {
   "chevron-left": ChevronLeft,
   "arrow-right": ArrowRight,
   "arrow-up-right": ArrowUpRight,
+  "arrow-up": ArrowUp,
+  "arrow-down": ArrowDown,
   "arrow-trend": TrendingUp,
   download: Download,
   upload: Upload,
@@ -75,6 +77,9 @@ const MAP: Record<IconName, Glyph> = {
   edit: Pencil,
   trash: Trash2,
   link: Link2,
+  paperclip: Paperclip,
+  file: FileText,
+  image: ImageIcon,
   linkedin: BrandLinkedin,
   github: BrandGithub,
   mail: Mail,

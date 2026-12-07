@@ -37,12 +37,16 @@ export function WorklogEditor({
   initial,
   tasks,
   editable = true,
+  isRevision = false,
+  mentorRemark = "",
 }: {
   open: boolean;
   onClose: () => void;
   initial?: Partial<WorklogDraft>;
   tasks: Array<{ id: string; title: string }>;
   editable?: boolean;
+  isRevision?: boolean;
+  mentorRemark?: string;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -126,8 +130,12 @@ export function WorklogEditor({
       }
 
       toast.success(
-        payload.data.created ? "Worklog submitted" : "Worklog updated",
-        payload.data.created
+        payload.data.resubmitted
+          ? "Revision resubmitted"
+          : payload.data.created
+            ? "Worklog submitted"
+            : "Worklog updated",
+        payload.data.created || payload.data.resubmitted
           ? "Your mentor will see it in the review queue."
           : "It has gone back into the review queue."
       );
@@ -148,11 +156,19 @@ export function WorklogEditor({
       open={open}
       onClose={onClose}
       size="lg"
-      title={editable ? `Worklog — ${formatDay(draft.date, "long")}` : "Worklog"}
+      title={
+        isRevision
+          ? `Revise worklog — ${formatDay(draft.date, "long")}`
+          : editable
+            ? `Worklog — ${formatDay(draft.date, "long")}`
+            : "Worklog"
+      }
       description={
-        editable
-          ? "Write what you actually did in each slot. Specific beats long: what you built, what broke, what you decided."
-          : undefined
+        isRevision
+          ? "Update your entries below and resubmit so your mentor can review them again."
+          : editable
+            ? "Write what you actually did in each slot. Specific beats long: what you built, what broke, what you decided."
+            : undefined
       }
       footer={
         editable ? (
@@ -165,7 +181,7 @@ export function WorklogEditor({
                 Cancel
               </Button>
               <Button onClick={submit} loading={saving} icon={saving ? undefined : "check"} className="flex-1 sm:flex-initial">
-                {saving ? "Saving…" : "Submit worklog"}
+                {saving ? "Saving…" : isRevision ? "Resubmit for review" : "Submit worklog"}
               </Button>
             </div>
           </div>
@@ -173,16 +189,44 @@ export function WorklogEditor({
       }
     >
       <div className="flex flex-col gap-4">
+        {isRevision ? (
+          <div
+            data-accent="red"
+            className="flex items-start gap-2.5 rounded-[12px] border px-3.5 py-3"
+            style={{
+              borderColor: "color-mix(in srgb, var(--tone) 35%, transparent)",
+              background: "var(--tone-soft)",
+              color: "var(--tone)",
+            }}
+          >
+            <Icon name="flag" className="mt-0.5 h-4 w-4 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[12px] font-bold">Flagged for revision</p>
+              <p className="mt-0.5 text-[12px] leading-relaxed">
+                {mentorRemark || "Your mentor asked you to revise and resubmit this worklog."}
+              </p>
+            </div>
+          </div>
+        ) : null}
+
         <div className="grid gap-3 sm:grid-cols-2">
-          {/* Date is locked to today — no switching allowed for students */}
-          <Field label="Date" htmlFor="wl-date" help="Worklogs can only be submitted for today.">
+          {/* Date is locked to the target log date */}
+          <Field
+            label="Date"
+            htmlFor="wl-date"
+            help={isRevision ? "Flagged date unlocked for revision." : "Worklogs can only be submitted for today."}
+          >
             <Select
               id="wl-date"
               value={draft.date}
               onChange={() => {}}
               disabled
             >
-              <option value={toDayKey()}>Today — {formatDay(toDayKey(), "medium")}</option>
+              <option value={draft.date}>
+                {draft.date === toDayKey()
+                  ? `Today — ${formatDay(draft.date, "medium")}`
+                  : formatDay(draft.date, "long")}
+              </option>
             </Select>
           </Field>
 

@@ -1,13 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { PersonCell } from "@/components/ui/Avatar";
 import { Badge, StatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
 import { Checkbox, Field, Input, Select } from "@/components/ui/Field";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
@@ -26,7 +25,6 @@ import {
   type PortalModuleKey,
   type Role,
 } from "@/lib/constants";
-import { relativeTime } from "@/lib/dates";
 import { shortYear, toCsv } from "@/lib/utils";
 import { ManageRosterOptionsModal } from "@/components/features/ManageRosterOptionsModal";
 import { BulkImportUsersModal } from "@/components/features/BulkImportUsersModal";
@@ -77,6 +75,13 @@ export function PeopleClient({
   const [gender, setGender] = useState("ALL");
   const [status, setStatus] = useState("ALL");
 
+  const [pointsSort, setPointsSort] = useState<"DEFAULT" | "HIGH_TO_LOW" | "LOW_TO_HIGH">("DEFAULT");
+  const [pointsFilterMode, setPointsFilterMode] = useState<"ALL" | "EXACT" | "BETWEEN">("ALL");
+  const [pointsExact, setPointsExact] = useState("");
+  const [pointsMin, setPointsMin] = useState("");
+  const [pointsMax, setPointsMax] = useState("");
+  const [pointsMenuOpen, setPointsMenuOpen] = useState(false);
+
   const [editing, setEditing] = useState<PersonRow | null>(null);
   const [suspending, setSuspending] = useState<PersonRow | null>(null);
   const [creating, setCreating] = useState(false);
@@ -85,9 +90,28 @@ export function PeopleClient({
   const [exporting, setExporting] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    if (!pointsMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest("[data-points-menu]")) {
+        setPointsMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPointsMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [pointsMenuOpen]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return people.filter((person) => {
+    const list = people.filter((person) => {
       if (role !== "ALL") {
         if (role === "STUDENT") {
           if (person.role !== "STUDENT" && person.role !== "STUDENT_ADMIN") return false;
@@ -110,12 +134,49 @@ export function PeopleClient({
         if (resolvedGender.toLowerCase() !== gender.toLowerCase()) return false;
       }
 
+      if (pointsFilterMode === "EXACT" && pointsExact.trim() !== "") {
+        const exactVal = Number(pointsExact);
+        if (!Number.isNaN(exactVal) && person.rewardPoints !== exactVal) return false;
+      } else if (pointsFilterMode === "BETWEEN") {
+        if (pointsMin.trim() !== "") {
+          const minVal = Number(pointsMin);
+          if (!Number.isNaN(minVal) && person.rewardPoints < minVal) return false;
+        }
+        if (pointsMax.trim() !== "") {
+          const maxVal = Number(pointsMax);
+          if (!Number.isNaN(maxVal) && person.rewardPoints > maxVal) return false;
+        }
+      }
+
       if (!q) return true;
       return `${person.name} ${person.rollNo} ${person.email} ${person.department} ${person.domain} ${person.mentorName}`
         .toLowerCase()
         .includes(q);
     });
-  }, [people, query, role, department, year, domain, mentor, gender, status]);
+
+    if (pointsSort === "HIGH_TO_LOW") {
+      return [...list].sort((a, b) => b.rewardPoints - a.rewardPoints || a.name.localeCompare(b.name));
+    }
+    if (pointsSort === "LOW_TO_HIGH") {
+      return [...list].sort((a, b) => a.rewardPoints - b.rewardPoints || a.name.localeCompare(b.name));
+    }
+    return list;
+  }, [
+    people,
+    query,
+    role,
+    department,
+    year,
+    domain,
+    mentor,
+    gender,
+    status,
+    pointsSort,
+    pointsFilterMode,
+    pointsExact,
+    pointsMin,
+    pointsMax,
+  ]);
 
   const suspend = async () => {
     if (!suspending) return;
@@ -150,7 +211,29 @@ export function PeopleClient({
     setMentor("ALL");
     setGender("ALL");
     setStatus("ALL");
+    setPointsSort("DEFAULT");
+    setPointsFilterMode("ALL");
+    setPointsExact("");
+    setPointsMin("");
+    setPointsMax("");
   };
+
+  const pointsActive =
+    pointsSort !== "DEFAULT" ||
+    (pointsFilterMode === "EXACT" && pointsExact.trim() !== "") ||
+    (pointsFilterMode === "BETWEEN" && (pointsMin.trim() !== "" || pointsMax.trim() !== ""));
+
+  const pointsLabel = (() => {
+    const parts: string[] = [];
+    if (pointsSort === "HIGH_TO_LOW") parts.push("High → Low");
+    else if (pointsSort === "LOW_TO_HIGH") parts.push("Low → High");
+    if (pointsFilterMode === "EXACT" && pointsExact.trim() !== "") {
+      parts.push(`= ${pointsExact.trim()}`);
+    } else if (pointsFilterMode === "BETWEEN" && (pointsMin.trim() !== "" || pointsMax.trim() !== "")) {
+      parts.push(`${pointsMin.trim() || "0"}–${pointsMax.trim() || "∞"}`);
+    }
+    return parts.length > 0 ? `Points: ${parts.join(" · ")}` : "Points: Sort & Filter";
+  })();
 
   const filtersActive =
     query ||
@@ -160,12 +243,13 @@ export function PeopleClient({
     domain !== "ALL" ||
     mentor !== "ALL" ||
     gender !== "ALL" ||
-    status !== "ALL";
+    status !== "ALL" ||
+    pointsActive;
 
   return (
     <>
       {/* Filters & Action Bar -------------------------------------------- */}
-      <Card className="mb-4">
+      <section className="surface relative z-20 mb-4 rounded-[20px] border border-[var(--line-default)] p-5 sm:p-6 shadow-card">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-3 mb-3 border-b border-[var(--line-soft)]">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-bold tracking-tight text-[var(--text-strong)]">
@@ -347,6 +431,140 @@ export function PeopleClient({
               { key: "SUSPENDED", label: "Suspended" },
             ]}
           />
+
+          {/* Points Sorting & Filter Popover */}
+          <div className="relative" data-points-menu>
+            <button
+              type="button"
+              onClick={() => setPointsMenuOpen((o) => !o)}
+              aria-expanded={pointsMenuOpen}
+              className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border px-2.5 text-[12px] font-semibold transition-colors cursor-pointer"
+              style={{
+                borderColor: pointsActive || pointsMenuOpen ? "var(--accent)" : "var(--line-default)",
+                background: pointsActive ? "var(--accent-soft)" : "var(--surface-raised)",
+                color: pointsActive ? "var(--accent)" : "var(--text-default)",
+              }}
+            >
+              <Icon name="trophy" className="h-3.5 w-3.5" />
+              <span>{pointsLabel}</span>
+              <Icon name="chevron-down" className="h-3.5 w-3.5 opacity-75" />
+            </button>
+
+            {pointsMenuOpen ? (
+              <div
+                className="absolute left-0 top-9 z-40 w-[290px] sm:w-[320px] rounded-2xl border p-3.5 shadow-lg space-y-3"
+                style={{
+                  borderColor: "var(--line-default)",
+                  background: "var(--surface-raised)",
+                  boxShadow: "var(--shadow-pop)",
+                }}
+              >
+                <div>
+                  <p className="mb-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
+                    Sort Points
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { key: "DEFAULT", label: "Default" },
+                      { key: "HIGH_TO_LOW", label: "High → Low" },
+                      { key: "LOW_TO_HIGH", label: "Low → High" },
+                    ].map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setPointsSort(opt.key as "DEFAULT" | "HIGH_TO_LOW" | "LOW_TO_HIGH")}
+                        className="rounded-lg border px-2 py-1.5 text-[11.5px] font-semibold transition-colors cursor-pointer"
+                        style={{
+                          borderColor: pointsSort === opt.key ? "var(--accent)" : "var(--line-default)",
+                          background: pointsSort === opt.key ? "var(--accent-soft)" : "transparent",
+                          color: pointsSort === opt.key ? "var(--accent)" : "var(--text-muted)",
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="border-t pt-3" style={{ borderColor: "var(--line-soft)" }}>
+                  <p className="mb-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
+                    Filter by Points
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5 mb-2.5">
+                    {[
+                      { key: "ALL", label: "All" },
+                      { key: "EXACT", label: "Enter value" },
+                      { key: "BETWEEN", label: "Between" },
+                    ].map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setPointsFilterMode(opt.key as "ALL" | "EXACT" | "BETWEEN")}
+                        className="rounded-lg border px-2 py-1.5 text-[11.5px] font-semibold transition-colors cursor-pointer"
+                        style={{
+                          borderColor: pointsFilterMode === opt.key ? "var(--accent)" : "var(--line-default)",
+                          background: pointsFilterMode === opt.key ? "var(--accent-soft)" : "transparent",
+                          color: pointsFilterMode === opt.key ? "var(--accent)" : "var(--text-muted)",
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {pointsFilterMode === "EXACT" ? (
+                    <Input
+                      type="number"
+                      placeholder="Enter exact points (e.g. 120)"
+                      value={pointsExact}
+                      onChange={(e) => setPointsExact(e.target.value)}
+                      aria-label="Enter exact points value"
+                    />
+                  ) : null}
+
+                  {pointsFilterMode === "BETWEEN" ? (
+                    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
+                      <Input
+                        type="number"
+                        placeholder="Min"
+                        value={pointsMin}
+                        onChange={(e) => setPointsMin(e.target.value)}
+                        aria-label="Minimum points"
+                      />
+                      <span className="text-[11.5px] font-semibold text-[var(--text-faint)]">to</span>
+                      <Input
+                        type="number"
+                        placeholder="Max"
+                        value={pointsMax}
+                        onChange={(e) => setPointsMax(e.target.value)}
+                        aria-label="Maximum points"
+                      />
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="flex items-center justify-between border-t pt-2.5" style={{ borderColor: "var(--line-soft)" }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPointsSort("DEFAULT");
+                      setPointsFilterMode("ALL");
+                      setPointsExact("");
+                      setPointsMin("");
+                      setPointsMax("");
+                    }}
+                    className="text-[11.5px] font-semibold text-[var(--text-muted)] hover:underline cursor-pointer"
+                  >
+                    Reset points
+                  </button>
+                  <Button size="sm" variant="primary" onClick={() => setPointsMenuOpen(false)}>
+                    Done
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+
           <p className="text-[12px]" style={{ color: "var(--text-muted)" }}>
             Showing <strong style={{ color: "var(--text-strong)" }}>{filtered.length}</strong> of {people.length}
           </p>
@@ -356,7 +574,7 @@ export function PeopleClient({
             </Button>
           ) : null}
         </div>
-      </Card>
+      </section>
 
       {/* Table ---------------------------------------------------------- */}
       {filtered.length === 0 ? (
@@ -382,8 +600,25 @@ export function PeopleClient({
                   <TH>Mentor</TH>
                   <TH>Role</TH>
                   <TH>Status</TH>
-                  <TH numeric>Points</TH>
-                  <TH numeric>Last seen</TH>
+                  <TH numeric>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPointsSort((s) =>
+                          s === "DEFAULT" ? "HIGH_TO_LOW" : s === "HIGH_TO_LOW" ? "LOW_TO_HIGH" : "DEFAULT"
+                        )
+                      }
+                      className="inline-flex items-center gap-1 font-bold uppercase tracking-[0.08em] hover:text-[var(--accent)] cursor-pointer"
+                      title="Click to cycle Points sort (High → Low, Low → High, Default)"
+                    >
+                      <span>Points</span>
+                      {pointsSort === "HIGH_TO_LOW" ? (
+                        <Icon name="arrow-down" className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      ) : pointsSort === "LOW_TO_HIGH" ? (
+                        <Icon name="arrow-up" className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      ) : null}
+                    </button>
+                  </TH>
                   <TH />
                 </TR>
               </THead>
@@ -417,11 +652,6 @@ export function PeopleClient({
                       <StatusBadge status={person.systemStatus} />
                     </TD>
                     <TD numeric>{person.rewardPoints}</TD>
-                    <TD numeric>
-                      <span className="text-[11.5px]" style={{ color: "var(--text-faint)" }}>
-                        {person.lastLoginAt ? relativeTime(person.lastLoginAt) : "Never"}
-                      </span>
-                    </TD>
                     <TD>
                       <span className="flex justify-end gap-1">
                         {canManage ? (
@@ -851,6 +1081,7 @@ export function ManageDialog({
 
   const [form, setForm] = useState({
     name: person.name,
+    rollNo: person.rollNo,
     email: person.email,
     department: person.department || "",
     year: person.year,
@@ -887,6 +1118,12 @@ export function ManageDialog({
   const assignableRoles = ROLES;
 
   const save = async () => {
+    const trimmedRollNo = form.rollNo.trim().toUpperCase();
+    if (trimmedRollNo.length < 2) {
+      toast.warning("Invalid Reg Number", "Enter a valid registration / faculty ID (min 2 characters).");
+      return;
+    }
+
     const trimmedEmail = form.email.trim().toLowerCase();
     if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       toast.warning("Invalid email address", "Enter a valid email address before saving.");
@@ -911,8 +1148,9 @@ export function ManageDialog({
         body: JSON.stringify({
           id: person.id,
           ...form,
+          rollNo: trimmedRollNo,
           email: trimmedEmail,
-          ...permissions,
+          ...(form.role !== "STUDENT" ? permissions : {}),
           portalNavDisabled,
           ...(resetPassword ? { resetPassword } : {}),
         }),
@@ -986,6 +1224,14 @@ export function ManageDialog({
             ) : null}
             <Field label={form.role === "MENTOR" ? "Faculty Name" : "Full name"} htmlFor="m-name">
               <Input id="m-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            </Field>
+            <Field label={form.role === "MENTOR" ? "Faculty ID" : "Reg Number"} htmlFor="m-roll" required>
+              <Input
+                id="m-roll"
+                value={form.rollNo}
+                onChange={(e) => setForm({ ...form, rollNo: e.target.value })}
+                placeholder="e.g. 7376242AD114"
+              />
             </Field>
             <Field label="Email address" htmlFor="m-email">
               <Input
@@ -1094,7 +1340,8 @@ export function ManageDialog({
           </div>
         </section>
 
-        {/* 1. Admin Console Navigation Section */}
+        {/* 1. Admin Console Navigation Section (hidden for regular students) */}
+        {form.role !== "STUDENT" ? (
         <section className="rounded-xl border p-4 space-y-3" style={{ borderColor: "var(--line-soft)", background: "var(--surface-raised)" }}>
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b" style={{ borderColor: "var(--line-soft)" }}>
             <div>
@@ -1147,6 +1394,7 @@ export function ManageDialog({
             ))}
           </div>
         </section>
+        ) : null}
 
         {/* 2. My Portal Navigation Section */}
         <section className="rounded-xl border p-4 space-y-3" style={{ borderColor: "var(--line-soft)", background: "var(--surface-raised)" }}>
@@ -1760,7 +2008,8 @@ function CreatePersonDialog({
           </Field>
         </section>
 
-        {/* 1. Admin Console Navigation Section */}
+        {/* 1. Admin Console Navigation Section (hidden for regular students) */}
+        {form.role !== "STUDENT" ? (
         <section className="rounded-xl border p-4 space-y-3" style={{ borderColor: "var(--line-soft)", background: "var(--surface-raised)" }}>
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b" style={{ borderColor: "var(--line-soft)" }}>
             <div>
@@ -1771,8 +2020,6 @@ function CreatePersonDialog({
               <p className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
                 {permissionsLocked
                   ? "Super admins hold every console module implicitly."
-                  : form.role === "STUDENT"
-                  ? "Students have console modules disabled by default. Check any section to grant access."
                   : "Select the specific console modules this staff member can access."}
               </p>
             </div>
@@ -1815,6 +2062,7 @@ function CreatePersonDialog({
             ))}
           </div>
         </section>
+        ) : null}
 
         {/* 2. My Portal Navigation Section */}
         <section className="rounded-xl border p-4 space-y-3" style={{ borderColor: "var(--line-soft)", background: "var(--surface-raised)" }}>

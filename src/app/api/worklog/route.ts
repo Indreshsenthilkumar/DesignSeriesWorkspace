@@ -27,20 +27,26 @@ export const POST = handler(async (request: Request) => {
   const user = await requireApiUser();
   const data = schema.parse(await request.json());
 
+  const existing = await prisma.worklog.findUnique({
+    where: { userId_date: { userId: user.id, date: data.date } },
+    select: { id: true, s1: true, s2: true, s3: true, s4: true, s5: true, status: true },
+  });
+  const isFlaggedRevision = existing?.status === "FLAGGED";
+
   const today = toDayKey();
   if (data.date > today) return fail("You cannot log work for a future date.", 422);
 
-  // Students can only log for TODAY. Yesterday is no longer allowed unless
-  // an extension has been approved for that specific date.
-  if (data.date === today && minutesSinceMidnight() > ATTENDANCE_CUTOFF_MINUTES) {
+  // Flagged worklogs stay open so the student can revise and resubmit them
+  // even after the daily deadline or date window has closed.
+  if (data.date === today && minutesSinceMidnight() > ATTENDANCE_CUTOFF_MINUTES && !isFlaggedRevision) {
     return fail("Worklog submission for today closed at 11:30 PM.", 422);
   }
 
   const daysOld = Math.round(
     (new Date(today).getTime() - new Date(data.date).getTime()) / 86_400_000
   );
-  // Lock ANY past date (even yesterday) unless an approved extension exists.
-  if (daysOld > 0) {
+  // Lock ANY past date unless an approved extension exists or mentor flagged it for revision.
+  if (daysOld > 0 && !isFlaggedRevision) {
     // A locked date is still writable if a mentor approved an extension for
     // exactly that day — that is the whole point of the extension flow.
     const extension = await prisma.extensionRequest.findUnique({
@@ -67,11 +73,6 @@ export const POST = handler(async (request: Request) => {
     });
     taskId = task?.id ?? null;
   }
-
-  const existing = await prisma.worklog.findUnique({
-    where: { userId_date: { userId: user.id, date: data.date } },
-    select: { id: true, s1: true, s2: true, s3: true, s4: true, s5: true, status: true },
-  });
 
   const worklog = await prisma.worklog.upsert({
     where: { userId_date: { userId: user.id, date: data.date } },
@@ -135,7 +136,7 @@ export const POST = handler(async (request: Request) => {
       : { newValues: { s1: data.s1, s2: data.s2, s3: data.s3, s4: data.s4, s5: data.s5, status: "SUBMITTED" } }),
   });
 
-  return ok({ id: worklog.id, date: worklog.date, created: !existing });
+  return ok({ id: worklog.id, date: worklog.date, created: !existing, resubmitted: isFlaggedRevision });
 });
 
 // ---------------------------------------------------------------------------

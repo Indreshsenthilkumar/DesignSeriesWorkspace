@@ -106,6 +106,7 @@ export const POST = handler(async (request: Request) => {
 const updateSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(2).max(120).optional(),
+  rollNo: z.string().trim().min(2, "Reg number must be at least 2 characters").max(40).optional(),
   email: z.string().trim().email("Invalid email address").max(160).optional(),
   department: z.string().trim().max(160).optional(),
   year: z.string().trim().max(80).optional(),
@@ -127,12 +128,12 @@ const updateSchema = z.object({
 
 export const PATCH = handler(async (request: Request) => {
   const admin = await requireCanManageUsers();
-  const { id, resetPassword, email, ...changes } = updateSchema.parse(await request.json());
+  const { id, resetPassword, email, rollNo, ...changes } = updateSchema.parse(await request.json());
 
   const target = await prisma.user.findUnique({
     where: { id },
     select: {
-      id: true, name: true, email: true, department: true, year: true,
+      id: true, name: true, rollNo: true, email: true, department: true, year: true,
       mobile: true, domain: true, mentorName: true, gender: true, legend: true,
       designation: true, linkedin: true, github: true, role: true, systemStatus: true,
       portalNavDisabled: true, rewardPointsEnabled: true,
@@ -141,6 +142,22 @@ export const PATCH = handler(async (request: Request) => {
   if (!target) return fail("That account no longer exists.", 404);
 
   const data: Record<string, unknown> = { ...changes };
+  if (rollNo !== undefined) {
+    const normalizedRollNo = rollNo.toUpperCase().trim();
+    if (normalizedRollNo !== target.rollNo.toUpperCase()) {
+      const rollClash = await prisma.user.findFirst({
+        where: {
+          rollNo: { equals: normalizedRollNo, mode: "insensitive" },
+          id: { not: id },
+        },
+        select: { id: true },
+      });
+      if (rollClash) {
+        return fail("Another account already uses that registration number.", 409);
+      }
+    }
+    data.rollNo = normalizedRollNo;
+  }
   if (email !== undefined) {
     const normalizedEmail = email.toLowerCase().trim();
     if (normalizedEmail !== target.email.toLowerCase()) {

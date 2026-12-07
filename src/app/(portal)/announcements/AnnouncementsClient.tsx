@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { AttachmentChipStrip, AttachmentGallery } from "@/components/features/AnnouncementAttachments";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -10,6 +11,7 @@ import { Icon, type IconName } from "@/components/ui/Icon";
 import { useToast } from "@/components/ui/Toast";
 import { NOTIFICATION_CATEGORY } from "@/lib/constants";
 import { relativeTime } from "@/lib/dates";
+import type { NotificationAttachmentMeta } from "@/lib/notification-attachments";
 import { cn } from "@/lib/utils";
 
 export type AnnouncementRow = {
@@ -21,6 +23,7 @@ export type AnnouncementRow = {
   link: string;
   createdAt: string;
   read: boolean;
+  attachments?: NotificationAttachmentMeta[];
 };
 
 const CATEGORY_ICON: Record<string, IconName> = {
@@ -241,12 +244,17 @@ export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
                         </span>
 
                         {!isOpen ? (
-                          <span
-                            className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed break-words"
-                            style={{ color: !isRead ? "var(--text-default)" : "var(--text-faint)" }}
-                          >
-                            {previewText}
-                          </span>
+                          <>
+                            <span
+                              className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed break-words"
+                              style={{ color: !isRead ? "var(--text-default)" : "var(--text-faint)" }}
+                            >
+                              {previewText}
+                            </span>
+                            {item.attachments && item.attachments.length > 0 ? (
+                              <AttachmentChipStrip attachments={item.attachments} />
+                            ) : null}
+                          </>
                         ) : null}
 
                         <span
@@ -297,6 +305,10 @@ export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
                         >
                           {item.body}
                         </div>
+
+                        {item.attachments && item.attachments.length > 0 ? (
+                          <AttachmentGallery attachments={item.attachments} />
+                        ) : null}
 
                         {item.link ? (
                           <div className="mt-3 flex flex-wrap items-center gap-2">
