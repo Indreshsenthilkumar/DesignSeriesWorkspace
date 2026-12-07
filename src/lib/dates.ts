@@ -164,12 +164,9 @@ export function weekdayShort(key: string): string {
   return (WEEKDAYS[fromDayKey(key).getDay()] ?? "").slice(0, 3);
 }
 
-export function minutesSinceMidnight(date?: Date): number {
-  if (!date) {
-    const p = getIstParts(new Date());
-    return p.hour * 60 + p.minute;
-  }
-  return date.getHours() * 60 + date.getMinutes();
+export function minutesSinceMidnight(date: Date = new Date()): number {
+  const p = getIstParts(date);
+  return p.hour * 60 + p.minute;
 }
 
 export function relativeTime(value: Date | string): string {
@@ -186,7 +183,7 @@ export function relativeTime(value: Date | string): string {
 }
 
 export function greeting(date: Date = new Date()): string {
-  const h = date.getHours();
+  const { hour: h } = getIstParts(date);
   if (h < 12) return "Good morning";
   if (h < 17) return "Good afternoon";
   return "Good evening";
