@@ -145,13 +145,14 @@ export const WORKLOG_STATUS = ["SUBMITTED", "REVIEWED", "FLAGGED"] as const;
 // Tasks
 // ---------------------------------------------------------------------------
 
-export const TASK_STATUS = ["TODO", "IN_PROGRESS", "SUBMITTED", "DONE", "BLOCKED"] as const;
+export const TASK_STATUS = ["TODO", "IN_PROGRESS", "SUBMITTED", "OVERDUE", "DONE", "BLOCKED"] as const;
 export type TaskStatus = (typeof TASK_STATUS)[number];
 
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   TODO: "To do",
   IN_PROGRESS: "In progress",
   SUBMITTED: "Submitted",
+  OVERDUE: "Overdue",
   DONE: "Done",
   BLOCKED: "Blocked",
 };

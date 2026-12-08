@@ -70,7 +70,14 @@ export function WorklogEditor({
 
     try {
       const cached = localStorage.getItem(`kup-worklog-draft-${base.date}`);
-      if (cached) setDraft({ ...base, ...JSON.parse(cached) });
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        setDraft({
+          ...base,
+          ...parsed,
+          taskId: base.taskId ?? parsed.taskId ?? null,
+        });
+      }
     } catch {
       /* a corrupt draft is not worth surfacing to the user */
     }

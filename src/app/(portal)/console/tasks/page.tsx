@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { filterOptions } from "@/lib/queries";
 import { toDayKey } from "@/lib/dates";
 import { markSectionViewed } from "@/lib/badge-tracking";
+import { syncOverdueTasks } from "@/lib/task-sync";
 
 import { TaskConsole, type Candidate, type ConsoleTaskRow } from "./TaskConsole";
 
@@ -19,6 +20,7 @@ export default async function ConsoleTasksPage() {
   const user = await requireUser();
   await markSectionViewed(user.id, "console_tasks");
   const today = toDayKey();
+  await syncOverdueTasks();
 
   const [tasks, students, options] = await Promise.all([
     prisma.task.findMany({
@@ -29,6 +31,10 @@ export default async function ConsoleTasksPage() {
         dueDate: true, points: true, createdAt: true,
         assignee: { select: { id: true, name: true, rollNo: true, domain: true, year: true } },
         author: { select: { name: true } },
+        attachments: {
+          orderBy: { createdAt: "asc" },
+          select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
+        },
       },
     }),
     prisma.user.findMany({
@@ -50,6 +56,7 @@ export default async function ConsoleTasksPage() {
     createdAt: task.createdAt.toISOString(),
     assignee: task.assignee,
     authorName: task.author.name,
+    attachments: task.attachments,
   }));
 
   const candidates: Candidate[] = students;
@@ -57,7 +64,9 @@ export default async function ConsoleTasksPage() {
   const open = rows.filter((t) => t.status !== "DONE").length;
   const awaitingSignOff = rows.filter((t) => t.status === "SUBMITTED").length;
   const blocked = rows.filter((t) => t.status === "BLOCKED").length;
-  const overdue = rows.filter((t) => t.status !== "DONE" && t.dueDate && t.dueDate < today).length;
+  const overdue = rows.filter(
+    (t) => t.status === "OVERDUE" || (t.status !== "DONE" && t.status !== "SUBMITTED" && Boolean(t.dueDate && t.dueDate < today))
+  ).length;
 
   return (
     <div>

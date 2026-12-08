@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
-import { requireUser } from "@/lib/auth";
+import { requirePortalModule } from "@/lib/auth";
 import { calculateUserRewardScore, getUserRewardSummary } from "@/lib/rewards-engine";
 import { RewardsClient } from "./RewardsClient";
 
@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Reward Points" };
 export const dynamic = "force-dynamic";
 
 export default async function RewardsPage() {
-  const user = await requireUser();
+  const user = await requirePortalModule("/rewards");
 
   // Check if disabled via portalNavDisabled
   const disabledList = (user.portalNavDisabled || "")

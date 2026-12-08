@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 
 import { PageHeader } from "@/components/shell/PageHeader";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
-import { requireUser } from "@/lib/auth";
+import { requirePortalModule } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { toDayKey } from "@/lib/dates";
 import { markSectionViewed } from "@/lib/badge-tracking";
+import { syncOverdueTasks } from "@/lib/task-sync";
 
 import { TasksClient, type TaskRow } from "./TasksClient";
 
@@ -13,9 +14,10 @@ export const metadata: Metadata = { title: "Tasks" };
 export const dynamic = "force-dynamic";
 
 export default async function TasksPage() {
-  const user = await requireUser();
+  const user = await requirePortalModule("/tasks");
   await markSectionViewed(user.id, "tasks");
   const today = toDayKey();
+  await syncOverdueTasks(user.id);
 
   const tasks = await prisma.task.findMany({
     where: { assigneeId: user.id },
@@ -30,6 +32,10 @@ export default async function TasksPage() {
       points: true,
       createdAt: true,
       author: { select: { name: true } },
+      attachments: {
+        orderBy: { createdAt: "asc" },
+        select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
+      },
     },
   });
 
@@ -43,11 +49,14 @@ export default async function TasksPage() {
     points: task.points,
     createdAt: task.createdAt.toISOString(),
     authorName: task.author.name,
+    attachments: task.attachments,
   }));
 
   const done = rows.filter((t) => t.status === "DONE");
   const open = rows.filter((t) => t.status !== "DONE");
-  const overdue = open.filter((t) => t.dueDate && t.dueDate < today);
+  const overdue = open.filter(
+    (t) => t.status === "OVERDUE" || (t.status !== "SUBMITTED" && t.dueDate && t.dueDate < today)
+  );
   const earned = done.reduce((sum, t) => sum + t.points, 0);
 
   return (
@@ -97,7 +106,7 @@ export default async function TasksPage() {
         </div>
       </div>
 
-      <TasksClient tasks={rows} />
+      <TasksClient tasks={rows} today={today} />
     </div>
   );
 }

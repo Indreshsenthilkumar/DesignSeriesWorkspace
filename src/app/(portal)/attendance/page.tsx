@@ -5,7 +5,7 @@ import {
   type AttendanceHistoryRecord,
   type AttendanceHistoryStats,
 } from "@/components/features/AttendanceHistoryView";
-import { requireUser } from "@/lib/auth";
+import { requirePortalModule } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ATTENDANCE_CUTOFF_MINUTES } from "@/lib/constants";
 import { minutesSinceMidnight, toDayKey } from "@/lib/dates";
@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "Missed OTP Attendance History" };
 export const dynamic = "force-dynamic";
 
 export default async function AttendancePage() {
-  const user = await requireUser();
+  const user = await requirePortalModule("/attendance");
   const today = toDayKey();
 
   const [summary, userRecords, activeLeaves] = await Promise.all([

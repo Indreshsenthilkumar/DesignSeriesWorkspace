@@ -205,19 +205,42 @@ export const CONSOLE_NAV: NavItem[] = [
   },
 ];
 
+export function parseDisabledPortalModules(disabledStr?: string | null): Set<string> {
+  if (!disabledStr) return new Set();
+  return new Set(
+    disabledStr
+      .split(",")
+      .map((s) => s.trim().toLowerCase().replace(/^\//, ""))
+      .filter(Boolean)
+  );
+}
+
+/** True if a given My Portal module href (e.g. "/notes") is enabled for this user. */
+export function isPortalModuleEnabled(
+  disabledStr: string | null | undefined,
+  href: string
+): boolean {
+  const disabled = parseDisabledPortalModules(disabledStr);
+  if (disabled.size === 0) return true;
+  const key = href.replace(/^\//, "").toLowerCase();
+  return !disabled.has(key) && !disabled.has(href.toLowerCase());
+}
+
 /** Filter My Portal navigation items based on portalNavDisabled string. */
 export function studentNavFor(disabledStr?: string | null): NavItem[] {
-  if (!disabledStr) return STUDENT_NAV;
-  const disabledList = disabledStr
-    .split(",")
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
-  if (disabledList.length === 0) return STUDENT_NAV;
+  const disabled = parseDisabledPortalModules(disabledStr);
+  if (disabled.size === 0) return STUDENT_NAV;
 
   return STUDENT_NAV.filter((item) => {
     const itemKey = item.href.replace(/^\//, "").toLowerCase();
-    return !disabledList.includes(itemKey) && !disabledList.includes(item.href.toLowerCase());
+    return !disabled.has(itemKey) && !disabled.has(item.href.toLowerCase());
   });
+}
+
+/** First enabled My Portal route for redirects, or null if all are disabled. */
+export function firstEnabledPortalHref(disabledStr?: string | null): string | null {
+  const nav = studentNavFor(disabledStr);
+  return nav[0]?.href ?? null;
 }
 
 /** Console items this specific user may see. */

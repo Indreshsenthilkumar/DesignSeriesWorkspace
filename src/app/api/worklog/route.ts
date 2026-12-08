@@ -73,12 +73,14 @@ export const POST = handler(async (request: Request) => {
 
   // Only accept a task the student actually owns.
   let taskId: string | null = null;
+  let linkedTask: { id: string; status: string; title: string } | null = null;
   if (data.taskId) {
     const task = await prisma.task.findFirst({
       where: { id: data.taskId, assigneeId: user.id },
-      select: { id: true },
+      select: { id: true, status: true, title: true },
     });
     taskId = task?.id ?? null;
+    linkedTask = task;
   }
 
   const worklog = await prisma.worklog.upsert({
@@ -113,6 +115,21 @@ export const POST = handler(async (request: Request) => {
       reviewedAt: null,
     },
   });
+
+  // Automatically move the linked task to SUBMITTED when a worklog is submitted with it.
+  if (linkedTask && linkedTask.status !== "DONE" && linkedTask.status !== "SUBMITTED") {
+    await prisma.task.update({
+      where: { id: linkedTask.id },
+      data: { status: "SUBMITTED" },
+    });
+    await audit(user.id, "TASK_STATUS", "Task", linkedTask.id, {
+      assigneeId: user.id,
+      title: linkedTask.title,
+      previousStatus: linkedTask.status,
+      newStatus: "SUBMITTED",
+      viaWorklogId: worklog.id,
+    });
+  }
 
   // Points only on first submission for that date.
   if (!existing) {
@@ -161,7 +178,15 @@ export const PATCH = handler(async (request: Request) => {
 
   const worklog = await prisma.worklog.findUnique({
     where: { id },
-    select: { id: true, userId: true, date: true, status: true, mentorRemark: true },
+    select: {
+      id: true,
+      userId: true,
+      date: true,
+      status: true,
+      mentorRemark: true,
+      taskId: true,
+      task: { select: { id: true, title: true, status: true, assigneeId: true, points: true } },
+    },
   });
   if (!worklog) return fail("That worklog no longer exists.", 404);
 
@@ -174,6 +199,35 @@ export const PATCH = handler(async (request: Request) => {
       reviewedAt: new Date(),
     },
   });
+
+  // If the admin signs off (REVIEWED) a worklog that links a task, mark that task DONE
+  // and award its points once (matching the manual task sign-off rule).
+  if (status === "REVIEWED" && worklog.task && worklog.task.status !== "DONE") {
+    const task = worklog.task;
+    await prisma.task.update({
+      where: { id: task.id },
+      data: { status: "DONE", completedAt: new Date() },
+    });
+
+    if (task.assigneeId) {
+      const points = task.points || REWARD_RULES.taskCompletedBase;
+      await prisma.$transaction([
+        prisma.rewardEntry.create({
+          data: { userId: task.assigneeId, points, reason: `Task completed: ${task.title}`, source: "TASK" },
+        }),
+        prisma.user.update({ where: { id: task.assigneeId }, data: { rewardPoints: { increment: points } } }),
+      ]);
+    }
+
+    await audit(reviewer.id, "TASK_STATUS", "Task", task.id, {
+      assigneeId: task.assigneeId,
+      title: task.title,
+      previousStatus: task.status,
+      newStatus: "DONE",
+      viaWorklogReviewId: id,
+      actorRole: reviewer.role,
+    });
+  }
 
   await audit(reviewer.id, "WORKLOG_REVIEW", "Worklog", id, {
     userId: worklog.userId,

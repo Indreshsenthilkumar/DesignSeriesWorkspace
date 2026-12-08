@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/Badge";
 import { ROLE_LABEL, type Role } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { formatDay } from "@/lib/dates";
+import { isPortalModuleEnabled } from "@/lib/nav";
 import type { ShellUser } from "./AppShell";
 
 export type SearchCategory =
@@ -183,6 +184,10 @@ export function GmailMobileSearch({
   }, [query, category, active]);
 
   const handleSelectHit = (href: string) => {
+    const basePath = href.split("?")[0].split("#")[0];
+    if (!basePath.startsWith("/console") && basePath !== "/support" && !isPortalModuleEnabled(user.portalNavDisabled, basePath)) {
+      return;
+    }
     setActive(false);
     router.push(href);
   };
@@ -228,27 +233,35 @@ export function GmailMobileSearch({
           </button>
 
           {/* Notifications Bell */}
-          <Link
-            href="/announcements"
-            aria-label="Announcements"
-            className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-inset)]"
-          >
-            <Icon name="bell" className="h-4 w-4" />
-            {unreadAnnouncements > 0 ? (
-              <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-[var(--color-brand-red)] px-1 text-[9px] font-bold text-white">
-                {unreadAnnouncements > 9 ? "9+" : unreadAnnouncements}
-              </span>
-            ) : null}
-          </Link>
+          {isPortalModuleEnabled(user.portalNavDisabled, "/announcements") ? (
+            <Link
+              href="/announcements"
+              aria-label="Announcements"
+              className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-inset)]"
+            >
+              <Icon name="bell" className="h-4 w-4" />
+              {unreadAnnouncements > 0 ? (
+                <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-[var(--color-brand-red)] px-1 text-[9px] font-bold text-white">
+                  {unreadAnnouncements > 9 ? "9+" : unreadAnnouncements}
+                </span>
+              ) : null}
+            </Link>
+          ) : null}
 
-          {/* User Profile Avatar: Direct link to Profile & Settings */}
-          <Link
-            href="/profile"
-            aria-label="My Profile"
-            className="shrink-0 flex items-center justify-center transition-transform active:scale-90 hover:opacity-90 cursor-pointer"
-          >
-            <Avatar name={user.name} seed={user.id} size={30} />
-          </Link>
+          {/* User Profile Avatar */}
+          {isPortalModuleEnabled(user.portalNavDisabled, "/profile") ? (
+            <Link
+              href="/profile"
+              aria-label="My Profile"
+              className="shrink-0 flex items-center justify-center transition-transform active:scale-90 hover:opacity-90 cursor-pointer"
+            >
+              <Avatar name={user.name} seed={user.id} size={30} />
+            </Link>
+          ) : (
+            <div className="shrink-0 flex items-center justify-center">
+              <Avatar name={user.name} seed={user.id} size={30} />
+            </div>
+          )}
         </div>
       </div>
 
@@ -549,7 +562,9 @@ export function GmailMobileSearch({
                     Quick Shortcuts
                   </h3>
                   <div className="mt-2 grid grid-cols-1 gap-1.5">
-                    {QUICK_SHORTCUTS.map((item) => (
+                    {QUICK_SHORTCUTS.filter((item) =>
+                      item.href === "/support" || isPortalModuleEnabled(user.portalNavDisabled, item.href)
+                    ).map((item) => (
                       <div
                         key={item.href}
                         onClick={() => handleSelectHit(item.href)}

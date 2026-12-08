@@ -64,7 +64,23 @@ export default async function ConsoleWorklogsPage({
       select: {
         id: true, date: true, s1: true, s2: true, s3: true, s4: true, s5: true,
         status: true, mentorRemark: true,
-        task: { select: { title: true } },
+        task: {
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            status: true,
+            priority: true,
+            dueDate: true,
+            points: true,
+            createdAt: true,
+            author: { select: { name: true } },
+            attachments: {
+              orderBy: { createdAt: "asc" },
+              select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
+            },
+          },
+        },
         user: { select: { id: true, name: true, rollNo: true, domain: true, year: true } },
       },
     }),
@@ -90,6 +106,20 @@ export default async function ConsoleWorklogsPage({
     status: log.status,
     mentorRemark: log.mentorRemark,
     taskTitle: log.task?.title ?? null,
+    task: log.task
+      ? {
+          id: log.task.id,
+          title: log.task.title,
+          description: log.task.description,
+          status: log.task.status,
+          priority: log.task.priority,
+          dueDate: log.task.dueDate,
+          points: log.task.points,
+          createdAt: log.task.createdAt.toISOString(),
+          authorName: log.task.author.name,
+          attachments: log.task.attachments,
+        }
+      : null,
     student: log.user,
   }));
 
@@ -107,6 +137,23 @@ export default async function ConsoleWorklogsPage({
       select: {
         id: true, date: true, s1: true, s2: true, s3: true, s4: true, s5: true,
         status: true, mentorRemark: true,
+        task: {
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            status: true,
+            priority: true,
+            dueDate: true,
+            points: true,
+            createdAt: true,
+            author: { select: { name: true } },
+            attachments: {
+              orderBy: { createdAt: "asc" },
+              select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
+            },
+          },
+        },
         user: { select: { id: true, name: true, rollNo: true, role: true, domain: true, year: true } },
       },
       orderBy: { date: "asc" },
@@ -155,6 +202,20 @@ export default async function ConsoleWorklogsPage({
         s4: l.s4,
         s5: l.s5,
         mentorRemark: l.mentorRemark,
+        task: l.task
+          ? {
+              id: l.task.id,
+              title: l.task.title,
+              description: l.task.description,
+              status: l.task.status,
+              priority: l.task.priority,
+              dueDate: l.task.dueDate,
+              points: l.task.points,
+              createdAt: l.task.createdAt.toISOString(),
+              authorName: l.task.author.name,
+              attachments: l.task.attachments,
+            }
+          : null,
       };
     }
 

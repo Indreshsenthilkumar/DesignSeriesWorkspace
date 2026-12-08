@@ -1,15 +1,20 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { Badge, StatusBadge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
+import { Button, LinkButton } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
+import {
+  TaskAttachmentsList,
+  type TaskAttachmentItem,
+} from "@/components/features/TaskAttachmentsList";
 import { TASK_STATUS_LABEL, type TaskStatus } from "@/lib/constants";
 import { formatDay, toDayKey } from "@/lib/dates";
 import { cn } from "@/lib/utils";
@@ -24,6 +29,7 @@ export type TaskRow = {
   points: number;
   createdAt: string;
   authorName: string;
+  attachments?: TaskAttachmentItem[];
 };
 
 function formatAssignedDay(iso: string, style: "short" | "medium" | "long" = "short"): string {
@@ -41,27 +47,33 @@ const COLUMNS: Array<{ status: TaskStatus; tone: "slate" | "blue" | "amber" | "g
   { status: "DONE", tone: "green" },
 ];
 
-export function TasksClient({ tasks }: { tasks: TaskRow[] }) {
+export function TasksClient({ tasks, today: initialToday }: { tasks: TaskRow[]; today?: string }) {
   const router = useRouter();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const [view, setView] = useState<"board" | "list">("board");
-  const [filter, setFilter] = useState<"all" | "open" | "overdue">("open");
+  const [filter, setFilter] = useState<"all" | "open" | "submitted" | "overdue">("open");
   const [mobileColumn, setMobileColumn] = useState<string>("ALL");
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [submittedPromptTask, setSubmittedPromptTask] = useState<TaskRow | null>(null);
 
   const selectedTask = useMemo(
     () => (selectedTaskId ? tasks.find((t) => t.id === selectedTaskId) ?? null : null),
     [tasks, selectedTaskId]
   );
 
-  const today = toDayKey();
+  const today = initialToday || toDayKey();
+  const getWorklogTargetDate = (task: TaskRow) =>
+    task.dueDate && task.dueDate <= today ? task.dueDate : today;
+  const getWorklogHref = (task: TaskRow) =>
+    `/worklog?write=1&taskId=${encodeURIComponent(task.id)}&date=${encodeURIComponent(getWorklogTargetDate(task))}`;
+  const isOverdueTask = (t: TaskRow) =>
+    t.status === "OVERDUE" || (t.status !== "DONE" && t.status !== "SUBMITTED" && Boolean(t.dueDate && t.dueDate < today));
 
   const filtered = useMemo(() => {
     if (filter === "all") return tasks;
-    if (filter === "overdue") {
-      return tasks.filter((t) => t.status !== "DONE" && t.dueDate && t.dueDate < today);
-    }
+    if (filter === "submitted") return tasks.filter((t) => t.status === "SUBMITTED");
+    if (filter === "overdue") return tasks.filter(isOverdueTask);
     return tasks.filter((t) => t.status !== "DONE");
   }, [tasks, filter, today]);
 
@@ -82,8 +94,13 @@ export function TasksClient({ tasks }: { tasks: TaskRow[] }) {
 
       toast.success(
         `Moved to ${TASK_STATUS_LABEL[status].toLowerCase()}`,
-        status === "SUBMITTED" ? "Your mentor will review and close it." : undefined
+        status === "SUBMITTED" ? "Your mentor will review it — submit a linked worklog next." : undefined
       );
+      if (status === "SUBMITTED") {
+        setSubmittedPromptTask(task);
+      } else if (submittedPromptTask?.id === task.id) {
+        setSubmittedPromptTask(null);
+      }
       router.refresh();
     } catch {
       toast.error("Network problem", "The task was not updated.");
@@ -92,13 +109,15 @@ export function TasksClient({ tasks }: { tasks: TaskRow[] }) {
     }
   };
 
-  const overdueCount = tasks.filter((t) => t.status !== "DONE" && t.dueDate && t.dueDate < today).length;
+  const overdueCount = tasks.filter(isOverdueTask).length;
+  const submittedCount = tasks.filter((t) => t.status === "SUBMITTED").length;
 
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Segment value={filter} onChange={setFilter} options={[
           { key: "open", label: `Open (${tasks.filter((t) => t.status !== "DONE").length})` },
+          { key: "submitted", label: `Submitted (${submittedCount})` },
           { key: "overdue", label: `Overdue (${overdueCount})` },
           { key: "all", label: `All (${tasks.length})` },
         ]} />
@@ -108,6 +127,45 @@ export function TasksClient({ tasks }: { tasks: TaskRow[] }) {
           <ViewButton active={view === "list"} onClick={() => setView("list")} icon="menu" label="List" />
         </div>
       </div>
+
+      {submittedPromptTask ? (
+        <div
+          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 animate-rise"
+          style={{
+            borderColor: "color-mix(in srgb, var(--color-brand-blue) 35%, transparent)",
+            background: "color-mix(in srgb, var(--color-brand-blue) 8%, var(--surface-raised))",
+          }}
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <span
+              className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full text-white"
+              style={{ background: "var(--color-brand-blue)" }}
+            >
+              <Icon name="clipboard" className="h-3.5 w-3.5" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[13px] font-bold text-[var(--text-strong)]">
+                Task submitted! Log your worklog for {formatDay(getWorklogTargetDate(submittedPromptTask), "medium")}
+              </p>
+              <p className="text-[12px] text-[var(--text-muted)] truncate">
+                Pre-link &ldquo;{submittedPromptTask.title}&rdquo; directly inside your worklog for this task date.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <LinkButton href={getWorklogHref(submittedPromptTask)} size="sm" icon="clipboard">
+              Submit worklog
+            </LinkButton>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="close"
+              onClick={() => setSubmittedPromptTask(null)}
+              aria-label="Dismiss shortcut"
+            />
+          </div>
+        </div>
+      ) : null}
 
       {filtered.length === 0 ? (
         <EmptyState
@@ -137,7 +195,7 @@ export function TasksClient({ tasks }: { tasks: TaskRow[] }) {
             </button>
             {COLUMNS.map((col) => {
               const colCount = filtered.filter(
-                (t) => t.status === col.status || (col.status === "TODO" && t.status === "BLOCKED")
+                (t) => t.status === col.status || (col.status === "TODO" && (t.status === "BLOCKED" || t.status === "OVERDUE"))
               ).length;
               return (
                 <button
@@ -161,8 +219,11 @@ export function TasksClient({ tasks }: { tasks: TaskRow[] }) {
             {COLUMNS.map((column) => {
               const isHiddenOnMobile = mobileColumn !== "ALL" && mobileColumn !== column.status;
               const items = filtered.filter((t) => t.status === column.status);
-              const blocked = column.status === "TODO" ? filtered.filter((t) => t.status === "BLOCKED") : [];
-              const all = [...items, ...blocked];
+              const extra =
+                column.status === "TODO"
+                  ? filtered.filter((t) => t.status === "BLOCKED" || t.status === "OVERDUE")
+                  : [];
+              const all = [...extra, ...items];
 
               return (
                 <div
@@ -210,7 +271,8 @@ export function TasksClient({ tasks }: { tasks: TaskRow[] }) {
         <Card padded={false}>
           <ul>
             {filtered.map((task, index) => {
-              const overdue = task.status !== "DONE" && task.dueDate && task.dueDate < today;
+              const overdue =
+    task.status === "OVERDUE" || (task.status !== "DONE" && task.status !== "SUBMITTED" && task.dueDate && task.dueDate < today);
               return (
                 <li
                   key={task.id}
@@ -245,6 +307,15 @@ export function TasksClient({ tasks }: { tasks: TaskRow[] }) {
                       <span>{task.points} pts</span>
                       <span>·</span>
                       <span>{task.authorName}</span>
+                      {task.attachments && task.attachments.length > 0 ? (
+                        <>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1 font-medium text-[var(--text-muted)]">
+                            <Icon name="link" className="h-3 w-3" />
+                            {task.attachments.length} {task.attachments.length === 1 ? "file" : "files"}
+                          </span>
+                        </>
+                      ) : null}
                     </div>
                   </div>
                   <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
@@ -258,7 +329,7 @@ export function TasksClient({ tasks }: { tasks: TaskRow[] }) {
                     >
                       View
                     </Button>
-                    <TaskActions task={task} busy={busy === task.id} onMove={move} />
+                    <TaskActions task={task} today={today} busy={busy === task.id} onMove={move} />
                   </div>
                 </li>
               );
@@ -295,7 +366,8 @@ function TaskCard({
   onSelect: () => void;
   today: string;
 }) {
-  const overdue = task.status !== "DONE" && task.dueDate && task.dueDate < today;
+  const overdue =
+    task.status === "OVERDUE" || (task.status !== "DONE" && task.status !== "SUBMITTED" && task.dueDate && task.dueDate < today);
 
   return (
     <article
@@ -315,7 +387,7 @@ function TaskCard({
         <h3 className="text-[13px] font-semibold leading-snug break-words" style={{ color: "var(--text-strong)" }}>
           {task.title}
         </h3>
-        {task.status === "BLOCKED" ? <StatusBadge status="BLOCKED" /> : null}
+        {task.status === "BLOCKED" || task.status === "OVERDUE" ? <StatusBadge status={task.status} /> : null}
       </div>
 
       {task.description ? (
@@ -345,10 +417,15 @@ function TaskCard({
           {overdue ? "Overdue · " : "Due: "}
           {task.dueDate ? formatDay(task.dueDate, "short") : "None"}
         </Badge>
+        {task.attachments && task.attachments.length > 0 ? (
+          <Badge tone="blue" icon="link">
+            {task.attachments.length} {task.attachments.length === 1 ? "file" : "files"}
+          </Badge>
+        ) : null}
       </div>
 
       <div className="mt-3" onClick={(e) => e.stopPropagation()}>
-        <TaskActions task={task} busy={busy} onMove={onMove} block />
+        <TaskActions task={task} today={today} busy={busy} onMove={onMove} block />
       </div>
     </article>
   );
@@ -367,7 +444,8 @@ function TaskDetailModal({
   onClose: () => void;
   onMove: (task: TaskRow, status: TaskStatus) => void;
 }) {
-  const overdue = task.status !== "DONE" && task.dueDate && task.dueDate < today;
+  const overdue =
+    task.status === "OVERDUE" || (task.status !== "DONE" && task.status !== "SUBMITTED" && task.dueDate && task.dueDate < today);
 
   return (
     <Modal
@@ -380,7 +458,7 @@ function TaskDetailModal({
           <Button variant="secondary" onClick={onClose} disabled={busy}>
             Close
           </Button>
-          <TaskActions task={task} busy={busy} onMove={onMove} />
+          <TaskActions task={task} today={today} busy={busy} onMove={onMove} />
         </>
       }
     >
@@ -449,6 +527,8 @@ function TaskDetailModal({
             {task.description || "No additional description was provided for this task."}
           </div>
         </div>
+
+        <TaskAttachmentsList attachments={task.attachments} />
       </div>
     </Modal>
   );
@@ -456,15 +536,20 @@ function TaskDetailModal({
 
 function TaskActions({
   task,
+  today,
   busy,
   onMove,
   block = false,
 }: {
   task: TaskRow;
+  today: string;
   busy: boolean;
   onMove: (task: TaskRow, status: TaskStatus) => void;
   block?: boolean;
 }) {
+  const worklogDate = task.dueDate && task.dueDate <= today ? task.dueDate : today;
+  const worklogHref = `/worklog?write=1&taskId=${encodeURIComponent(task.id)}&date=${encodeURIComponent(worklogDate)}`;
+
   if (task.status === "DONE") {
     return (
       <span className="flex items-center gap-1.5 text-[11.5px] font-semibold" style={{ color: "var(--color-brand-green)" }}>
@@ -475,22 +560,40 @@ function TaskActions({
   }
 
   const next: TaskStatus =
-    task.status === "TODO" ? "IN_PROGRESS" : task.status === "IN_PROGRESS" ? "SUBMITTED" : "IN_PROGRESS";
+    task.status === "TODO"
+      ? "IN_PROGRESS"
+      : task.status === "IN_PROGRESS" || task.status === "OVERDUE"
+        ? "SUBMITTED"
+        : "IN_PROGRESS";
   const label =
     task.status === "TODO"
       ? "Start"
-      : task.status === "IN_PROGRESS"
+      : task.status === "IN_PROGRESS" || task.status === "OVERDUE"
         ? block
           ? "Submit review"
           : "Submit for review"
         : "Resume";
 
   return (
-    <div className={cn("flex items-center gap-1.5", block && "w-full")}>
+    <div className={cn("flex items-center gap-1.5", block && "w-full flex-wrap")}>
+      {task.status === "SUBMITTED" ? (
+        <Link
+          href={worklogHref}
+          className={cn(
+            "inline-flex h-8 items-center justify-center gap-1.5 rounded-[10px] px-3 text-[12px] font-semibold text-white transition-opacity hover:opacity-95 whitespace-nowrap",
+            block && "flex-1"
+          )}
+          style={{ background: "var(--color-brand-blue)" }}
+          title={`Submit worklog for ${formatDay(worklogDate, "medium")}`}
+        >
+          <Icon name="clipboard" className="h-3.5 w-3.5" />
+          Submit worklog
+        </Link>
+      ) : null}
       <Button
         size="sm"
         variant="secondary"
-        block={block}
+        block={block && task.status !== "SUBMITTED"}
         loading={busy}
         className="whitespace-nowrap"
         onClick={() => onMove(task, next)}

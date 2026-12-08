@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/ui/Badge";
 import { Field, Textarea } from "@/components/ui/Field";
 import { useToast } from "@/components/ui/Toast";
+import { LinkedTaskDetailModal, type ReviewTaskInfo } from "./WorklogReview";
 
 const QUICK_REMARKS = [
   "Good detail — keep logging the blockers too.",
@@ -48,6 +49,7 @@ export type GridRow = {
       s4: string;
       s5: string;
       mentorRemark: string;
+      task?: ReviewTaskInfo | null;
     }
   >;
   leaves?: Record<string, GridLeaveInfo>;
@@ -652,7 +654,7 @@ export function WorklogMonthlyGrid({
                                 leave,
                               })
                             }
-                            className="mx-auto flex h-7 w-7 items-center justify-center rounded-[6px] transition-all hover:scale-105 active:scale-95"
+                            className="relative mx-auto flex h-7 w-7 items-center justify-center rounded-[6px] transition-all hover:scale-105 active:scale-95"
                             style={{
                               background: cellBg,
                               border: cellBorder,
@@ -662,7 +664,7 @@ export function WorklogMonthlyGrid({
                             }}
                             title={
                               leave && log
-                                ? `${row.name} — ${formatDay(day, "medium")} · Approved Leave (${leave.leaveType}: ${leave.windowLabel}) · Worklog: ${log.status}`
+                                ? `${row.name} — ${formatDay(day, "medium")} · Approved Leave (${leave.leaveType}: ${leave.windowLabel}) · Worklog: ${log.status}${log.task ? ` · Task: ${log.task.title}` : ""}`
                                 : leave
                                   ? `${row.name} — ${formatDay(day, "medium")} · Approved Leave (${leave.leaveType}: ${leave.windowLabel})`
                                   : log
@@ -672,7 +674,7 @@ export function WorklogMonthlyGrid({
                                           : log.status === "FLAGGED"
                                           ? "Flagged"
                                           : "Submitted"
-                                      })`
+                                      })${log.task ? ` · Task: ${log.task.title}` : ""}`
                                     : isSun
                                       ? "Sunday"
                                       : isFuture
@@ -681,6 +683,12 @@ export function WorklogMonthlyGrid({
                             }
                           >
                             {iconEl}
+                            {log?.task ? (
+                              <span
+                                aria-hidden
+                                className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#1a73e8] ring-1 ring-white dark:ring-slate-900"
+                              />
+                            ) : null}
                           </button>
                         </td>
                       );
@@ -802,6 +810,17 @@ function LogDetailModal({
   onReview: (status: "SUBMITTED" | "REVIEWED" | "FLAGGED", remark: string) => void;
 }) {
   const [remark, setRemark] = useState(log?.mentorRemark || "");
+  const [taskModalOpen, setTaskModalOpen] = useState(false);
+
+  if (taskModalOpen && log?.task) {
+    return (
+      <LinkedTaskDetailModal
+        task={log.task}
+        student={{ name: studentName, rollNo, domain }}
+        onClose={() => setTaskModalOpen(false)}
+      />
+    );
+  }
 
   return (
     <Modal
@@ -893,6 +912,27 @@ function LogDetailModal({
                 </span>
               ) : null}
             </div>
+
+            {log.task ? (
+              <button
+                type="button"
+                onClick={() => setTaskModalOpen(true)}
+                className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-brand-blue)]/35 bg-[var(--color-brand-blue-050)] px-3.5 py-2.5 text-left transition-colors hover:border-[var(--color-brand-blue)] dark:bg-blue-950/35 cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--color-brand-blue)]">
+                    Linked Task
+                  </span>
+                  <p className="truncate text-[13.5px] font-semibold" style={{ color: "var(--text-strong)" }}>
+                    {log.task.title}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <StatusBadge status={log.task.status} />
+                  <span className="text-[11.5px] font-semibold text-[var(--color-brand-blue)]">View</span>
+                </div>
+              </button>
+            ) : null}
 
             <dl className="flex flex-col gap-2.5">
               {WORKLOG_SLOTS.map((slot) => {

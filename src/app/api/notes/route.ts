@@ -4,6 +4,7 @@ import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { NOTE_COLORS } from "@/lib/constants";
+import { isPortalModuleEnabled } from "@/lib/nav";
 
 /**
  * Notes are private by construction: every query is scoped to the signed-in
@@ -18,6 +19,9 @@ const createSchema = z.object({
 
 export const POST = handler(async (request: Request) => {
   const user = await requireApiUser();
+  if (!isPortalModuleEnabled(user.portalNavDisabled, "/notes")) {
+    return fail("Notes section is disabled for your account.", 403);
+  }
   const data = createSchema.parse(await request.json());
 
   const note = await prisma.note.create({
@@ -42,6 +46,9 @@ const updateSchema = z.object({
 
 export const PATCH = handler(async (request: Request) => {
   const user = await requireApiUser();
+  if (!isPortalModuleEnabled(user.portalNavDisabled, "/notes")) {
+    return fail("Notes section is disabled for your account.", 403);
+  }
   const { id, ...changes } = updateSchema.parse(await request.json());
 
   const existing = await prisma.note.findFirst({
@@ -80,6 +87,9 @@ export const PATCH = handler(async (request: Request) => {
 
 export const DELETE = handler(async (request: Request) => {
   const user = await requireApiUser();
+  if (!isPortalModuleEnabled(user.portalNavDisabled, "/notes")) {
+    return fail("Notes section is disabled for your account.", 403);
+  }
   const { id } = z.object({ id: z.string().min(1) }).parse(await request.json());
 
   const existing = await prisma.note.findFirst({

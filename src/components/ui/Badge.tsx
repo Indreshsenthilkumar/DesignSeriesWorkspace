@@ -23,6 +23,7 @@ export const STATUS_TONE: Record<string, Tone> = {
   // Tasks
   TODO: "slate",
   IN_PROGRESS: "blue",
+  OVERDUE: "red",
   DONE: "green",
   BLOCKED: "red",
   // PS Slots & Legacy Passes

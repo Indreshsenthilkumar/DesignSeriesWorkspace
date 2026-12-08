@@ -7,8 +7,9 @@ import { Badge } from "@/components/ui/Badge";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
 import { ProgressRing } from "@/components/ui/Progress";
-import { requireUser } from "@/lib/auth";
+import { requirePortalModule } from "@/lib/auth";
 import { ROLE_LABEL, type Role } from "@/lib/constants";
+import { isPortalModuleEnabled } from "@/lib/nav";
 import { prisma } from "@/lib/prisma";
 import { attendanceSummary, leaderboardRank } from "@/lib/queries";
 import { matchesMentor } from "@/lib/leaves";
@@ -22,7 +23,7 @@ export const metadata: Metadata = { title: "Profile" };
 export const dynamic = "force-dynamic";
 
 export default async function ProfilePage() {
-  const user = await requireUser();
+  const user = await requirePortalModule("/profile");
 
   const [attendance, rank, exportSummary, exportJobs] = await Promise.all([
     attendanceSummary(user.id, { days: 30, joinedAt: user.createdAt }),
@@ -180,58 +181,79 @@ export default async function ProfilePage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
-              {/* Reward Points Tile */}
-              <Link
-                href="/rewards"
-                className="group flex flex-col justify-between rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-2.5 transition-all hover:border-[var(--color-brand-blue)] hover:shadow-xs active:scale-95"
-                title="View points history & score breakdown"
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[9.5px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                    Points
-                  </span>
-                  <Icon name="arrow-up-right" className="h-3 w-3 text-[var(--text-faint)] group-hover:text-[var(--color-brand-blue)] transition-colors" />
-                </div>
-                <p className="mt-1 text-[16px] font-bold text-[var(--text-strong)] tabular-nums leading-none">
-                  {user.rewardPoints} <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400">pts</span>
-                </p>
-              </Link>
+            {(() => {
+              const showRewards = isPortalModuleEnabled(user.portalNavDisabled, "/rewards");
+              const showLeaderboard = isPortalModuleEnabled(user.portalNavDisabled, "/leaderboard");
+              const showNotes = isPortalModuleEnabled(user.portalNavDisabled, "/notes");
+              const visibleCount = [showRewards, showLeaderboard, showNotes].filter(Boolean).length;
+              if (visibleCount === 0) return null;
+              return (
+                <div
+                  className={cn(
+                    "grid gap-2 sm:gap-2.5",
+                    visibleCount === 3
+                      ? "grid-cols-3"
+                      : visibleCount === 2
+                      ? "grid-cols-2"
+                      : "grid-cols-1"
+                  )}
+                >
+                  {showRewards ? (
+                    <Link
+                      href="/rewards"
+                      className="group flex flex-col justify-between rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-2.5 transition-all hover:border-[var(--color-brand-blue)] hover:shadow-xs active:scale-95"
+                      title="View points history & score breakdown"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[9.5px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                          Points
+                        </span>
+                        <Icon name="arrow-up-right" className="h-3 w-3 text-[var(--text-faint)] group-hover:text-[var(--color-brand-blue)] transition-colors" />
+                      </div>
+                      <p className="mt-1 text-[16px] font-bold text-[var(--text-strong)] tabular-nums leading-none">
+                        {user.rewardPoints} <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400">pts</span>
+                      </p>
+                    </Link>
+                  ) : null}
 
-              {/* Leaderboard Tile */}
-              <Link
-                href="/leaderboard"
-                className="group flex flex-col justify-between rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-2.5 transition-all hover:border-[var(--color-brand-blue)] hover:shadow-xs active:scale-95"
-                title="View cohort rankings"
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[9.5px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400">
-                    Rank
-                  </span>
-                  <Icon name="arrow-up-right" className="h-3 w-3 text-[var(--text-faint)] group-hover:text-[var(--color-brand-blue)] transition-colors" />
-                </div>
-                <p className="mt-1 text-[16px] font-bold text-[var(--text-strong)] tabular-nums leading-none">
-                  {rank ? `#${rank.position}` : "—"}
-                </p>
-              </Link>
+                  {showLeaderboard ? (
+                    <Link
+                      href="/leaderboard"
+                      className="group flex flex-col justify-between rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-2.5 transition-all hover:border-[var(--color-brand-blue)] hover:shadow-xs active:scale-95"
+                      title="View cohort rankings"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[9.5px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400">
+                          Rank
+                        </span>
+                        <Icon name="arrow-up-right" className="h-3 w-3 text-[var(--text-faint)] group-hover:text-[var(--color-brand-blue)] transition-colors" />
+                      </div>
+                      <p className="mt-1 text-[16px] font-bold text-[var(--text-strong)] tabular-nums leading-none">
+                        {rank ? `#${rank.position}` : "—"}
+                      </p>
+                    </Link>
+                  ) : null}
 
-              {/* Private Notes Tile */}
-              <Link
-                href="/notes"
-                className="group flex flex-col justify-between rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-2.5 transition-all hover:border-[var(--color-brand-blue)] hover:shadow-xs active:scale-95"
-                title="Open private scratchpad"
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--color-brand-blue)]">
-                    Notes
-                  </span>
-                  <Icon name="arrow-up-right" className="h-3 w-3 text-[var(--text-faint)] group-hover:text-[var(--color-brand-blue)] transition-colors" />
+                  {showNotes ? (
+                    <Link
+                      href="/notes"
+                      className="group flex flex-col justify-between rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-2.5 transition-all hover:border-[var(--color-brand-blue)] hover:shadow-xs active:scale-95"
+                      title="Open private scratchpad"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--color-brand-blue)]">
+                          Notes
+                        </span>
+                        <Icon name="arrow-up-right" className="h-3 w-3 text-[var(--text-faint)] group-hover:text-[var(--color-brand-blue)] transition-colors" />
+                      </div>
+                      <p className="mt-1 text-[13.5px] font-bold text-[var(--text-strong)] leading-none">
+                        Scratchpad
+                      </p>
+                    </Link>
+                  ) : null}
                 </div>
-                <p className="mt-1 text-[13.5px] font-bold text-[var(--text-strong)] leading-none">
-                  Scratchpad
-                </p>
-              </Link>
-            </div>
+              );
+            })()}
           </div>
         </div>
       </Card>

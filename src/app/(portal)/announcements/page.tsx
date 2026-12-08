@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { PageHeader } from "@/components/shell/PageHeader";
-import { requireUser } from "@/lib/auth";
+import { requirePortalModule } from "@/lib/auth";
 import { markSectionViewed } from "@/lib/badge-tracking";
 import { visibleNotifications } from "@/lib/queries";
 
@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Announcements" };
 export const dynamic = "force-dynamic";
 
 export default async function AnnouncementsPage() {
-  const user = await requireUser();
+  const user = await requirePortalModule("/announcements");
   const items = await visibleNotifications(user);
 
   await markSectionViewed(user.id, "announcements");

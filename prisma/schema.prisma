@@ -151,12 +151,26 @@ model Task {
   completedAt DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
-  assignee    User?     @relation("TaskAssignee", fields: [assigneeId], references: [id])
-  author      User      @relation("TaskAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  assignee    User?            @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  author      User             @relation("TaskAuthor", fields: [authorId], references: [id], onDelete: Cascade)
   worklogs    Worklog[]
+  attachments TaskAttachment[]
 
   @@index([assigneeId, status])
   @@index([status])
+}
+
+model TaskAttachment {
+  id        String   @id @default(cuid())
+  taskId    String
+  fileName  String
+  mimeType  String
+  sizeBytes Int
+  data      Bytes
+  createdAt DateTime @default(now())
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
 }
 
 model ActivityPass {

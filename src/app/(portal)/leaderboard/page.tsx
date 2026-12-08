@@ -7,7 +7,7 @@ import { Card, CardHeader } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
 import { ProgressBar } from "@/components/ui/Progress";
 import { TBody, TD, TH, THead, TR, Table, TableWrap } from "@/components/ui/Table";
-import { requireUser } from "@/lib/auth";
+import { requirePortalModule } from "@/lib/auth";
 import { REWARD_RULES } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
 import { leaderboard, leaderboardRank } from "@/lib/queries";
@@ -18,7 +18,7 @@ export const metadata: Metadata = { title: "Leaderboard" };
 export const dynamic = "force-dynamic";
 
 export default async function LeaderboardPage() {
-  const user = await requireUser();
+  const user = await requirePortalModule("/leaderboard");
 
   const [rows, rank, myLedger] = await Promise.all([
     leaderboard(60),

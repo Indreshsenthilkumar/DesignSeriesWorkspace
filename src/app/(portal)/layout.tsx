@@ -189,6 +189,7 @@ export default async function PortalLayout({ children }: { children: React.React
         year: user.year,
         rewardPoints: user.rewardPoints,
         mustChangePassword: user.mustChangePassword,
+        portalNavDisabled: user.portalNavDisabled,
       }}
       studentNav={studentNav}
       consoleNav={consoleNav}

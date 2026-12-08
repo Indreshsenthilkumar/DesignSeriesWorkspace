@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/Icon";
 import { ThemeToggle } from "@/components/ui/Theme";
 import { useToast } from "@/components/ui/Toast";
-import { isActive, titleFor, type NavItem } from "@/lib/nav";
+import { isActive, isPortalModuleEnabled, titleFor, type NavItem } from "@/lib/nav";
 import { ROLE_LABEL, type Role } from "@/lib/constants";
 import { cn, shortYear } from "@/lib/utils";
 import { formatDay } from "@/lib/dates";
@@ -31,6 +31,7 @@ export type ShellUser = {
   year: string;
   rewardPoints: number;
   mustChangePassword: boolean;
+  portalNavDisabled?: string | null;
 };
 
 export function AppShell({
@@ -218,29 +219,33 @@ function TopBar({
           </div>
 
           <div className="ml-auto flex items-center gap-1.5 shrink-0">
-            <Link
-              href="/notes"
-              title="My Notes"
-              className="grid h-10 w-10 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)]"
-            >
-              <Icon name="note" className="h-[18px] w-[18px]" />
-            </Link>
+            {isPortalModuleEnabled(user.portalNavDisabled, "/notes") ? (
+              <Link
+                href="/notes"
+                title="My Notes"
+                className="grid h-10 w-10 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)]"
+              >
+                <Icon name="note" className="h-[18px] w-[18px]" />
+              </Link>
+            ) : null}
 
-            <Link
-              href="/announcements"
-              aria-label={unread ? `Announcements, ${unread} unread` : "Announcements"}
-              className="relative grid h-10 w-10 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)]"
-            >
-              <Icon name="bell" className="h-[18px] w-[18px]" />
-              {unread > 0 ? (
-                <span
-                  className="absolute right-2 top-2 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[9px] font-bold text-white"
-                  style={{ background: "var(--color-brand-red)" }}
-                >
-                  {unread > 9 ? "9+" : unread}
-                </span>
-              ) : null}
-            </Link>
+            {isPortalModuleEnabled(user.portalNavDisabled, "/announcements") ? (
+              <Link
+                href="/announcements"
+                aria-label={unread ? `Announcements, ${unread} unread` : "Announcements"}
+                className="relative grid h-10 w-10 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)]"
+              >
+                <Icon name="bell" className="h-[18px] w-[18px]" />
+                {unread > 0 ? (
+                  <span
+                    className="absolute right-2 top-2 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[9px] font-bold text-white"
+                    style={{ background: "var(--color-brand-red)" }}
+                  >
+                    {unread > 9 ? "9+" : unread}
+                  </span>
+                ) : null}
+              </Link>
+            ) : null}
 
             <ThemeToggle compact />
 
@@ -330,9 +335,15 @@ function UserMenu({ user }: { user: ShellUser }) {
           </div>
 
           <div className="border-t p-1.5" style={{ borderColor: "var(--line-soft)" }}>
-            <MenuLink href="/profile" icon="user" label="My profile" />
-            <MenuLink href="/profile#security" icon="lock" label="Password & security" />
-            <MenuLink href="/notes" icon="note" label="My notes" />
+            {isPortalModuleEnabled(user.portalNavDisabled, "/profile") ? (
+              <>
+                <MenuLink href="/profile" icon="user" label="My profile" />
+                <MenuLink href="/profile#security" icon="lock" label="Password & security" />
+              </>
+            ) : null}
+            {isPortalModuleEnabled(user.portalNavDisabled, "/notes") ? (
+              <MenuLink href="/notes" icon="note" label="My notes" />
+            ) : null}
             <button
               role="menuitem"
               onClick={signOut}
@@ -533,40 +544,62 @@ function MobileDrawer({
         {/* 2. User Profile Card -> Quick access to Profile & Personal Hub    */}
         {/* ================================================================= */}
         <div className="p-3 pb-2 shrink-0">
-          <Link
-            href="/profile"
-            onClick={onClose}
-            className="group flex items-center gap-3 rounded-2xl border border-[var(--line-soft)] bg-[var(--surface-raised)] p-3 transition-all hover:border-[var(--color-brand-blue)] hover:shadow-xs active:scale-98"
-          >
-            <div className="relative shrink-0">
-              <Avatar name={user.name} seed={user.id} size={42} />
-              <span
-                aria-hidden
-                className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[var(--surface-raised)] bg-emerald-500 shadow-xs"
-              />
-            </div>
-
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-1">
-                <p className="truncate text-[14px] font-bold text-[var(--text-strong)] leading-tight">
-                  {user.name}
-                </p>
-                <Icon
-                  name="chevron-right"
-                  className="h-3.5 w-3.5 text-[var(--text-faint)] group-hover:text-[var(--text-strong)] transition-colors shrink-0"
+          {isPortalModuleEnabled(user.portalNavDisabled, "/profile") ? (
+            <Link
+              href="/profile"
+              onClick={onClose}
+              className="group flex items-center gap-3 rounded-2xl border border-[var(--line-soft)] bg-[var(--surface-raised)] p-3 transition-all hover:border-[var(--color-brand-blue)] hover:shadow-xs active:scale-98"
+            >
+              <div className="relative shrink-0">
+                <Avatar name={user.name} seed={user.id} size={42} />
+                <span
+                  aria-hidden
+                  className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[var(--surface-raised)] bg-emerald-500 shadow-xs"
                 />
               </div>
 
-              <div className="mt-1 flex items-center gap-1.5">
-                <span className="inline-flex items-center rounded-full bg-[var(--surface-sunken)] px-2 py-0.5 text-[10px] font-bold text-[var(--text-strong)] border border-[var(--line-soft)]">
-                  {ROLE_LABEL[user.role as Role] ?? user.role}
-                </span>
-                <span className="text-[11px] font-medium text-[var(--color-brand-blue)]">
-                  Profile & Hub →
-                </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <p className="truncate text-[14px] font-bold text-[var(--text-strong)] leading-tight">
+                    {user.name}
+                  </p>
+                  <Icon
+                    name="chevron-right"
+                    className="h-3.5 w-3.5 text-[var(--text-faint)] group-hover:text-[var(--text-strong)] transition-colors shrink-0"
+                  />
+                </div>
+
+                <div className="mt-1 flex items-center gap-1.5">
+                  <span className="inline-flex items-center rounded-full bg-[var(--surface-sunken)] px-2 py-0.5 text-[10px] font-bold text-[var(--text-strong)] border border-[var(--line-soft)]">
+                    {ROLE_LABEL[user.role as Role] ?? user.role}
+                  </span>
+                  <span className="text-[11px] font-medium text-[var(--color-brand-blue)]">
+                    Profile & Hub →
+                  </span>
+                </div>
+              </div>
+            </Link>
+          ) : (
+            <div className="flex items-center gap-3 rounded-2xl border border-[var(--line-soft)] bg-[var(--surface-raised)] p-3">
+              <div className="relative shrink-0">
+                <Avatar name={user.name} seed={user.id} size={42} />
+                <span
+                  aria-hidden
+                  className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[var(--surface-raised)] bg-emerald-500 shadow-xs"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[14px] font-bold text-[var(--text-strong)] leading-tight">
+                  {user.name}
+                </p>
+                <div className="mt-1 flex items-center gap-1.5">
+                  <span className="inline-flex items-center rounded-full bg-[var(--surface-sunken)] px-2 py-0.5 text-[10px] font-bold text-[var(--text-strong)] border border-[var(--line-soft)]">
+                    {ROLE_LABEL[user.role as Role] ?? user.role}
+                  </span>
+                </div>
               </div>
             </div>
-          </Link>
+          )}
         </div>
 
         {/* ================================================================= */}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { WorklogEditor, type WorklogDraft } from "@/components/features/WorklogEditor";
@@ -76,6 +76,7 @@ export function WorklogClient({
   extensions,
   extensionRequests = [],
   todayClosed = false,
+  initialAction,
 }: {
   logs: WorklogRow[];
   tasks: Array<{ id: string; title: string }>;
@@ -84,6 +85,7 @@ export function WorklogClient({
   extensions: Record<string, string>;
   extensionRequests?: ExtensionRequestItem[];
   todayClosed?: boolean;
+  initialAction?: { write: boolean; taskId: string | null; date: string | null };
 }) {
   const [editorOpen, setEditorOpen] = useState(false);
   const [draft, setDraft] = useState<Partial<WorklogDraft> | undefined>(undefined);
@@ -96,6 +98,7 @@ export function WorklogClient({
 
   const today = toDayKey();
   const minExtDate = useMemo(() => addDays(today, -30), [today]);
+  const consumedInitialRef = useRef(false);
 
   // ── Search + Filter + Calendar state ──────────────────────────────────
   const [query, setQuery] = useState("");
@@ -155,6 +158,46 @@ export function WorklogClient({
       (selectedDate < today || todayClosed)
   );
   const selectedWithinExtWindow = Boolean(selectedDate && selectedDate >= minExtDate && selectedDate <= today);
+
+  useEffect(() => {
+    if (consumedInitialRef.current || !initialAction?.write) return;
+    consumedInitialRef.current = true;
+    const targetDate =
+      initialAction.date && initialAction.date <= today ? initialAction.date : today;
+    const existing = logByDate.get(targetDate) ?? null;
+    setCalendarMonth(targetDate.slice(0, 7));
+    setSelectedDate(targetDate);
+
+    if (existing) {
+      if (existing.status === "FLAGGED") {
+        setDraft({
+          date: existing.date,
+          s1: existing.s1,
+          s2: existing.s2,
+          s3: existing.s3,
+          s4: existing.s4,
+          s5: existing.s5,
+          taskId: initialAction.taskId ?? existing.taskId,
+        });
+        setEditingMeta({
+          isRevision: true,
+          mentorRemark: existing.mentorRemark ?? "",
+        });
+        setEditorOpen(true);
+      }
+      return;
+    }
+
+    const canWriteTarget =
+      (targetDate === today && !todayClosed) || extensions[targetDate] === "APPROVED";
+    if (canWriteTarget) {
+      setDraft({ date: targetDate, taskId: initialAction.taskId });
+      setEditingMeta({ isRevision: false, mentorRemark: "" });
+      setEditorOpen(true);
+    } else if (extensions[targetDate] !== "PENDING" && targetDate >= minExtDate) {
+      setExtensionFor(targetDate);
+    }
+  }, [initialAction, today, todayClosed, extensions, logByDate, minExtDate]);
 
   const filteredLogs = logs.filter((log) => {
     if (selectedDate && log.date !== selectedDate) return false;

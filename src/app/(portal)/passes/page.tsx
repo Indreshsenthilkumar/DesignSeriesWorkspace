@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { PageHeader } from "@/components/shell/PageHeader";
-import { requireUser } from "@/lib/auth";
+import { requirePortalModule } from "@/lib/auth";
 import { markSectionViewed } from "@/lib/badge-tracking";
 import { prisma } from "@/lib/prisma";
 
@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "PS Slot" };
 export const dynamic = "force-dynamic";
 
 export default async function PassesPage() {
-  const user = await requireUser();
+  const user = await requirePortalModule("/passes");
   await markSectionViewed(user.id, "passes");
 
   const passes = await prisma.activityPass.findMany({

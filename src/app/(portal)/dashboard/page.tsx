@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import { CheckInPanel } from "@/components/features/CheckInPanel";
+import { GreetingText } from "@/components/features/GreetingText";
 import { Badge, StatusBadge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
 import { Card, CardHeader } from "@/components/ui/Card";
@@ -17,7 +19,7 @@ import { formatDay, greeting, isDayWithinRange, minutesSinceMidnight, relativeTi
 import { studentDashboard, visibleNotifications } from "@/lib/queries";
 import { shortYear, truncate } from "@/lib/utils";
 import { can, canOpenConsole, isAdminLike, type PermissionSubject } from "@/lib/permissions";
-import { consoleNavFor, type NavItem } from "@/lib/nav";
+import { consoleNavFor, firstEnabledPortalHref, isPortalModuleEnabled, type NavItem } from "@/lib/nav";
 import { prisma } from "@/lib/prisma";
 import { matchesMentor } from "@/lib/leaves";
 
@@ -27,6 +29,24 @@ export const dynamic = "force-dynamic";
 export default async function DashboardPage() {
   const user = await requireUser();
   const subject = user as PermissionSubject;
+
+  if (!isPortalModuleEnabled(user.portalNavDisabled, "/dashboard")) {
+    const fallback = firstEnabledPortalHref(user.portalNavDisabled);
+    if (fallback && fallback !== "/dashboard") redirect(fallback);
+    if (canOpenConsole(subject)) redirect("/console");
+    return (
+      <div className="mx-auto max-w-lg py-16">
+        <Card>
+          <EmptyState
+            icon="lock"
+            tone="amber"
+            title="Portal modules disabled"
+            description="All My Portal sections are currently disabled for your account. Contact your programme administrator to restore access."
+          />
+        </Card>
+      </div>
+    );
+  }
 
   // Mentors and non-student staff should not see student check-ins or attendance obligations.
   // Instead, their dashboard overview displays only the modules/access enabled for them.
@@ -186,7 +206,7 @@ async function MentorDashboard({
               {formatDay(today, "long")}
             </p>
             <h1 className="mt-1.5 text-[24px] font-bold leading-tight sm:text-[28px]" style={{ letterSpacing: "-0.032em" }}>
-              {greeting()}, {user.name.split(" ")[0]}
+              <GreetingText initialGreeting={greeting()} />, {user.name.split(" ")[0]}
               <span style={{ color: "var(--color-brand-amber)" }}>.</span>
             </h1>
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -834,6 +854,15 @@ async function StudentDashboard({
   const worklogDone = Boolean(data.worklog.todayLog);
   const attendanceDone = data.attendance.todayHours.length >= ATTENDANCE_HOURS.length;
 
+  const showAttendance = isPortalModuleEnabled(user.portalNavDisabled, "/attendance");
+  const showWorklog = isPortalModuleEnabled(user.portalNavDisabled, "/worklog");
+  const showRewards = isPortalModuleEnabled(user.portalNavDisabled, "/rewards");
+  const showLeaderboard = isPortalModuleEnabled(user.portalNavDisabled, "/leaderboard");
+  const showTasks = isPortalModuleEnabled(user.portalNavDisabled, "/tasks");
+  const showAnnouncements = isPortalModuleEnabled(user.portalNavDisabled, "/announcements");
+  const showPasses = isPortalModuleEnabled(user.portalNavDisabled, "/passes");
+  const rewardsStatHref = showRewards ? "/rewards" : showLeaderboard ? "/leaderboard" : undefined;
+
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
       {/* ------------------------------------------------------------------ */}
@@ -846,7 +875,7 @@ async function StudentDashboard({
               {formatDay(today, "long")}
             </p>
             <h1 className="mt-1.5 text-[24px] font-bold leading-tight sm:text-[28px]" style={{ letterSpacing: "-0.032em" }}>
-              {greeting()}, {user.name.split(" ")[0]}
+              <GreetingText initialGreeting={greeting()} />, {user.name.split(" ")[0]}
               <span style={{ color: "var(--color-brand-amber)" }}>.</span>
             </h1>
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -857,23 +886,29 @@ async function StudentDashboard({
           </div>
 
           {/* Today's two obligations, at a glance. */}
-          <div className="grid grid-cols-2 sm:flex shrink-0 items-center gap-2.5 sm:gap-3">
-            <TodayChip
-              done={attendanceDone}
-              label="Check-in"
-              detail={`${data.attendance.todayHours.length}/${ATTENDANCE_HOURS.length} hrs`}
-              href="/attendance"
-            />
-            <TodayChip
-              done={worklogDone}
-              label="Worklog"
-              detail={worklogDone ? "Submitted" : "Not yet"}
-              href="/worklog"
-            />
-          </div>
+          {showAttendance || showWorklog ? (
+            <div className="grid grid-cols-2 sm:flex shrink-0 items-center gap-2.5 sm:gap-3">
+              {showAttendance ? (
+                <TodayChip
+                  done={attendanceDone}
+                  label="Check-in"
+                  detail={`${data.attendance.todayHours.length}/${ATTENDANCE_HOURS.length} hrs`}
+                  href="/attendance"
+                />
+              ) : null}
+              {showWorklog ? (
+                <TodayChip
+                  done={worklogDone}
+                  label="Worklog"
+                  detail={worklogDone ? "Submitted" : "Not yet"}
+                  href="/worklog"
+                />
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
-        {user.mustChangePassword ? (
+        {user.mustChangePassword && isPortalModuleEnabled(user.portalNavDisabled, "/profile") ? (
           <div
             data-accent="amber"
             className="flex flex-wrap items-center gap-3 border-t px-5 py-3 sm:px-6"
@@ -891,70 +926,95 @@ async function StudentDashboard({
       </Card>
 
       {/* ------------------------------------------------------------------ */}
-      {/* KPI row: Full StatGrid on desktop, compact 4-column glance on mobile */}
+      {/* KPI row: Full StatGrid on desktop, compact metric bar on mobile      */}
       {/* ------------------------------------------------------------------ */}
-      <div className="hidden md:block">
-        <StatGrid>
-          <StatTile
-            label="Missed OTP Attendance"
-            value={`${data.attendance.rate}%`}
-            icon="check-circle"
-            tone={data.attendance.rate >= 85 ? "green" : data.attendance.rate >= 70 ? "amber" : "red"}
-            delta={attendanceDelta}
-            caption={`${data.attendance.hoursLogged} of ${data.attendance.hoursPossible} hrs · 30 days`}
-            href="/attendance"
-          />
-          <StatTile
-            label="Worklogs this week"
-            value={data.worklog.thisWeek}
-            unit="/ 6"
-            icon="clipboard"
-            tone={data.worklog.thisWeek >= 5 ? "green" : data.worklog.thisWeek >= 3 ? "amber" : "red"}
-            caption={data.worklog.flagged > 0 ? `${data.worklog.flagged} flagged for revision` : `${data.worklog.thisMonth} this month`}
-            href="/worklog"
-          />
-          <StatTile
-            label="Reward points"
-            value={user.rewardPoints}
-            icon="trophy"
-            tone="amber"
-            caption={data.rank ? `Rank ${data.rank.position} of ${data.rank.total}` : "Not ranked"}
-            href="/leaderboard"
-          />
-          <StatTile
-            label="Open tasks"
-            value={data.openTaskCount}
-            icon="target"
-            tone={data.openTaskCount === 0 ? "green" : data.openTaskCount > 3 ? "red" : "blue"}
-            caption={data.openTaskCount === 0 ? "Nothing pending" : "Assigned by your mentor"}
-            href="/tasks"
-          />
-        </StatGrid>
-      </div>
+      {showAttendance || showWorklog || rewardsStatHref || showTasks ? (
+        <div className="hidden md:block">
+          <StatGrid>
+            {showAttendance ? (
+              <StatTile
+                label="Missed OTP Attendance"
+                value={`${data.attendance.rate}%`}
+                icon="check-circle"
+                tone={data.attendance.rate >= 85 ? "green" : data.attendance.rate >= 70 ? "amber" : "red"}
+                delta={attendanceDelta}
+                caption={`${data.attendance.hoursLogged} of ${data.attendance.hoursPossible} hrs · 30 days`}
+                href="/attendance"
+              />
+            ) : null}
+            {showWorklog ? (
+              <StatTile
+                label="Worklogs this week"
+                value={data.worklog.thisWeek}
+                unit="/ 6"
+                icon="clipboard"
+                tone={data.worklog.thisWeek >= 5 ? "green" : data.worklog.thisWeek >= 3 ? "amber" : "red"}
+                caption={data.worklog.flagged > 0 ? `${data.worklog.flagged} flagged for revision` : `${data.worklog.thisMonth} this month`}
+                href="/worklog"
+              />
+            ) : null}
+            {rewardsStatHref ? (
+              <StatTile
+                label="Reward points"
+                value={user.rewardPoints}
+                icon="trophy"
+                tone="amber"
+                caption={data.rank ? `Rank ${data.rank.position} of ${data.rank.total}` : "Not ranked"}
+                href={rewardsStatHref}
+              />
+            ) : null}
+            {showTasks ? (
+              <StatTile
+                label="Open tasks"
+                value={data.openTaskCount}
+                icon="target"
+                tone={data.openTaskCount === 0 ? "green" : data.openTaskCount > 3 ? "red" : "blue"}
+                caption={data.openTaskCount === 0 ? "Nothing pending" : "Assigned by your mentor"}
+                href="/tasks"
+              />
+            ) : null}
+          </StatGrid>
+        </div>
+      ) : null}
 
       {/* Mobile-Only Android-Style Compact Metric Bar */}
-      <div className="md:hidden grid grid-cols-4 gap-1 rounded-2xl bg-[var(--surface-raised)] border border-[var(--line-default)] p-2.5 shadow-xs">
-        <Link href="/attendance" className="flex flex-col items-center justify-center text-center">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-green-500 truncate w-full">Attendance</span>
-          <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{data.attendance.rate}%</span>
-          <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">30 days</span>
-        </Link>
-        <Link href="/worklog" className="flex flex-col items-center justify-center text-center border-l border-[var(--line-soft)]">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-blue-500 truncate w-full">Worklog</span>
-          <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{data.worklog.thisWeek}<span className="text-[10px] font-semibold text-[var(--text-muted)] ml-0.5">/6</span></span>
-          <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">This week</span>
-        </Link>
-        <Link href="/leaderboard" className="flex flex-col items-center justify-center text-center border-l border-[var(--line-soft)]">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-500 truncate w-full">Rewards</span>
-          <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{user.rewardPoints}<span className="text-[10px] font-semibold text-[var(--text-muted)] ml-0.5">pts</span></span>
-          <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">{data.rank ? `#${data.rank.position}` : "Rank"}</span>
-        </Link>
-        <Link href="/tasks" className="flex flex-col items-center justify-center text-center border-l border-[var(--line-soft)]">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-rose-500 truncate w-full">Tasks</span>
-          <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{data.openTaskCount}</span>
-          <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">Pending</span>
-        </Link>
-      </div>
+      {showAttendance || showWorklog || rewardsStatHref || showTasks ? (
+        <div
+          className="md:hidden grid gap-1 rounded-2xl bg-[var(--surface-raised)] border border-[var(--line-default)] p-2.5 shadow-xs"
+          style={{
+            gridTemplateColumns: `repeat(${[showAttendance, showWorklog, Boolean(rewardsStatHref), showTasks].filter(Boolean).length}, minmax(0, 1fr))`,
+          }}
+        >
+          {showAttendance ? (
+            <Link href="/attendance" className="flex flex-col items-center justify-center text-center">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-green-500 truncate w-full">Attendance</span>
+              <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{data.attendance.rate}%</span>
+              <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">30 days</span>
+            </Link>
+          ) : null}
+          {showWorklog ? (
+            <Link href="/worklog" className="flex flex-col items-center justify-center text-center border-l first:border-l-0 border-[var(--line-soft)]">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-blue-500 truncate w-full">Worklog</span>
+              <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{data.worklog.thisWeek}<span className="text-[10px] font-semibold text-[var(--text-muted)] ml-0.5">/6</span></span>
+              <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">This week</span>
+            </Link>
+          ) : null}
+          {rewardsStatHref ? (
+            <Link href={rewardsStatHref} className="flex flex-col items-center justify-center text-center border-l first:border-l-0 border-[var(--line-soft)]">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-500 truncate w-full">Rewards</span>
+              <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{user.rewardPoints}<span className="text-[10px] font-semibold text-[var(--text-muted)] ml-0.5">pts</span></span>
+              <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">{data.rank ? `#${data.rank.position}` : "Rank"}</span>
+            </Link>
+          ) : null}
+          {showTasks ? (
+            <Link href="/tasks" className="flex flex-col items-center justify-center text-center border-l first:border-l-0 border-[var(--line-soft)]">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-rose-500 truncate w-full">Tasks</span>
+              <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{data.openTaskCount}</span>
+              <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">Pending</span>
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* ------------------------------------------------------------------ */}
       {/* Main grid                                                           */}
@@ -962,211 +1022,224 @@ async function StudentDashboard({
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] sm:gap-5">
         <div className="flex min-w-0 flex-col gap-4 sm:gap-5">
           {/* Check-in */}
-          <Card className="animate-rise">
-            <CardHeader
-              icon="check-circle"
-              title="Today's check-in"
-              subtitle={
-                attendanceDone
-                  ? "All seven hours are in for today."
-                  : "Tap each hour you were present for, then add one line about the work."
-              }
-              action={
-                <LinkButton href="/attendance" size="sm" variant="ghost" iconRight="chevron-right">
-                  History
-                </LinkButton>
-              }
-            />
-            <CheckInPanel
-              date={today}
-              loggedHours={data.attendance.todayHours}
-              loggedReason={data.attendance.todayReason}
-              closed={closed}
-              compact
-              activeLeave={todayActiveLeave}
-              activeLeaves={userApprovedLeaves}
-            />
-          </Card>
+          {showAttendance ? (
+            <>
+              <Card className="animate-rise">
+                <CardHeader
+                  icon="check-circle"
+                  title="Today's check-in"
+                  subtitle={
+                    attendanceDone
+                      ? "All seven hours are in for today."
+                      : "Tap each hour you were present for, then add one line about the work."
+                  }
+                  action={
+                    <LinkButton href="/attendance" size="sm" variant="ghost" iconRight="chevron-right">
+                      History
+                    </LinkButton>
+                  }
+                />
+                <CheckInPanel
+                  date={today}
+                  loggedHours={data.attendance.todayHours}
+                  loggedReason={data.attendance.todayReason}
+                  closed={closed}
+                  compact
+                  activeLeave={todayActiveLeave}
+                  activeLeaves={userApprovedLeaves}
+                />
+              </Card>
 
-          {/* Attendance trend */}
-          <Card className="animate-rise">
-            <CardHeader
-              icon="chart"
-              title="Last 30 days"
-              subtitle={`${data.attendance.daysPresent} days present · ${data.attendance.fullDays} full days · ${data.attendance.streak}-day streak`}
-            />
-            <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-5">
-              <div className="shrink-0 flex items-center justify-center">
-                <ProgressRing
-                  value={data.attendance.rate}
-                  size={104}
-                  tone={data.attendance.rate >= 85 ? "green" : data.attendance.rate >= 70 ? "amber" : "red"}
-                  sublabel="attended"
+              {/* Attendance trend */}
+              <Card className="animate-rise">
+                <CardHeader
+                  icon="chart"
+                  title="Last 30 days"
+                  subtitle={`${data.attendance.daysPresent} days present · ${data.attendance.fullDays} full days · ${data.attendance.streak}-day streak`}
                 />
-              </div>
-              <div className="min-w-0 w-full flex-1">
-                <AnalyticsChart
-                  data={data.attendance.byDay}
-                  tone="blue"
-                  height={150}
-                  unit=" hrs"
-                  target={ATTENDANCE_HOURS.length}
-                  denominator={ATTENDANCE_HOURS.length}
-                />
-              </div>
-            </div>
-          </Card>
+                <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-5">
+                  <div className="shrink-0 flex items-center justify-center">
+                    <ProgressRing
+                      value={data.attendance.rate}
+                      size={104}
+                      tone={data.attendance.rate >= 85 ? "green" : data.attendance.rate >= 70 ? "amber" : "red"}
+                      sublabel="attended"
+                    />
+                  </div>
+                  <div className="min-w-0 w-full flex-1">
+                    <AnalyticsChart
+                      data={data.attendance.byDay}
+                      tone="blue"
+                      height={150}
+                      unit=" hrs"
+                      target={ATTENDANCE_HOURS.length}
+                      denominator={ATTENDANCE_HOURS.length}
+                    />
+                  </div>
+                </div>
+              </Card>
+            </>
+          ) : null}
 
           {/* Tasks */}
-          <Card className="animate-rise">
-            <CardHeader
-              icon="target"
-              title="What's on your plate"
-              subtitle="Sprint deliverables assigned by your mentor."
-              action={
-                <LinkButton href="/tasks" size="sm" variant="ghost" iconRight="chevron-right">
-                  All tasks
-                </LinkButton>
-              }
-            />
-            {data.tasks.length === 0 ? (
-              <EmptyState
-                compact
-                icon="check-circle"
-                tone="green"
-                title="Nothing outstanding"
-                description="Every task assigned to you is done. Your mentor will add more as the sprint moves."
+          {showTasks ? (
+            <Card className="animate-rise">
+              <CardHeader
+                icon="target"
+                title="What's on your plate"
+                subtitle="Sprint deliverables assigned by your mentor."
+                action={
+                  <LinkButton href="/tasks" size="sm" variant="ghost" iconRight="chevron-right">
+                    All tasks
+                  </LinkButton>
+                }
               />
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {data.tasks.map((task) => (
-                  <li key={task.id}>
-                    <Link
-                      href="/tasks"
-                      className="inset-panel flex items-center gap-3 p-3 transition-colors hover:border-[var(--accent)]"
-                    >
-                      <span
-                        data-accent={
-                          task.priority === "CRITICAL" ? "red" : task.priority === "HIGH" ? "amber" : "blue"
-                        }
-                        className="h-8 w-[3px] shrink-0 rounded-full"
-                        style={{ background: "var(--tone)" }}
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-semibold" style={{ color: "var(--text-strong)" }}>
-                          {task.title}
+              {data.tasks.length === 0 ? (
+                <EmptyState
+                  compact
+                  icon="check-circle"
+                  tone="green"
+                  title="Nothing outstanding"
+                  description="Every task assigned to you is done. Your mentor will add more as the sprint moves."
+                />
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {data.tasks.map((task) => (
+                    <li key={task.id}>
+                      <Link
+                        href="/tasks"
+                        className="inset-panel flex items-center gap-3 p-3 transition-colors hover:border-[var(--accent)]"
+                      >
+                        <span
+                          data-accent={
+                            task.priority === "CRITICAL" ? "red" : task.priority === "HIGH" ? "amber" : "blue"
+                          }
+                          className="h-8 w-[3px] shrink-0 rounded-full"
+                          style={{ background: "var(--tone)" }}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13px] font-semibold" style={{ color: "var(--text-strong)" }}>
+                            {task.title}
+                          </span>
+                          <span className="block text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                            {task.dueDate ? `Due ${formatDay(task.dueDate, "medium")}` : "No due date"} · {task.points} pts
+                          </span>
                         </span>
-                        <span className="block text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-                          {task.dueDate ? `Due ${formatDay(task.dueDate, "medium")}` : "No due date"} · {task.points} pts
-                        </span>
-                      </span>
-                      <StatusBadge status={task.status} />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
+                        <StatusBadge status={task.status} />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          ) : null}
         </div>
 
         {/* ---------------------------------------------------------------- */}
         {/* Side column                                                       */}
         {/* ---------------------------------------------------------------- */}
         <div className="flex min-w-0 flex-col gap-4 sm:gap-5">
-          <Card className="animate-rise">
-            <CardHeader
-              icon="bell"
-              title="Announcements"
-              subtitle={data.unread > 0 ? `${data.unread} unread` : "You are up to date."}
-              action={
-                <LinkButton href="/announcements" size="sm" variant="ghost" iconRight="chevron-right">
-                  All
-                </LinkButton>
-              }
-            />
-            {data.notifications.length === 0 ? (
-              <EmptyState compact icon="bell" title="No announcements yet" />
-            ) : (
-              <ul className="flex flex-col gap-2.5">
-                {data.notifications.map((item) => (
-                  <li key={item.id}>
-                    <Link href="/announcements" className="block rounded-[10px] p-2 -m-2 transition-colors hover:bg-[var(--surface-inset)]">
-                      <span className="flex items-center gap-2">
-                        {!item.read ? (
-                          <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: "var(--color-brand-blue)" }} />
-                        ) : null}
-                        <span
-                          className="truncate text-[13px] font-semibold"
-                          style={{ color: "var(--text-strong)", opacity: item.read ? 0.75 : 1 }}
-                        >
-                          {item.title}
-                        </span>
-                      </span>
-                      <span className="mt-1 block text-[12px] leading-snug" style={{ color: "var(--text-muted)" }}>
-                        {truncate(item.body, 96)}
-                      </span>
-                      <span className="mt-1.5 block text-[10.5px] font-medium" style={{ color: "var(--text-faint)" }}>
-                        {relativeTime(item.createdAt)} · {item.read ? "Read" : "Unread"}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-
-          <Card className="animate-rise">
-            <CardHeader
-              icon="ticket"
-              title="PS Slot"
-              subtitle="Recent PS course slots."
-              action={
-                <LinkButton href="/passes" size="sm" variant="ghost" iconRight="chevron-right">
-                  All
-                </LinkButton>
-              }
-            />
-            {data.passes.length === 0 ? (
-              <EmptyState
-                compact
-                icon="ticket"
-                title="No PS slots booked yet"
-                description="Book a PS course slot with level and From–To timing."
+          {showAnnouncements ? (
+            <Card className="animate-rise">
+              <CardHeader
+                icon="bell"
+                title="Announcements"
+                subtitle={data.unread > 0 ? `${data.unread} unread` : "You are up to date."}
                 action={
-                  <LinkButton href="/passes" size="sm" variant="secondary" icon="plus">
-                    Book PS Slot
+                  <LinkButton href="/announcements" size="sm" variant="ghost" iconRight="chevron-right">
+                    All
                   </LinkButton>
                 }
               />
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {data.passes.map((pass) => (
-                  <li key={pass.id} className="inset-panel p-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-[13px] font-semibold" style={{ color: "var(--text-strong)" }}>
-                          {pass.destination}
-                        </p>
-                        <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-                          {formatDay(pass.date, "medium")} · {pass.fromTime}–{pass.toTime}
-                        </p>
-                      </div>
-                      <Badge tone={pass.status === "COMPLETED" ? "green" : pass.status === "NOT_COMPLETED" ? "red" : "blue"}>
-                        {pass.status === "COMPLETED" ? "Completed" : pass.status === "NOT_COMPLETED" ? "Not Completed" : "Scheduled"}
-                      </Badge>
-                    </div>
-                    {pass.remark ? (
-                      <p className="mt-1.5 text-[11px] truncate" style={{ color: "var(--text-muted)" }}>
-                        {pass.remark}
-                      </p>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
+              {data.notifications.length === 0 ? (
+                <EmptyState compact icon="bell" title="No announcements yet" />
+              ) : (
+                <ul className="flex flex-col gap-2.5">
+                  {data.notifications.map((item) => (
+                    <li key={item.id}>
+                      <Link href="/announcements" className="block rounded-[10px] p-2 -m-2 transition-colors hover:bg-[var(--surface-inset)]">
+                        <span className="flex items-center gap-2">
+                          {!item.read ? (
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: "var(--color-brand-blue)" }} />
+                          ) : null}
+                          <span
+                            className="truncate text-[13px] font-semibold"
+                            style={{ color: "var(--text-strong)", opacity: item.read ? 0.75 : 1 }}
+                          >
+                            {item.title}
+                          </span>
+                        </span>
+                        <span className="mt-1 block text-[12px] leading-snug" style={{ color: "var(--text-muted)" }}>
+                          {truncate(item.body, 96)}
+                        </span>
+                        <span className="mt-1.5 block text-[10.5px] font-medium" style={{ color: "var(--text-faint)" }}>
+                          {relativeTime(item.createdAt)} · {item.read ? "Read" : "Unread"}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          ) : null}
 
-          <StudentQuickLinks isStaff={canOpenConsole(user as PermissionSubject)} />
+          {showPasses ? (
+            <Card className="animate-rise">
+              <CardHeader
+                icon="ticket"
+                title="PS Slot"
+                subtitle="Recent PS course slots."
+                action={
+                  <LinkButton href="/passes" size="sm" variant="ghost" iconRight="chevron-right">
+                    All
+                  </LinkButton>
+                }
+              />
+              {data.passes.length === 0 ? (
+                <EmptyState
+                  compact
+                  icon="ticket"
+                  title="No PS slots booked yet"
+                  description="Book a PS course slot with level and From–To timing."
+                  action={
+                    <LinkButton href="/passes" size="sm" variant="secondary" icon="plus">
+                      Book PS Slot
+                    </LinkButton>
+                  }
+                />
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {data.passes.map((pass) => (
+                    <li key={pass.id} className="inset-panel p-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-semibold" style={{ color: "var(--text-strong)" }}>
+                            {pass.destination}
+                          </p>
+                          <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                            {formatDay(pass.date, "medium")} · {pass.fromTime}–{pass.toTime}
+                          </p>
+                        </div>
+                        <Badge tone={pass.status === "COMPLETED" ? "green" : pass.status === "NOT_COMPLETED" ? "red" : "blue"}>
+                          {pass.status === "COMPLETED" ? "Completed" : pass.status === "NOT_COMPLETED" ? "Not Completed" : "Scheduled"}
+                        </Badge>
+                      </div>
+                      {pass.remark ? (
+                        <p className="mt-1.5 text-[11px] truncate" style={{ color: "var(--text-muted)" }}>
+                          {pass.remark}
+                        </p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          ) : null}
+
+          <StudentQuickLinks
+            isStaff={canOpenConsole(user as PermissionSubject)}
+            portalNavDisabled={user.portalNavDisabled}
+          />
         </div>
       </div>
     </div>
@@ -1207,19 +1280,43 @@ function TodayChip({
   );
 }
 
-function StudentQuickLinks({ isStaff }: { isStaff: boolean }) {
+function StudentQuickLinks({
+  isStaff,
+  portalNavDisabled,
+}: {
+  isStaff: boolean;
+  portalNavDisabled?: string | null;
+}) {
+  const links = [
+    isPortalModuleEnabled(portalNavDisabled, "/worklog")
+      ? { href: "/worklog", icon: "clipboard" as const, label: "Log today's work", tone: "blue" as const }
+      : null,
+    isPortalModuleEnabled(portalNavDisabled, "/passes")
+      ? { href: "/passes", icon: "ticket" as const, label: "Book PS Slot", tone: "amber" as const }
+      : null,
+    { href: "/linkedin", icon: "linkedin" as const, label: "Submit LinkedIn post", tone: "green" as const },
+    isStaff
+      ? { href: "/console", icon: "chart" as const, label: "Admin console", tone: "red" as const }
+      : isPortalModuleEnabled(portalNavDisabled, "/leaderboard")
+      ? { href: "/leaderboard", icon: "trophy" as const, label: "Leaderboard", tone: "red" as const }
+      : null,
+  ].filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+  if (links.length === 0) return null;
+
   return (
     <Card className="animate-rise">
       <CardHeader icon="sparkle" title="Quick actions" />
       <div className="grid grid-cols-2 gap-2">
-        <StudentQuickLink href="/worklog" icon="clipboard" label="Log today's work" tone="blue" />
-        <StudentQuickLink href="/passes" icon="ticket" label="Book PS Slot" tone="amber" />
-        <StudentQuickLink href="/linkedin" icon="linkedin" label="Submit LinkedIn post" tone="green" />
-        {isStaff ? (
-          <StudentQuickLink href="/console" icon="chart" label="Admin console" tone="red" />
-        ) : (
-          <StudentQuickLink href="/leaderboard" icon="trophy" label="Leaderboard" tone="red" />
-        )}
+        {links.map((item) => (
+          <StudentQuickLink
+            key={item.href}
+            href={item.href}
+            icon={item.icon}
+            label={item.label}
+            tone={item.tone}
+          />
+        ))}
       </div>
     </Card>
   );

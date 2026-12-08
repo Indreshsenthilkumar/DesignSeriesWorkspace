@@ -9,6 +9,7 @@ import { prisma } from "./prisma";
 import { can, canOpenConsole, type PermissionSubject } from "./permissions";
 import type { Permission } from "./constants";
 import { SESSION_COOKIE } from "./auth-shared";
+import { firstEnabledPortalHref, isPortalModuleEnabled } from "./nav";
 
 export { SESSION_COOKIE };
 
@@ -150,6 +151,29 @@ export async function getCurrentUser() {
 export async function requireUser() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
+  return user;
+}
+
+/**
+ * Ensures the signed-in user has access to the requested My Portal section
+ * (e.g. "/notes", "/rewards"). Redirects to the first enabled section (or
+ * "/console" if only Admin Console is enabled) when disabled by an admin.
+ */
+export async function requirePortalModule(href: string) {
+  const user = await requireUser();
+  if (isPortalModuleEnabled(user.portalNavDisabled, href)) {
+    return user;
+  }
+  const fallback = firstEnabledPortalHref(user.portalNavDisabled);
+  if (fallback && fallback !== href) {
+    redirect(`${fallback}?denied=1`);
+  }
+  if (canOpenConsole(user)) {
+    redirect("/console?denied=1");
+  }
+  if (href !== "/dashboard") {
+    redirect("/dashboard?denied=1");
+  }
   return user;
 }
 

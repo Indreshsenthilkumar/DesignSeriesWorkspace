@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -15,6 +15,17 @@ import { ConfirmDialog, Modal } from "@/components/ui/Modal";
 import { MobileFAB } from "@/components/ui/MobileFAB";
 import { TBody, TD, TH, THead, TR, Table, TableWrap } from "@/components/ui/Table";
 import { useToast } from "@/components/ui/Toast";
+import {
+  TaskAttachmentsList,
+  type TaskAttachmentItem,
+} from "@/components/features/TaskAttachmentsList";
+import {
+  ALLOWED_ATTACHMENT_ACCEPT,
+  MAX_NOTIFICATION_ATTACHMENTS,
+  MAX_NOTIFICATION_ATTACHMENT_BYTES,
+  formatFileSize,
+  getAttachmentKindBadge,
+} from "@/lib/notification-attachments";
 import { TASK_PRIORITY, TASK_STATUS, TASK_STATUS_LABEL, type TaskStatus } from "@/lib/constants";
 import { formatDay, toDayKey } from "@/lib/dates";
 import { shortYear } from "@/lib/utils";
@@ -30,6 +41,7 @@ export type ConsoleTaskRow = {
   createdAt: string;
   assignee: { id: string; name: string; rollNo: string; domain: string; year: string } | null;
   authorName: string;
+  attachments?: TaskAttachmentItem[];
 };
 
 function formatAssignedDay(iso: string, style: "short" | "medium" | "long" = "short"): string {
@@ -72,18 +84,38 @@ export function TaskConsole({
   );
 
   const today = toDayKey();
+  const isOverdueTask = (t: ConsoleTaskRow) =>
+    t.status === "OVERDUE" || (t.status !== "DONE" && t.status !== "SUBMITTED" && Boolean(t.dueDate && t.dueDate < today));
+
+  const counts = useMemo(() => {
+    let open = 0;
+    let submitted = 0;
+    let overdueCount = 0;
+    let done = 0;
+    for (const t of tasks) {
+      if (t.status === "DONE") done++;
+      else open++;
+      if (t.status === "SUBMITTED") submitted++;
+      if (isOverdueTask(t)) overdueCount++;
+    }
+    return { open, submitted, overdue: overdueCount, done };
+  }, [tasks, today]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return tasks.filter((task) => {
       if (status === "OPEN" && task.status === "DONE") return false;
-      if (status !== "OPEN" && status !== "ALL" && task.status !== status) return false;
+      else if (status === "OVERDUE") {
+        if (!isOverdueTask(task)) return false;
+      } else if (status !== "OPEN" && status !== "ALL" && task.status !== status) {
+        return false;
+      }
       if (!q) return true;
       return `${task.title} ${task.description} ${task.authorName} ${task.assignee?.name ?? ""} ${task.assignee?.rollNo ?? ""}`
         .toLowerCase()
         .includes(q);
     });
-  }, [tasks, query, status]);
+  }, [tasks, query, status, today]);
 
   const setTaskStatus = async (task: ConsoleTaskRow, next: TaskStatus) => {
     setBusy(task.id);
@@ -132,28 +164,69 @@ export function TaskConsole({
   return (
     <>
       <Card className="mb-4">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="min-w-[220px] flex-1 sm:max-w-sm">
-            <Input
-              icon="search"
-              placeholder="Search task or student…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label="Search tasks"
-            />
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="min-w-[220px] flex-1 sm:max-w-sm">
+              <Input
+                icon="search"
+                placeholder="Search task or student…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Search tasks"
+              />
+            </div>
+            <Select value={status} onChange={(e) => setStatus(e.target.value)} className="max-w-[190px]" aria-label="Filter by status">
+              <option value="OPEN">Open tasks ({counts.open})</option>
+              {TASK_STATUS.map((s) => (
+                <option key={s} value={s}>
+                  {TASK_STATUS_LABEL[s]}
+                </option>
+              ))}
+              <option value="ALL">Every status ({tasks.length})</option>
+            </Select>
+            <Button icon="plus" onClick={() => setCreating(true)} className="ml-auto hidden sm:inline-flex">
+              Assign task
+            </Button>
           </div>
-          <Select value={status} onChange={(e) => setStatus(e.target.value)} className="max-w-[190px]" aria-label="Filter by status">
-            <option value="OPEN">Open tasks</option>
-            {TASK_STATUS.map((s) => (
-              <option key={s} value={s}>
-                {TASK_STATUS_LABEL[s]}
-              </option>
+
+          <div className="flex flex-wrap items-center gap-1.5" data-testid="console-task-status-tabs">
+            {[
+              { key: "OPEN", label: `Open (${counts.open})` },
+              { key: "SUBMITTED", label: `Submitted (${counts.submitted})` },
+              { key: "OVERDUE", label: `Overdue (${counts.overdue})` },
+              { key: "DONE", label: `Done (${counts.done})` },
+              { key: "ALL", label: `All (${tasks.length})` },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setStatus(tab.key)}
+                className="h-7 rounded-full border px-3 text-[11.5px] font-semibold transition-colors cursor-pointer"
+                style={{
+                  borderColor:
+                    status === tab.key
+                      ? tab.key === "OVERDUE"
+                        ? "var(--color-brand-red)"
+                        : "var(--accent)"
+                      : "var(--line-default)",
+                  background:
+                    status === tab.key
+                      ? tab.key === "OVERDUE"
+                        ? "var(--color-brand-red)"
+                        : "var(--accent)"
+                      : "var(--surface-inset)",
+                  color:
+                    status === tab.key
+                      ? "#fff"
+                      : tab.key === "OVERDUE" && counts.overdue > 0
+                        ? "var(--color-brand-red)"
+                        : "var(--text-muted)",
+                }}
+              >
+                {tab.label}
+              </button>
             ))}
-            <option value="ALL">Every status</option>
-          </Select>
-          <Button icon="plus" onClick={() => setCreating(true)} className="ml-auto hidden sm:inline-flex">
-            Assign task
-          </Button>
+          </div>
         </div>
       </Card>
 
@@ -185,7 +258,8 @@ export function TaskConsole({
               </THead>
               <TBody>
                 {filtered.map((task) => {
-                  const overdue = task.status !== "DONE" && task.dueDate && task.dueDate < today;
+                  const overdue = isOverdueTask(task);
+                  const displayStatus = overdue ? "OVERDUE" : task.status;
                   return (
                     <TR key={task.id} interactive>
                       <TD className="px-2.5">
@@ -204,6 +278,12 @@ export function TaskConsole({
                           ) : null}
                           <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[10.5px]" style={{ color: "var(--text-faint)" }}>
                             <span>by {task.authorName}</span>
+                            {task.attachments && task.attachments.length > 0 ? (
+                              <span className="inline-flex items-center gap-0.5 font-semibold" style={{ color: "var(--text-muted)" }}>
+                                <Icon name="link" className="h-3 w-3" />
+                                {task.attachments.length}
+                              </span>
+                            ) : null}
                             {task.description ? (
                               <span className="font-semibold" style={{ color: "var(--color-brand-blue)" }}>
                                 View description
@@ -242,7 +322,7 @@ export function TaskConsole({
                       </TD>
                       <TD numeric className="px-2.5">{task.points}</TD>
                       <TD className="px-2.5">
-                        <StatusBadge status={task.status} />
+                        <StatusBadge status={displayStatus} />
                       </TD>
                       <TD className="px-2.5" onClick={(e) => e.stopPropagation()}>
                         <span className="flex justify-end gap-1">
@@ -282,7 +362,8 @@ export function TaskConsole({
 
           <ul className="grid gap-2.5 sm:grid-cols-2 lg:hidden">
             {filtered.map((task) => {
-              const overdue = task.status !== "DONE" && task.dueDate && task.dueDate < today;
+              const overdue = isOverdueTask(task);
+              const displayStatus = overdue ? "OVERDUE" : task.status;
               return (
                 <li
                   key={task.id}
@@ -293,7 +374,7 @@ export function TaskConsole({
                     <p className="text-[13px] font-semibold leading-snug break-words" style={{ color: "var(--text-strong)" }}>
                       {task.title}
                     </p>
-                    <StatusBadge status={task.status} />
+                    <StatusBadge status={displayStatus} />
                   </div>
                   {task.description ? (
                     <div className="mt-1.5">
@@ -330,6 +411,11 @@ export function TaskConsole({
                         Due: None
                       </Badge>
                     )}
+                    {task.attachments && task.attachments.length > 0 ? (
+                      <Badge tone="blue" icon="link">
+                        {task.attachments.length} {task.attachments.length === 1 ? "file" : "files"}
+                      </Badge>
+                    ) : null}
                     {task.status !== "DONE" ? (
                       <Button
                         size="sm"
@@ -538,6 +624,8 @@ function AdminTaskDetailModal({
             {task.description || "No description was added when assigning this task."}
           </div>
         </div>
+
+        <TaskAttachmentsList attachments={task.attachments} />
       </div>
     </Modal>
   );
@@ -569,6 +657,8 @@ function AssignDialog({
   });
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
 
   const visible = useMemo(() => {
@@ -593,6 +683,30 @@ function AssignDialog({
       else next.add(id);
       return next;
     });
+  };
+
+  const onPickFiles = (incoming: FileList | null) => {
+    if (!incoming) return;
+    const next = [...files];
+    for (const file of Array.from(incoming)) {
+      if (next.length >= MAX_NOTIFICATION_ATTACHMENTS) {
+        toast.warning(`Maximum ${MAX_NOTIFICATION_ATTACHMENTS} files per task`);
+        break;
+      }
+      if (file.size <= 0) continue;
+      if (file.size > MAX_NOTIFICATION_ATTACHMENT_BYTES) {
+        toast.warning(`${file.name} exceeds 4 MB limit`);
+        continue;
+      }
+      const dup = next.some((f) => f.name === file.name && f.size === file.size);
+      if (!dup) next.push(file);
+    }
+    setFiles(next);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const removeFile = (index: number) => {
+    setFiles((prev) => prev.filter((_, i) => i !== index));
   };
 
   const submit = async () => {
@@ -630,6 +744,28 @@ function AssignDialog({
         toast.error("Could not assign the task", payload.error);
         return;
       }
+
+      const taskIds: string[] = Array.isArray(payload.data?.ids) ? payload.data.ids : [];
+      if (files.length > 0 && taskIds.length > 0) {
+        let failedUploads = 0;
+        for (const file of files) {
+          const fd = new FormData();
+          fd.append("taskIds", JSON.stringify(taskIds));
+          fd.append("file", file);
+          const upRes = await fetch("/api/tasks/attachments", {
+            method: "POST",
+            body: fd,
+          });
+          if (!upRes.ok) failedUploads++;
+        }
+        if (failedUploads > 0) {
+          toast.warning(
+            "Task assigned with partial attachments",
+            `${failedUploads} attachment(s) could not be uploaded.`
+          );
+        }
+      }
+
       toast.success(
         `Task assigned to ${payload.data.created} ${payload.data.created === 1 ? "student" : "students"}`
       );
@@ -683,6 +819,71 @@ function AssignDialog({
             placeholder="Acceptance criteria, links, anything the student needs to get started."
           />
         </Field>
+
+        {/* Attachments */}
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label className="text-[12px] font-semibold" style={{ color: "var(--text-default)" }}>
+              Attachments <span className="font-normal text-[var(--text-faint)]">(optional · up to {MAX_NOTIFICATION_ATTACHMENTS} files, 4 MB each)</span>
+            </label>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept={ALLOWED_ATTACHMENT_ACCEPT}
+              className="hidden"
+              onChange={(e) => onPickFiles(e.target.files)}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              icon="link"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={saving || files.length >= MAX_NOTIFICATION_ATTACHMENTS}
+            >
+              Attach files
+            </Button>
+          </div>
+          {files.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl border border-[var(--line-soft)] bg-[var(--surface-sunken)] p-2.5">
+              {files.map((file, idx) => {
+                const kind = getAttachmentKindBadge(file.type || "", file.name);
+                return (
+                  <div
+                    key={`${file.name}-${file.size}-${idx}`}
+                    className="flex items-center gap-2 rounded-lg border border-[var(--line-soft)] bg-[var(--surface-raised)] px-2.5 py-2"
+                  >
+                    <span className={`grid h-7 w-7 shrink-0 place-items-center rounded text-[9px] font-extrabold ${kind.colorClass}`}>
+                      {kind.label}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[12px] font-semibold text-[var(--text-strong)]">{file.name}</p>
+                      <p className="text-[10px] text-[var(--text-faint)]">{formatFileSize(file.size)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => removeFile(idx)}
+                      aria-label={`Remove ${file.name}`}
+                      className="grid h-6 w-6 place-items-center rounded-full text-[var(--text-faint)] hover:bg-[var(--surface-inset)] hover:text-[var(--color-brand-red)]"
+                    >
+                      <Icon name="close" className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--line-default)] bg-[var(--surface-sunken)]/50 px-3 py-3 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--color-brand-blue)] hover:text-[var(--color-brand-blue)]"
+            >
+              <Icon name="link" className="h-3.5 w-3.5" />
+              Click to attach briefs, reference images, or PDFs
+            </button>
+          )}
+        </div>
 
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Priority" htmlFor="t-priority">

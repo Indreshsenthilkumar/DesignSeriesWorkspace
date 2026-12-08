@@ -14,7 +14,7 @@ const IST_PARTS = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
   hour: "2-digit",
   minute: "2-digit",
-  hour12: false,
+  hourCycle: "h23",
 });
 
 function getIstParts(date: Date = new Date()) {

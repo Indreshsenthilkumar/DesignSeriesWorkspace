@@ -43,27 +43,32 @@ export const POST = handler(async (request: Request) => {
 
   if (assignees.length === 0) return fail("No active students match that cohort.", 422);
 
-  await prisma.task.createMany({
-    data: assignees.map((assigneeId) => ({
-      title: data.title,
-      description: data.description,
-      authorId: author.id,
-      assigneeId,
-      domain: data.domain,
-      year: data.year,
-      priority: data.priority,
-      status: "TODO",
-      dueDate: data.dueDate,
-      points: data.points,
-    })),
-  });
+  const createdTasks = await prisma.$transaction(
+    assignees.map((assigneeId) =>
+      prisma.task.create({
+        data: {
+          title: data.title,
+          description: data.description,
+          authorId: author.id,
+          assigneeId,
+          domain: data.domain,
+          year: data.year,
+          priority: data.priority,
+          status: "TODO",
+          dueDate: data.dueDate,
+          points: data.points,
+        },
+        select: { id: true },
+      })
+    )
+  );
 
-  await audit(author.id, "TASK_CREATE", "Task", "", {
+  await audit(author.id, "TASK_CREATE", "Task", createdTasks[0]?.id ?? "", {
     title: data.title,
-    assigned: assignees.length,
+    assigned: createdTasks.length,
   });
 
-  return ok({ created: assignees.length }, 201);
+  return ok({ created: createdTasks.length, ids: createdTasks.map((t) => t.id) }, 201);
 });
 
 // ---------------------------------------------------------------------------

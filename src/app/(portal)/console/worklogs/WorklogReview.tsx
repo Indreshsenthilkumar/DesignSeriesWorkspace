@@ -6,16 +6,33 @@ import { useRouter } from "next/navigation";
 
 import { PersonCell } from "@/components/ui/Avatar";
 import { Badge, StatusBadge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
+import { LinkButton, Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, Input, Select, Textarea } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
+import {
+  TaskAttachmentsList,
+  type TaskAttachmentItem,
+} from "@/components/features/TaskAttachmentsList";
 import { WORKLOG_SLOTS } from "@/lib/constants";
 import { formatDay } from "@/lib/dates";
 import { shortYear } from "@/lib/utils";
+
+export type ReviewTaskInfo = {
+  id: string;
+  title: string;
+  description: string;
+  status: string;
+  priority: string;
+  dueDate: string | null;
+  points: number;
+  createdAt: string;
+  authorName: string;
+  attachments?: TaskAttachmentItem[];
+};
 
 export type ReviewRow = {
   id: string;
@@ -28,6 +45,7 @@ export type ReviewRow = {
   status: string;
   mentorRemark: string;
   taskTitle: string | null;
+  task: ReviewTaskInfo | null;
   student: { id: string; name: string; rollNo: string; domain: string; year: string };
 };
 
@@ -59,6 +77,7 @@ export function WorklogReview({
 
   const [query, setQuery] = useState("");
   const [reviewing, setReviewing] = useState<ReviewRow | null>(null);
+  const [viewingTask, setViewingTask] = useState<ReviewRow | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
@@ -93,7 +112,11 @@ export function WorklogReview({
       }
       toast.success(
         status === "REVIEWED" ? "Signed off" : status === "FLAGGED" ? "Sent back for revision" : "Reopened",
-        status === "FLAGGED" ? "The student sees your remark on their worklog page." : undefined
+        status === "REVIEWED" && log.task
+          ? `Linked task "${log.task.title}" moved to Done.`
+          : status === "FLAGGED"
+            ? "The student sees your remark on their worklog page."
+            : undefined
       );
       router.refresh();
       return true;
@@ -176,7 +199,18 @@ export function WorklogReview({
                     {formatDay(log.date, "medium")}
                   </Badge>
                   <Badge tone="blue">{log.student.domain}</Badge>
-                  {log.taskTitle ? (
+                  {log.task ? (
+                    <button
+                      type="button"
+                      onClick={() => setViewingTask(log)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-brand-blue)]/40 bg-[var(--color-brand-blue-050)] px-3 py-0.5 text-[11.5px] font-semibold text-[var(--color-brand-blue)] transition-colors hover:border-[var(--color-brand-blue)] hover:bg-[var(--color-brand-blue)]/15 dark:bg-blue-950/35 cursor-pointer"
+                      title="Click to inspect linked task details"
+                    >
+                      <Icon name="target" className="h-3 w-3 shrink-0" />
+                      <span className="max-w-[200px] truncate">{log.task.title}</span>
+                      <Icon name="chevron-right" className="h-3 w-3 shrink-0 opacity-75" />
+                    </button>
+                  ) : log.taskTitle ? (
                     <Badge tone="slate" icon="target">
                       {log.taskTitle}
                     </Badge>
@@ -235,11 +269,20 @@ export function WorklogReview({
         <ReviewDialog
           log={reviewing}
           busy={busy === reviewing.id}
+          onOpenTask={() => setViewingTask(reviewing)}
           onClose={() => setReviewing(null)}
           onReview={async (status, remark) => {
             const done = await review(reviewing, status, remark);
             if (done) setReviewing(null);
           }}
+        />
+      ) : null}
+
+      {viewingTask && viewingTask.task ? (
+        <LinkedTaskDetailModal
+          task={viewingTask.task}
+          student={viewingTask.student}
+          onClose={() => setViewingTask(null)}
         />
       ) : null}
     </>
@@ -251,11 +294,13 @@ export function WorklogReview({
 function ReviewDialog({
   log,
   busy,
+  onOpenTask,
   onClose,
   onReview,
 }: {
   log: ReviewRow;
   busy: boolean;
+  onOpenTask: () => void;
   onClose: () => void;
   onReview: (status: string, remark: string) => void;
 }) {
@@ -290,6 +335,26 @@ function ReviewDialog({
       }
     >
       <div className="flex flex-col gap-4">
+        {log.task ? (
+          <button
+            type="button"
+            onClick={onOpenTask}
+            className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-brand-blue)]/35 bg-[var(--color-brand-blue-050)] px-3.5 py-2.5 text-left transition-colors hover:border-[var(--color-brand-blue)] dark:bg-blue-950/35 cursor-pointer"
+          >
+            <div className="min-w-0">
+              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--color-brand-blue)]">
+                Linked Task
+              </span>
+              <p className="truncate text-[13.5px] font-semibold" style={{ color: "var(--text-strong)" }}>
+                {log.task.title}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <StatusBadge status={log.task.status} />
+              <span className="text-[11.5px] font-semibold text-[var(--color-brand-blue)]">View</span>
+            </div>
+          </button>
+        ) : null}
         <dl className="flex flex-col gap-3">
           {WORKLOG_SLOTS.map((slot) => {
             const value = log[slot.key];
@@ -340,8 +405,94 @@ function ReviewDialog({
 
         <p className="flex items-start gap-2 text-[11.5px]" style={{ color: "var(--text-faint)" }}>
           <Icon name="info" className="mt-px h-3.5 w-3.5 shrink-0" />
-          Flagging sends the log back to the student. They can edit it, which puts it in this queue again.
+          Flagging sends the log back to the student. Signing off also marks any linked task Done.
         </p>
+      </div>
+    </Modal>
+  );
+}
+
+export function LinkedTaskDetailModal({
+  task,
+  student,
+  onClose,
+}: {
+  task: ReviewTaskInfo;
+  student: { id?: string; name: string; rollNo: string; domain?: string; year?: string };
+  onClose: () => void;
+}) {
+  const assignedDay = task.createdAt ? formatDay(task.createdAt.slice(0, 10), "medium") : "—";
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={task.title}
+      description={`Assigned to ${student.name} (${student.rollNo})`}
+      footer={
+        <div className="flex w-full items-center justify-between gap-2">
+          <LinkButton href="/console/tasks" variant="secondary" size="sm" icon="target">
+            Open in Tasks
+          </LinkButton>
+          <Button variant="primary" size="sm" onClick={onClose}>
+            Close
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge status={task.status} />
+          <StatusBadge status={task.priority} />
+          <Badge tone="amber" icon="trophy">
+            {task.points} pts
+          </Badge>
+        </div>
+
+        <dl className="grid grid-cols-2 gap-3 rounded-xl border p-3.5 sm:grid-cols-3" style={{ borderColor: "var(--line-soft)", background: "var(--surface-sunken)" }}>
+          <div>
+            <dt className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+              Assigned
+            </dt>
+            <dd className="mt-0.5 text-[13px] font-semibold" style={{ color: "var(--text-strong)" }}>
+              {assignedDay}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+              Deadline
+            </dt>
+            <dd className="mt-0.5 text-[13px] font-semibold" style={{ color: "var(--text-strong)" }}>
+              {task.dueDate ? formatDay(task.dueDate, "medium") : "No due date"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+              Assigned By
+            </dt>
+            <dd className="mt-0.5 text-[13px] font-semibold" style={{ color: "var(--text-strong)" }}>
+              {task.authorName}
+            </dd>
+          </div>
+        </dl>
+
+        <div>
+          <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+            Task Description
+          </h4>
+          <div
+            className="rounded-xl border p-3.5 text-[13.5px] leading-relaxed whitespace-pre-wrap break-words"
+            style={{
+              borderColor: "var(--line-soft)",
+              background: "var(--surface-inset)",
+              color: task.description ? "var(--text-default)" : "var(--text-faint)",
+            }}
+          >
+            {task.description || "No description provided."}
+          </div>
+        </div>
+
+        <TaskAttachmentsList attachments={task.attachments} />
       </div>
     </Modal>
   );

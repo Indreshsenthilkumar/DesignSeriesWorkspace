@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { WORKLOG_CUTOFF_MINUTES } from "@/lib/constants";
-import { requireUser } from "@/lib/auth";
+import { requirePortalModule } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { worklogSummary } from "@/lib/queries";
 import { minutesSinceMidnight, startOfWeek, toDayKey } from "@/lib/dates";
@@ -14,10 +14,24 @@ import { WorklogClient, type WorklogRow } from "./WorklogClient";
 export const metadata: Metadata = { title: "Worklog" };
 export const dynamic = "force-dynamic";
 
-export default async function WorklogPage() {
-  const user = await requireUser();
+export default async function WorklogPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ write?: string; taskId?: string; date?: string }>;
+}) {
+  const user = await requirePortalModule("/worklog");
   await markSectionViewed(user.id, "worklog");
   const today = toDayKey();
+  const sp = (await searchParams) ?? {};
+  const rawDate = typeof sp.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : null;
+  const initialAction =
+    sp.write === "1"
+      ? {
+          write: true,
+          taskId: typeof sp.taskId === "string" && sp.taskId.trim() ? sp.taskId.trim() : null,
+          date: rawDate && rawDate <= today ? rawDate : today,
+        }
+      : undefined;
 
   const [summary, openTasks, reviewed, extensionRows, allRecentLogs] = await Promise.all([
     worklogSummary(user.id),
@@ -136,6 +150,7 @@ export default async function WorklogPage() {
         extensions={extensions}
         extensionRequests={extensionRows}
         todayClosed={todayClosed}
+        initialAction={initialAction}
       />
     </div>
   );
