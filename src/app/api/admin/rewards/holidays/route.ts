@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { audit, fail, handler, ok } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
+import { recalculateAllRewardScores } from "@/lib/rewards-engine";
 import { requireRewardAdmin } from "../route";
 
 export const GET = handler(async () => {
@@ -123,6 +124,8 @@ export const POST = handler(async (request: Request) => {
     targetUserCount: cleanUsers.length,
   });
 
+  await recalculateAllRewardScores(admin.id).catch(() => {});
+
   return ok({ holiday: createdOrUpdated[0], holidays: createdOrUpdated });
 });
 
@@ -149,6 +152,8 @@ export const DELETE = handler(async (request: Request) => {
     date: deleted.date,
     title: deleted.title,
   });
+
+  await recalculateAllRewardScores(admin.id).catch(() => {});
 
   return ok({ deleted });
 });

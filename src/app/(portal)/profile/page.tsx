@@ -8,7 +8,7 @@ import { Card, CardHeader } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
 import { ProgressRing } from "@/components/ui/Progress";
 import { requirePortalModule } from "@/lib/auth";
-import { ROLE_LABEL, type Role } from "@/lib/constants";
+import { formatRewardPercent, ROLE_LABEL, type Role } from "@/lib/constants";
 import { isPortalModuleEnabled } from "@/lib/nav";
 import { prisma } from "@/lib/prisma";
 import { attendanceSummary, leaderboardRank } from "@/lib/queries";
@@ -211,7 +211,7 @@ export default async function ProfilePage() {
                         <Icon name="arrow-up-right" className="h-3 w-3 text-[var(--text-faint)] group-hover:text-[var(--color-brand-blue)] transition-colors" />
                       </div>
                       <p className="mt-1 text-[16px] font-bold text-[var(--text-strong)] tabular-nums leading-none">
-                        {user.rewardPoints} <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400">pts</span>
+                        {formatRewardPercent(user.rewardPoints)}
                       </p>
                     </Link>
                   ) : null}

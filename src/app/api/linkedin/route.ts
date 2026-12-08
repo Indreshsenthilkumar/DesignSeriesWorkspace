@@ -5,6 +5,7 @@ import { requireApiPermission, requireApiUser } from "@/lib/auth";
 import { toDayKey } from "@/lib/dates";
 import { parseEmbedSubmission } from "@/lib/linkedin";
 import { prisma } from "@/lib/prisma";
+import { calculateUserRewardScore } from "@/lib/rewards-engine";
 
 const submitSchema = z.object({
   url: z.string().trim().min(1, "Please enter a post link or embed URL."),
@@ -87,6 +88,8 @@ export const POST = handler(async (request: Request) => {
     },
   });
 
+  await calculateUserRewardScore(user.id, { persist: true }).catch(() => {});
+
   await audit(user.id, "LINKEDIN_SUBMIT", "LinkedinPost", post.id, {
     url: post.url,
     embedUrl: post.embedUrl,
@@ -153,6 +156,8 @@ export const PATCH = handler(async (request: Request) => {
     },
   });
 
+  await calculateUserRewardScore(post.userId, { persist: true }).catch(() => {});
+
   await audit(reviewer.id, "LINKEDIN_REVIEW", "LinkedinPost", body.id, {
     previousStatus: post.reviewStatus,
     reviewStatus: nextStatus,
@@ -191,6 +196,7 @@ export const DELETE = handler(async (request: Request) => {
   }
 
   await prisma.linkedinPost.delete({ where: { id } });
+  await calculateUserRewardScore(post.userId, { persist: true }).catch(() => {});
   await audit(user.id, "LINKEDIN_DELETE", "LinkedinPost", id);
   return ok({ deleted: id });
 });

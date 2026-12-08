@@ -11,7 +11,7 @@ import { Icon } from "@/components/ui/Icon";
 import { ThemeToggle } from "@/components/ui/Theme";
 import { useToast } from "@/components/ui/Toast";
 import { isActive, isPortalModuleEnabled, titleFor, type NavItem } from "@/lib/nav";
-import { ROLE_LABEL, type Role } from "@/lib/constants";
+import { formatRewardPercent, ROLE_LABEL, type Role } from "@/lib/constants";
 import { cn, shortYear } from "@/lib/utils";
 import { formatDay } from "@/lib/dates";
 
@@ -330,7 +330,7 @@ function UserMenu({ user }: { user: ShellUser }) {
             <Badge tone="blue">{ROLE_LABEL[user.role as Role] ?? user.role}</Badge>
             {user.year ? <Badge tone="slate">{shortYear(user.year)}</Badge> : null}
             <Badge tone="amber" icon="trophy">
-              {user.rewardPoints} pts
+              {formatRewardPercent(user.rewardPoints)}
             </Badge>
           </div>
 
@@ -388,7 +388,7 @@ function UserCard({ user }: { user: ShellUser }) {
           {user.name}
         </span>
         <span className="block truncate text-[11px]" style={{ color: "var(--text-muted)" }}>
-          {ROLE_LABEL[user.role as Role] ?? user.role} · {user.rewardPoints} pts
+          {ROLE_LABEL[user.role as Role] ?? user.role} · {formatRewardPercent(user.rewardPoints)}
         </span>
       </span>
       <Icon name="chevron-right" className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--text-faint)" }} />

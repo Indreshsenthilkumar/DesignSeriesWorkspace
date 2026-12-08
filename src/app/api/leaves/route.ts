@@ -5,6 +5,7 @@ import { requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { calculateDuration, getLeaveFieldGroup, LEAVE_TYPES, matchesMentor } from "@/lib/leaves";
 import { isAdminLike, type PermissionSubject } from "@/lib/permissions";
+import { calculateUserRewardScore } from "@/lib/rewards-engine";
 
 const createLeaveSchema = z
   .object({
@@ -159,6 +160,8 @@ export const PATCH = handler(async (request: Request) => {
       reviewedAt: new Date(),
     },
   });
+
+  await calculateUserRewardScore(leave.userId, { persist: true }).catch(() => {});
 
   await audit(user.id, `LEAVE_${status}`, "LeaveRequest", leave.id, {
     status,

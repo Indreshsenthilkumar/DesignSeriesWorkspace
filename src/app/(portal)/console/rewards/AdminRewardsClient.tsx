@@ -1,42 +1,36 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import Link from "next/link";
+import { useMemo, useState } from "react";
 
 import { PageHeader } from "@/components/shell/PageHeader";
+import { ScheduleHolidaysModal } from "@/components/features/ScheduleHolidaysModal";
+import { PersonCell } from "@/components/ui/Avatar";
 import { Badge, type Tone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, CardHeader } from "@/components/ui/Card";
-import { Modal } from "@/components/ui/Modal";
-import { Icon, type IconName } from "@/components/ui/Icon";
-import { ProgressBar } from "@/components/ui/Progress";
-import { StatTile } from "@/components/ui/StatTile";
-import { Table, TableWrap, THead, TBody, TR, TH, TD } from "@/components/ui/Table";
+import { Card } from "@/components/ui/Card";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, Input, Select } from "@/components/ui/Field";
+import { Icon, type IconName } from "@/components/ui/Icon";
+import { Modal } from "@/components/ui/Modal";
+import { ProgressBar } from "@/components/ui/Progress";
+import { StatGrid, StatTile } from "@/components/ui/StatTile";
+import { Table, TableWrap, THead, TBody, TR, TH, TD } from "@/components/ui/Table";
 import { useToast } from "@/components/ui/Toast";
+import { formatRewardPercent, roundRewardScore } from "@/lib/constants";
 import { formatDay, relativeTime } from "@/lib/dates";
 import { summarizeHolidayScope } from "@/lib/holidays";
-import { ScheduleHolidaysModal } from "@/components/features/ScheduleHolidaysModal";
 import type { RewardCategory } from "@/lib/rewards-engine";
+import { shortYear } from "@/lib/utils";
 
-export type CustomRule = {
+export type CoreRuleRow = {
   id: string;
-  policyId?: string | null;
   code: string;
   name: string;
   category: string;
-  subCategory?: string | null;
   type: string;
   points: number;
-  isPercentage: boolean;
   isEnabled: boolean;
   description: string;
-  maxDeductionsPerPeriod?: number | null;
-  gracePeriodDays: number;
-  effectiveFrom?: string | null;
-  effectiveTo?: string | null;
-  scheduledDates?: string;
-  configJson?: string;
 };
 
 export type ScheduledHoliday = {
@@ -58,9 +52,10 @@ type Policy = {
   maxScore: number;
   minScore: number;
   isActive: boolean;
-  periodType: string;
+  startDate?: string | null;
+  endDate?: string | null;
   description: string;
-  rules: CustomRule[];
+  rules: CoreRuleRow[];
 };
 
 type UserRow = {
@@ -74,6 +69,23 @@ type UserRow = {
   rewardPoints: number;
   rewardPointsEnabled: boolean;
   portalNavDisabled?: string;
+};
+
+type TxRow = {
+  id: string;
+  userId: string;
+  ruleCode: string;
+  category: string;
+  type: string;
+  points: number;
+  previousScore: number;
+  newScore: number;
+  reason: string;
+  isManual: boolean;
+  createdAt: Date | string;
+  user: { name: string; rollNo: string; department: string };
+  rule?: { name: string; code: string } | null;
+  actor?: { name: string; role: string } | null;
 };
 
 type AdminData = {
@@ -92,169 +104,220 @@ type AdminData = {
       atRisk: number;
     };
   };
-  departmentAnalytics: Array<{
-    department: string;
-    count: number;
-    averageScore: number;
-    atRiskCount: number;
-  }>;
-  commonDeductions: Array<{
-    code: string;
-    name: string;
-    count: number;
-    totalDeducted: number;
-  }>;
   users: UserRow[];
-  recentTransactions: Array<{
-    id: string;
-    userId: string;
-    ruleCode: string;
-    category: string;
-    type: string;
-    points: number;
-    previousScore: number;
-    newScore: number;
-    reason: string;
-    isManual: boolean;
-    createdAt: Date | string;
-    user: { name: string; rollNo: string; department: string };
-    rule?: { name: string; code: string } | null;
-    actor?: { name: string; role: string } | null;
-  }>;
+  recentTransactions: TxRow[];
 };
 
-const CATEGORIES: Array<{ key: RewardCategory; label: string; icon: IconName; tone: Tone }> = [
-  { key: "LEAVE", label: "Leave Management", icon: "calendar", tone: "red" },
-  { key: "WORKLOG", label: "Worklog Management", icon: "clipboard", tone: "blue" },
-  { key: "ATTENDANCE", label: "Attendance & OTP", icon: "check-circle", tone: "green" },
-  { key: "LINKEDIN", label: "LinkedIn Tracker", icon: "linkedin", tone: "blue" },
-  { key: "ON_DUTY", label: "On-Duty Passes", icon: "ticket", tone: "slate" },
-  { key: "TASK", label: "Sprint Tasks", icon: "target", tone: "amber" },
-  { key: "OTHER", label: "Custom Activities", icon: "award", tone: "slate" },
-];
-
-const SUBCATEGORIES_BY_CATEGORY: Record<string, Array<{ key: string; label: string; defaultPoints: number; defaultType: "DEDUCTION" | "REWARD"; defaultGrace?: number }>> = {
-  LEAVE: [
-    { key: "ALL_LEAVES", label: "All Approved Leaves (Exceeding Allowance)", defaultPoints: 3, defaultType: "DEDUCTION", defaultGrace: 2 },
-    { key: "CASUAL", label: "Casual Leave (Exceeding Allowance)", defaultPoints: 3, defaultType: "DEDUCTION", defaultGrace: 2 },
-    { key: "SICK", label: "Sick / Medical Leave (Exceeding Allowance)", defaultPoints: 2, defaultType: "DEDUCTION", defaultGrace: 3 },
-    { key: "PERSONAL", label: "Personal / Family Leave", defaultPoints: 4, defaultType: "DEDUCTION", defaultGrace: 1 },
-    { key: "ON_DUTY", label: "On-Duty Academic Leave", defaultPoints: 1, defaultType: "REWARD", defaultGrace: 0 },
-    { key: "UNAPPROVED", label: "Unapproved / Rejected Leave Request", defaultPoints: 5, defaultType: "DEDUCTION", defaultGrace: 0 },
-  ],
-  WORKLOG: [
-    { key: "MISSED_WORKLOG", label: "Failed to Submit Daily Worklog", defaultPoints: 5, defaultType: "DEDUCTION", defaultGrace: 1 },
-    { key: "LATE_WORKLOG", label: "Late Worklog Submission (Past Deadline)", defaultPoints: 2, defaultType: "DEDUCTION", defaultGrace: 1 },
-    { key: "INCOMPLETE_WORKLOG", label: "Incomplete Worklog (< 5 Slots Documented)", defaultPoints: 2, defaultType: "DEDUCTION", defaultGrace: 0 },
-    { key: "FLAGGED_WORKLOG", label: "Worklog Flagged by Mentor for Revision", defaultPoints: 3, defaultType: "DEDUCTION", defaultGrace: 0 },
-    { key: "ON_TIME_WORKLOG", label: "Worklog Submitted On Time (Positive Credit)", defaultPoints: 2, defaultType: "REWARD", defaultGrace: 0 },
-  ],
-  ATTENDANCE: [
-    { key: "MISSED_ATTENDANCE", label: "Unaccounted Absence (0 Hours on Working Day)", defaultPoints: 5, defaultType: "DEDUCTION", defaultGrace: 0 },
-    { key: "INCOMPLETE_ATTENDANCE", label: "Incomplete Attendance (< 7 Hours Marked)", defaultPoints: 2, defaultType: "DEDUCTION", defaultGrace: 0 },
-    { key: "MISSED_OTP", label: "Missed OTP Attendance Verification", defaultPoints: 3, defaultType: "DEDUCTION", defaultGrace: 0 },
-    { key: "FULL_DAY_ATTENDANCE", label: "Full Day Completed (7/7 Hours Check-In)", defaultPoints: 2, defaultType: "REWARD", defaultGrace: 0 },
-  ],
-  LINKEDIN: [
-    { key: "SCHEDULED_LINKEDIN_MISSED", label: "Failed to Post on Scheduled LinkedIn Date", defaultPoints: 5, defaultType: "DEDUCTION", defaultGrace: 0 },
-    { key: "SCHEDULED_LINKEDIN_SUBMITTED", label: "Verified Post on Scheduled LinkedIn Date", defaultPoints: 5, defaultType: "REWARD", defaultGrace: 0 },
-    { key: "LINKEDIN_VERIFIED_ANY", label: "Any Verified Build-in-Public Post Bonus", defaultPoints: 10, defaultType: "REWARD", defaultGrace: 0 },
-  ],
-  ON_DUTY: [
-    { key: "REJECTED_PASS", label: "Rejected On-Duty Request", defaultPoints: 3, defaultType: "DEDUCTION", defaultGrace: 0 },
-    { key: "APPROVED_PASS", label: "Approved On-Duty Activity Bonus", defaultPoints: 1, defaultType: "REWARD", defaultGrace: 0 },
-  ],
-  TASK: [
-    { key: "OVERDUE_TASK", label: "Overdue / Incomplete Task Passed Deadline", defaultPoints: 4, defaultType: "DEDUCTION", defaultGrace: 0 },
-    { key: "COMPLETED_TASK_ON_TIME", label: "Sprint Task Completed On Time Bonus", defaultPoints: 5, defaultType: "REWARD", defaultGrace: 0 },
-  ],
-  OTHER: [
-    { key: "CUSTOM_ACHIEVEMENT", label: "Special Institutional Achievement", defaultPoints: 5, defaultType: "REWARD", defaultGrace: 0 },
-    { key: "CUSTOM_INFRACTION", label: "Custom Disciplinary Infraction", defaultPoints: 5, defaultType: "DEDUCTION", defaultGrace: 0 },
-  ],
+const CATEGORY_META: Record<
+  RewardCategory,
+  { label: string; icon: IconName; tone: Tone }
+> = {
+  CHECKIN: { label: "Check-In / Out", icon: "qr", tone: "red" },
+  LINKEDIN: { label: "LinkedIn Target", icon: "linkedin", tone: "blue" },
+  WORKLOG: { label: "Daily Worklog", icon: "clipboard", tone: "amber" },
+  EXTENSION: { label: "Extension Used", icon: "clock", tone: "red" },
+  MANUAL: { label: "Manual Adjust", icon: "award", tone: "slate" },
 };
 
 export function AdminRewardsClient({
-  user,
+  user: _admin,
   initialData,
 }: {
   user: { id: string; name: string; role: string };
   initialData: AdminData;
 }) {
+  void _admin;
   const toast = useToast();
   const [data, setData] = useState<AdminData>(initialData);
-  const [activeTab, setActiveTab] = useState<"students" | "rules" | "holidays" | "analytics" | "ledger">("students");
+  const [activeTab, setActiveTab] = useState<
+    "students" | "rules" | "holidays" | "transactions"
+  >("students");
 
-  // Filter state for students roster
+  // Student roster filters
   const [studentSearch, setStudentSearch] = useState("");
   const [deptFilter, setDeptFilter] = useState("ALL");
-  const [domainFilter, setDomainFilter] = useState("ALL");
-  const [tierFilter, setTierFilter] = useState<"ALL" | "OUTSTANDING" | "GOOD" | "SATISFACTORY" | "AT_RISK">("ALL");
+  const [tierFilter, setTierFilter] = useState<
+    "ALL" | "OUTSTANDING" | "GOOD" | "SATISFACTORY" | "AT_RISK"
+  >("ALL");
 
-  // Modals state
-  const [recalculating, setRecalculating] = useState(false);
-  const [adjustModalOpen, setAdjustModalOpen] = useState(false);
+  // Transactions filters
+  const [txSearch, setTxSearch] = useState("");
+  const [txCategory, setTxCategory] = useState<string>("ALL");
+
+  // Policy date window & base edits
+  const [baseScoreInput, setBaseScoreInput] = useState<string>(
+    String(initialData.policy.baseScore)
+  );
+  const [fromDateInput, setFromDateInput] = useState<string>(
+    initialData.policy.startDate ?? ""
+  );
+  const [toDateInput, setToDateInput] = useState<string>(
+    initialData.policy.endDate ?? ""
+  );
+  const [savingPolicy, setSavingPolicy] = useState(false);
+
+  // Per-rule editable state map
+  const [ruleDrafts, setRuleDrafts] = useState<
+    Record<string, { points: string; isEnabled: boolean }>
+  >(() =>
+    Object.fromEntries(
+      initialData.policy.rules.map((r) => [
+        r.id,
+        { points: String(r.points), isEnabled: r.isEnabled },
+      ])
+    )
+  );
+  const [savingRuleId, setSavingRuleId] = useState<string | null>(null);
+
+  // Manual Adjust Modal
   const [adjustTargetUser, setAdjustTargetUser] = useState<UserRow | null>(null);
-  const [adjustPoints, setAdjustPoints] = useState<number>(0);
+  const [adjustPointsInput, setAdjustPointsInput] = useState<string>("-0.15");
   const [adjustReason, setAdjustReason] = useState("");
   const [isAdjusting, setIsAdjusting] = useState(false);
 
-  // Add / Edit Custom Rule state
-  const [addRuleModalOpen, setAddRuleModalOpen] = useState(false);
-  const [editingRule, setEditingRule] = useState<CustomRule | null>(null);
-  const [ruleModalOpen, setRuleModalOpen] = useState(false);
+  // Recalculate state
+  const [recalculating, setRecalculating] = useState(false);
 
-  // Form fields for Custom Rule
-  const [formCategory, setFormCategory] = useState<RewardCategory>("LEAVE");
-  const [formSubCategory, setFormSubCategory] = useState("ALL_LEAVES");
-  const [formName, setFormName] = useState("");
-  const [formCode, setFormCode] = useState("");
-  const [formType, setFormType] = useState<"DEDUCTION" | "REWARD">("DEDUCTION");
-  const [formPoints, setFormPoints] = useState<number>(3);
-  const [formGraceDays, setFormGraceDays] = useState<number>(2); // Free leave allowance or grace count
-  const [formEffectiveFrom, setFormEffectiveFrom] = useState<string>("");
-  const [formEffectiveTo, setFormEffectiveTo] = useState<string>("");
-  const [formScheduledDates, setFormScheduledDates] = useState<string>("");
-  const [formDescription, setFormDescription] = useState("");
-  const [isSavingRule, setIsSavingRule] = useState(false);
-
-  // Scheduled Holidays Modal state
+  // Scheduled holidays modal
   const [holidayModalOpen, setHolidayModalOpen] = useState(false);
 
-  // Refresh data from server
+  const syncDraftsFromData = (next: AdminData) => {
+    setBaseScoreInput(String(next.policy.baseScore));
+    setFromDateInput(next.policy.startDate ?? "");
+    setToDateInput(next.policy.endDate ?? "");
+    setRuleDrafts(
+      Object.fromEntries(
+        next.policy.rules.map((r) => [
+          r.id,
+          { points: String(r.points), isEnabled: r.isEnabled },
+        ])
+      )
+    );
+  };
+
   const refreshData = async () => {
     try {
       const res = await fetch("/api/admin/rewards");
       const json = await res.json();
       if (json.ok) {
         setData(json.data);
+        syncDraftsFromData(json.data);
       }
     } catch {
-      // Background refresh failure handled quietly
+      // Quiet fallback
     }
   };
 
-  // Recalculate all scores
   const handleRecalculateAll = async () => {
-    if (!confirm("Recalculate dynamic reward points for all active students based on active custom rules?")) return;
     setRecalculating(true);
     try {
-      const res = await fetch("/api/admin/rewards/recalculate", { method: "POST" });
+      const res = await fetch("/api/admin/rewards/recalculate", {
+        method: "POST",
+      });
       const json = await res.json();
       if (!json.ok) throw new Error(json.error);
-      toast.success("Scores Recalculated", `Successfully updated scores for ${json.data.totalRecalculated} students.`);
+      toast.success(
+        "Scores Recalculated",
+        `Updated ${json.data.totalRecalculated} students cleanly.`
+      );
       await refreshData();
     } catch (err: unknown) {
-      toast.error("Recalculation Failed", err instanceof Error ? err.message : "Error");
+      toast.error(
+        "Recalculation failed",
+        err instanceof Error ? err.message : "Error"
+      );
     } finally {
       setRecalculating(false);
     }
   };
 
-  // Submit manual adjustment
+  const handleSavePolicyWindow = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const baseNum = Number(baseScoreInput);
+    if (!Number.isFinite(baseNum) || baseNum < 1 || baseNum > 100) {
+      toast.error("Base score must be between 1% and 100%");
+      return;
+    }
+    if (fromDateInput && toDateInput && fromDateInput > toDateInput) {
+      toast.error("From date must be before or equal to To date");
+      return;
+    }
+    setSavingPolicy(true);
+    try {
+      const res = await fetch("/api/admin/rewards/policy", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: data.policy.id,
+          baseScore: roundRewardScore(baseNum),
+          maxScore: roundRewardScore(baseNum),
+          startDate: fromDateInput || null,
+          endDate: toDateInput || null,
+        }),
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error);
+      toast.success(
+        "Policy Window Saved",
+        `Recalculated ${json.data.totalRecalculated} students.`
+      );
+      await refreshData();
+    } catch (err: unknown) {
+      toast.error(
+        "Could not update calculation window",
+        err instanceof Error ? err.message : "Error"
+      );
+    } finally {
+      setSavingPolicy(false);
+    }
+  };
+
+  const handleSaveRule = async (
+    ruleId: string,
+    override?: { points?: string; isEnabled?: boolean }
+  ) => {
+    const draft = { ...ruleDrafts[ruleId], ...override };
+    const pts = Number(draft.points);
+    if (!Number.isFinite(pts) || pts < 0 || pts > 100) {
+      toast.error("Deduction % must be between 0 and 100");
+      return;
+    }
+    setSavingRuleId(ruleId);
+    try {
+      const res = await fetch("/api/admin/rewards/rules", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: ruleId,
+          points: roundRewardScore(pts),
+          isEnabled: draft.isEnabled,
+        }),
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error);
+      toast.success(
+        "Deduction Rule Updated",
+        `Applied and recalculated ${json.data.totalRecalculated} students.`
+      );
+      await refreshData();
+    } catch (err: unknown) {
+      toast.error(
+        "Could not update rule",
+        err instanceof Error ? err.message : "Error"
+      );
+    } finally {
+      setSavingRuleId(null);
+    }
+  };
+
   const handleAdjustSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!adjustTargetUser || adjustPoints === 0 || !adjustReason.trim()) return;
+    if (!adjustTargetUser) return;
+    const pts = Number(adjustPointsInput);
+    if (!Number.isFinite(pts) || roundRewardScore(pts) === 0) {
+      toast.error("Enter a non-zero adjustment value (e.g. -0.15 or +0.5)");
+      return;
+    }
     setIsAdjusting(true);
     try {
       const res = await fetch("/api/admin/rewards/adjust", {
@@ -262,337 +325,254 @@ export function AdminRewardsClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userId: adjustTargetUser.id,
-          points: adjustPoints,
+          points: roundRewardScore(pts),
           reason: adjustReason.trim(),
         }),
       });
       const json = await res.json();
       if (!json.ok) throw new Error(json.error);
-      toast.success("Points Adjusted", `${adjustPoints > 0 ? "+" : ""}${adjustPoints}% applied to ${adjustTargetUser.name}.`);
-      setAdjustModalOpen(false);
+      toast.success(
+        "Score Adjusted",
+        `${adjustTargetUser.name} is now at ${formatRewardPercent(json.data.newScore)}.`
+      );
       setAdjustTargetUser(null);
-      setAdjustPoints(0);
       setAdjustReason("");
       await refreshData();
     } catch (err: unknown) {
-      toast.error("Adjustment Failed", err instanceof Error ? err.message : "Error");
+      toast.error(
+        "Adjustment Failed",
+        err instanceof Error ? err.message : "Error"
+      );
     } finally {
       setIsAdjusting(false);
     }
   };
 
-  // Open Add Custom Rule modal with auto-suggested defaults
-  const handleOpenAddRule = (cat: RewardCategory = "LEAVE") => {
-    setFormCategory(cat);
-    const subOptions = SUBCATEGORIES_BY_CATEGORY[cat] || [];
-    const firstSub = subOptions[0];
-    const subKey = firstSub?.key || "ALL";
-    setFormSubCategory(subKey);
-    setFormName(firstSub?.label || `${cat} Custom Rule`);
-    setFormCode(`${cat}_${subKey}_${Date.now().toString().slice(-4)}`);
-    setFormType(firstSub?.defaultType || "DEDUCTION");
-    setFormPoints(firstSub?.defaultPoints || 3);
-    setFormGraceDays(firstSub?.defaultGrace || 0);
-    setFormEffectiveFrom("");
-    setFormEffectiveTo("");
-    setFormScheduledDates("");
-    setFormDescription("");
-    setAddRuleModalOpen(true);
-  };
-
-  // Handle category change in form
-  const handleCategoryChange = (cat: RewardCategory) => {
-    setFormCategory(cat);
-    const subOptions = SUBCATEGORIES_BY_CATEGORY[cat] || [];
-    const firstSub = subOptions[0];
-    const subKey = firstSub?.key || "ALL";
-    setFormSubCategory(subKey);
-    setFormName(firstSub?.label || `${cat} Custom Rule`);
-    setFormCode(`${cat}_${subKey}_${Date.now().toString().slice(-4)}`);
-    setFormType(firstSub?.defaultType || "DEDUCTION");
-    setFormPoints(firstSub?.defaultPoints || 3);
-    setFormGraceDays(firstSub?.defaultGrace || 0);
-  };
-
-  // Handle subcategory change in form
-  const handleSubCategoryChange = (subKey: string) => {
-    setFormSubCategory(subKey);
-    const subOptions = SUBCATEGORIES_BY_CATEGORY[formCategory] || [];
-    const found = subOptions.find((s) => s.key === subKey);
-    if (found) {
-      setFormName(found.label);
-      setFormType(found.defaultType);
-      setFormPoints(found.defaultPoints);
-      if (found.defaultGrace !== undefined) setFormGraceDays(found.defaultGrace);
-      setFormCode(`${formCategory}_${subKey}_${Date.now().toString().slice(-4)}`);
-    }
-  };
-
-  // Save New Custom Rule
-  const handleSaveNewRule = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formName.trim() || !formCode.trim()) return;
-    setIsSavingRule(true);
-    try {
-      const res = await fetch("/api/admin/rewards/rules", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          code: formCode.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_"),
-          name: formName.trim(),
-          category: formCategory,
-          subCategory: formSubCategory,
-          type: formType,
-          points: formPoints,
-          gracePeriodDays: formGraceDays,
-          effectiveFrom: formEffectiveFrom || null,
-          effectiveTo: formEffectiveTo || null,
-          scheduledDates: formScheduledDates.trim(),
-          description: formDescription.trim(),
-          isEnabled: true,
-        }),
-      });
-      const json = await res.json();
-      if (!json.ok) throw new Error(json.error);
-      toast.success("Custom Rule Created", `Rule "${formName}" has been configured.`);
-      setAddRuleModalOpen(false);
-      await refreshData();
-    } catch (err: unknown) {
-      toast.error("Failed to Create Rule", err instanceof Error ? err.message : "Error");
-    } finally {
-      setIsSavingRule(false);
-    }
-  };
-
-  // Toggle Rule Status
-  const handleToggleRule = async (rule: CustomRule) => {
-    try {
-      const res = await fetch("/api/admin/rewards/rules", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: rule.id, isEnabled: !rule.isEnabled }),
-      });
-      const json = await res.json();
-      if (!json.ok) throw new Error(json.error);
-      toast.success(rule.isEnabled ? "Rule Disabled" : "Rule Enabled", rule.name);
-      await refreshData();
-    } catch (err: unknown) {
-      toast.error("Update Failed", err instanceof Error ? err.message : "Error");
-    }
-  };
-
-  // Delete Custom Rule
-  const handleDeleteRule = async (rule: CustomRule) => {
-    if (!confirm(`Are you sure you want to delete rule "${rule.name}" (${rule.code})?`)) return;
-    try {
-      const res = await fetch("/api/admin/rewards/rules", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: rule.id }),
-      });
-      const json = await res.json();
-      if (!json.ok) throw new Error(json.error);
-      toast.success("Rule Deleted", rule.name);
-      await refreshData();
-    } catch (err: unknown) {
-      toast.error("Delete Failed", err instanceof Error ? err.message : "Error");
-    }
-  };
-
-  // Delete Scheduled Holiday
-  const handleDeleteHoliday = async (holiday: ScheduledHoliday) => {
-    if (!confirm(`Remove scheduled holiday "${holiday.title}" on ${holiday.date}?`)) return;
+  const handleDeleteHoliday = async (id: string) => {
     try {
       const res = await fetch("/api/admin/rewards/holidays", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: holiday.id }),
+        body: JSON.stringify({ id }),
       });
       const json = await res.json();
       if (!json.ok) throw new Error(json.error);
-      toast.success("Holiday Removed", holiday.title);
+      toast.success("Holiday Removed", "Scores recalculated cleanly.");
       await refreshData();
     } catch (err: unknown) {
-      toast.error("Failed to Remove Holiday", err instanceof Error ? err.message : "Error");
+      toast.error(
+        "Could not delete holiday",
+        err instanceof Error ? err.message : "Error"
+      );
     }
   };
 
-  // Departments & Domains for filter dropdowns
-  const departments = useMemo(() => {
-    const set = new Set<string>();
-    for (const u of data.users) if (u.department) set.add(u.department);
-    return Array.from(set).sort();
-  }, [data.users]);
-
-  const domains = useMemo(() => {
-    const set = new Set<string>();
-    for (const u of data.users) if (u.domain && u.domain !== "Data not Feeded") set.add(u.domain);
-    return Array.from(set).sort();
-  }, [data.users]);
-
-  const years = useMemo(() => {
-    const set = new Set<string>();
-    for (const u of data.users) if (u.year) set.add(u.year);
-    return Array.from(set).sort();
-  }, [data.users]);
-
-  const userLookup = useMemo(() => {
-    const map = new Map<string, { name: string; rollNo: string }>();
-    for (const u of data.users) map.set(u.id, { name: u.name, rollNo: u.rollNo });
-    return map;
-  }, [data.users]);
-
-  const holidayDateSet = useMemo(
+  const departments = useMemo(
+    () => Array.from(new Set(data.users.map((u) => u.department).filter(Boolean))).sort(),
+    [data.users]
+  );
+  const years = useMemo(
+    () => Array.from(new Set(data.users.map((u) => u.year).filter(Boolean))).sort(),
+    [data.users]
+  );
+  const domains = useMemo(
+    () => Array.from(new Set(data.users.map((u) => u.domain).filter(Boolean))).sort(),
+    [data.users]
+  );
+  const existingHolidayDates = useMemo(
     () => new Set(data.scheduledHolidays.map((h) => h.date)),
     [data.scheduledHolidays]
   );
+  const userLookup = useMemo(
+    () => new Map(data.users.map((u) => [u.id, { name: u.name, rollNo: u.rollNo }])),
+    [data.users]
+  );
 
-  // Filtered Students
   const filteredUsers = useMemo(() => {
-    const q = studentSearch.trim().toLowerCase();
     return data.users.filter((u) => {
       if (deptFilter !== "ALL" && u.department !== deptFilter) return false;
-      if (domainFilter !== "ALL" && u.domain !== domainFilter) return false;
-      if (tierFilter !== "ALL") {
-        if (tierFilter === "OUTSTANDING" && u.rewardPoints < 95) return false;
-        if (tierFilter === "GOOD" && (u.rewardPoints < 80 || u.rewardPoints >= 95)) return false;
-        if (tierFilter === "SATISFACTORY" && (u.rewardPoints < 65 || u.rewardPoints >= 80)) return false;
-        if (tierFilter === "AT_RISK" && u.rewardPoints >= 65) return false;
+      if (tierFilter === "OUTSTANDING" && u.rewardPoints < 95) return false;
+      if (tierFilter === "GOOD" && (u.rewardPoints < 85 || u.rewardPoints >= 95))
+        return false;
+      if (
+        tierFilter === "SATISFACTORY" &&
+        (u.rewardPoints < 70 || u.rewardPoints >= 85)
+      )
+        return false;
+      if (tierFilter === "AT_RISK" && u.rewardPoints >= 70) return false;
+
+      if (studentSearch.trim()) {
+        const q = studentSearch.toLowerCase();
+        if (
+          !u.name.toLowerCase().includes(q) &&
+          !u.rollNo.toLowerCase().includes(q) &&
+          !u.domain.toLowerCase().includes(q)
+        ) {
+          return false;
+        }
       }
-      if (!q) return true;
-      return (
-        u.name.toLowerCase().includes(q) ||
-        u.rollNo.toLowerCase().includes(q) ||
-        u.department.toLowerCase().includes(q) ||
-        u.domain.toLowerCase().includes(q)
-      );
+      return true;
     });
-  }, [data.users, studentSearch, deptFilter, domainFilter, tierFilter]);
+  }, [data.users, deptFilter, tierFilter, studentSearch]);
+
+  const filteredTransactions = useMemo(() => {
+    return data.recentTransactions.filter((t) => {
+      if (txCategory !== "ALL" && t.category !== txCategory) return false;
+      if (txSearch.trim()) {
+        const q = txSearch.toLowerCase();
+        const hitStudent =
+          t.user.name.toLowerCase().includes(q) ||
+          t.user.rollNo.toLowerCase().includes(q);
+        const hitReason = t.reason.toLowerCase().includes(q);
+        if (!hitStudent && !hitReason) return false;
+      }
+      return true;
+    });
+  }, [data.recentTransactions, txCategory, txSearch]);
+
+  const windowSummaryText = `${
+    data.policy.startDate
+      ? formatDay(data.policy.startDate, "medium")
+      : "Start of month"
+  } → ${
+    data.policy.endDate ? formatDay(data.policy.endDate, "medium") : "Today"
+  }`;
+
+  const previewAdjustedScore = adjustTargetUser
+    ? roundRewardScore(
+        Math.max(
+          data.policy.minScore,
+          Math.min(
+            data.policy.maxScore,
+            adjustTargetUser.rewardPoints + (Number(adjustPointsInput) || 0)
+          )
+        )
+      )
+    : 100;
 
   return (
-    <div className="space-y-6">
-      {/* Page Header */}
+    <div className="space-y-5 pb-12">
       <PageHeader
-        title="Reward Points & Performance Management"
-        description="Configure dynamic activity-based rules, schedule exempted holidays, monitor student scores, and audit compliance."
+        title="Reward Points"
+        description="100% baseline compliance policy — customize rule deductions, From–To date window, scheduled holidays, manual adjustments, and deduction transactions."
         actions={
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <a href="/api/admin/rewards/export?type=summary" download>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="download"
+                className="rounded-full"
+              >
+                Export CSV
+              </Button>
+            </a>
             <Button
               variant="primary"
-              size="sm"
-              icon="plus"
-              onClick={() => handleOpenAddRule("LEAVE")}
-              className="w-full sm:w-auto justify-center"
-            >
-              Add Custom Rule
-            </Button>
-            <Button
-              variant="secondary"
               size="sm"
               icon="refresh"
               loading={recalculating}
               onClick={handleRecalculateAll}
-              className="w-full sm:w-auto justify-center"
+              className="rounded-full"
             >
-              Recalculate All Scores
+              Recalculate All
             </Button>
           </div>
         }
       />
 
-      {/* Top Stat Summary Cards */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+      {/* Metric Strip */}
+      <StatGrid>
         <StatTile
-          label="Total Eligible Students"
+          label="Cohort Average"
+          value={formatRewardPercent(data.summary.averageScore)}
+          icon="trophy"
+          tone="blue"
+          caption={`Baseline ${formatRewardPercent(data.policy.baseScore)}`}
+        />
+        <StatTile
+          label="Active Students"
           value={data.summary.totalStudents}
-          caption="Students & Student+ Admins"
-          tone="blue"
+          icon="users"
+          tone="green"
+          caption={`${data.summary.goodStandingPercent}% in good standing`}
         />
         <StatTile
-          label="Cohort Average Score"
-          value={`${data.summary.averageScore}%`}
-          caption="Calculated across active rules"
-          tone={data.summary.averageScore >= 80 ? "green" : data.summary.averageScore >= 65 ? "amber" : "red"}
+          label="Outstanding (95%+)"
+          value={data.summary.distribution.outstanding}
+          icon="check-circle"
+          tone="green"
+          caption={`Range ${formatRewardPercent(data.summary.minScore)}–${formatRewardPercent(data.summary.maxScore)}`}
         />
         <StatTile
-          label="Good Standing Ratio"
-          value={`${data.summary.goodStandingPercent}%`}
-          caption="Students with 80%+ score"
-          tone="blue"
+          label="Calculation Window"
+          value={`${data.scheduledHolidays.length} holidays`}
+          icon="calendar"
+          tone="amber"
+          caption={windowSummaryText}
         />
-        <StatTile
-          label="Scheduled Holidays"
-          value={data.scheduledHolidays.length}
-          caption="Dates exempt from deductions"
-          tone="slate"
-        />
-      </div>
+      </StatGrid>
 
-      {/* Modern Navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b pb-1" style={{ borderColor: "var(--line-soft)" }}>
-        {[
-          { key: "students", label: "Student Scores Roster", icon: "user" as IconName, count: data.users.length },
-          { key: "rules", label: "Custom Activity Rules", icon: "settings" as IconName, count: data.policy.rules.length },
-          { key: "holidays", label: "Scheduled Holidays", icon: "calendar" as IconName, count: data.scheduledHolidays.length },
-          { key: "analytics", label: "Cohort Analytics", icon: "chart" as IconName },
-          { key: "ledger", label: "Global Audit Ledger", icon: "clock" as IconName },
-        ].map((tab) => {
-          const isActive = activeTab === tab.key;
+      {/* Google Pill Navigation Switcher */}
+      <div className="inline-flex flex-wrap gap-1 rounded-2xl border border-[var(--line-default)] bg-[var(--surface-sunken)] p-1">
+        {(
+          [
+            { key: "students", label: "Student Scores", icon: "users" },
+            { key: "rules", label: "Rules & Date Window", icon: "settings" },
+            {
+              key: "holidays",
+              label: `Scheduled Holidays (${data.scheduledHolidays.length})`,
+              icon: "calendar",
+            },
+            {
+              key: "transactions",
+              label: `Deduction Transactions (${data.recentTransactions.length})`,
+              icon: "clipboard",
+            },
+          ] as const
+        ).map((tab) => {
+          const active = activeTab === tab.key;
           return (
             <button
               key={tab.key}
               type="button"
-              onClick={() => setActiveTab(tab.key as any)}
-              className={`flex items-center gap-2 rounded-[10px] px-3.5 py-2 text-[12.5px] font-semibold transition-all cursor-pointer ${
-                isActive
-                  ? "bg-[var(--accent)] text-white shadow-sm"
-                  : "text-[var(--text-default)] hover:bg-[var(--surface-sunken)]"
+              onClick={() => setActiveTab(tab.key)}
+              className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-[12.5px] font-semibold transition-all cursor-pointer ${
+                active
+                  ? "bg-[#1a73e8] text-white shadow-xs"
+                  : "text-[var(--text-muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-strong)]"
               }`}
             >
-              <Icon name={tab.icon} className="h-4 w-4" />
+              <Icon name={tab.icon} className="h-3.5 w-3.5" />
               <span>{tab.label}</span>
-              {tab.count !== undefined ? (
-                <span
-                  className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
-                    isActive ? "bg-white/20 text-white" : "bg-[var(--surface-sunken)] text-[var(--text-faint)]"
-                  }`}
-                >
-                  {tab.count}
-                </span>
-              ) : null}
             </button>
           );
         })}
       </div>
 
-      {/* ────────────────────────────────────────────────────────────────────────── */}
-      {/* TAB 1: STUDENT PERFORMANCE ROSTER */}
-      {/* ────────────────────────────────────────────────────────────────────────── */}
-      {activeTab === "students" && (
-        <Card className="space-y-4 p-4 sm:p-5">
-          {/* Filter Bar */}
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
-            <Field label="Search Students" htmlFor="search-input">
-              <Input
-                id="search-input"
-                placeholder="Name, roll number, department..."
-                value={studentSearch}
-                onChange={(e) => setStudentSearch(e.target.value)}
-              />
-            </Field>
-
-            <Field label="Performance Tier" htmlFor="tier-select">
-              <Select id="tier-select" value={tierFilter} onChange={(e) => setTierFilter(e.target.value as any)}>
-                <option value="ALL">All Tiers</option>
-                <option value="OUTSTANDING">Outstanding (95%+)</option>
-                <option value="GOOD">Good Standing (80%–94%)</option>
-                <option value="SATISFACTORY">Satisfactory (65%–79%)</option>
-                <option value="AT_RISK">At Risk (&lt;65%)</option>
-              </Select>
-            </Field>
-
-            <Field label="Department" htmlFor="dept-select">
-              <Select id="dept-select" value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)}>
+      {/* ------------------------------------------------------------------ */}
+      {/* TAB 1: STUDENT SCORES & MANUAL ADJUSTMENTS                         */}
+      {/* ------------------------------------------------------------------ */}
+      {activeTab === "students" ? (
+        <div className="space-y-4">
+          <section className="surface rounded-[20px] border border-[var(--line-default)] p-4 sm:p-5 space-y-3">
+            <div className="grid gap-3 md:grid-cols-3">
+              <div className="md:col-span-2 relative">
+                <Icon
+                  name="search"
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-faint)]"
+                />
+                <Input
+                  value={studentSearch}
+                  onChange={(e) => setStudentSearch(e.target.value)}
+                  placeholder="Search by student name, roll number, or domain..."
+                  className="pl-9"
+                />
+              </div>
+              <Select
+                value={deptFilter}
+                onChange={(e) => setDeptFilter(e.target.value)}
+              >
                 <option value="ALL">All Departments</option>
                 {departments.map((d) => (
                   <option key={d} value={d}>
@@ -600,702 +580,731 @@ export function AdminRewardsClient({
                   </option>
                 ))}
               </Select>
-            </Field>
+            </div>
 
-            <Field label="Domain" htmlFor="domain-select">
-              <Select id="domain-select" value={domainFilter} onChange={(e) => setDomainFilter(e.target.value)}>
-                <option value="ALL">All Domains</option>
-                {domains.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-
-            <div className="flex items-end">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-full"
-                onClick={() => {
-                  setStudentSearch("");
-                  setTierFilter("ALL");
-                  setDeptFilter("ALL");
-                  setDomainFilter("ALL");
-                }}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div
+                className="flex flex-wrap items-center gap-1 rounded-[10px] border p-0.5"
+                style={{ borderColor: "var(--line-default)" }}
               >
-                Reset Filters
-              </Button>
-            </div>
-          </div>
-
-          {/* Student Table */}
-          <TableWrap>
-            <Table>
-              <THead>
-                <TR>
-                  <TH>Student</TH>
-                  <TH>Role</TH>
-                  <TH>Department & Domain</TH>
-                  <TH className="text-right">Performance Score</TH>
-                  <TH>Standing Tier</TH>
-                  <TH className="text-right">Actions</TH>
-                </TR>
-              </THead>
-              <TBody>
-                {filteredUsers.length === 0 ? (
-                  <TR>
-                    <TD colSpan={6} className="py-8 text-center text-[var(--text-faint)]">
-                      No matching students found.
-                    </TD>
-                  </TR>
-                ) : (
-                  filteredUsers.map((u) => {
-                    const isStudentAdmin = u.role === "STUDENT_ADMIN";
-                    const score = u.rewardPoints;
-                    const tierTone: Tone =
-                      score >= 95 ? "green" : score >= 80 ? "blue" : score >= 65 ? "amber" : "red";
-                    const tierLabel =
-                      score >= 95
-                        ? "Outstanding"
-                        : score >= 80
-                        ? "Good Standing"
-                        : score >= 65
-                        ? "Satisfactory"
-                        : "At Risk";
-
-                    return (
-                      <TR key={u.id}>
-                        <TD>
-                          <div className="flex flex-col">
-                            <span className="font-bold text-[var(--text-strong)]">{u.name}</span>
-                            <span className="font-mono text-[11px] text-[var(--text-faint)]">{u.rollNo}</span>
-                          </div>
-                        </TD>
-                        <TD>
-                          {isStudentAdmin ? (
-                            <Badge tone="green">Student + Admin</Badge>
-                          ) : (
-                            <Badge tone="slate">Student</Badge>
-                          )}
-                        </TD>
-                        <TD>
-                          <div className="flex flex-col text-[11.5px]">
-                            <span className="truncate max-w-[220px] text-[var(--text-default)]">{u.department || "General"}</span>
-                            <span className="truncate max-w-[220px] text-[var(--text-faint)]">{u.domain || "Unassigned"}</span>
-                          </div>
-                        </TD>
-                        <TD className="text-right">
-                          <span className={`font-mono text-[14px] font-extrabold ${score < 65 ? "text-rose-600" : score >= 80 ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700"}`}>
-                            {score}%
-                          </span>
-                        </TD>
-                        <TD>
-                          <Badge tone={tierTone}>{tierLabel}</Badge>
-                        </TD>
-                        <TD className="text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => {
-                                setAdjustTargetUser(u);
-                                setAdjustPoints(0);
-                                setAdjustReason("");
-                                setAdjustModalOpen(true);
-                              }}
-                            >
-                              Adjust Points
-                            </Button>
-                            <Link href={`/console/people/${u.id}`} target="_blank">
-                              <Button size="sm" variant="ghost" icon="arrow-right" title="View Profile" />
-                            </Link>
-                          </div>
-                        </TD>
-                      </TR>
-                    );
-                  })
-                )}
-              </TBody>
-            </Table>
-          </TableWrap>
-        </Card>
-      )}
-
-      {/* ────────────────────────────────────────────────────────────────────────── */}
-      {/* TAB 2: CUSTOM ACTIVITY RULES (NO PREDEFINED RULES) */}
-      {/* ────────────────────────────────────────────────────────────────────────── */}
-      {activeTab === "rules" && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-[15px] font-bold text-[var(--text-strong)]">
-                Configured Custom Activity Rules
-              </h3>
-              <p className="text-[12px] text-[var(--text-faint)]">
-                Every rule is custom-configured. Set exact free allowances, start dates, and percentage impact without code modifications.
-              </p>
-            </div>
-            <Button size="sm" variant="primary" icon="plus" onClick={() => handleOpenAddRule("LEAVE")}>
-              Add Custom Rule
-            </Button>
-          </div>
-
-          {data.policy.rules.length === 0 ? (
-            <Card className="p-8 text-center space-y-3">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 text-blue-600 dark:bg-blue-900/30">
-                <Icon name="settings" className="h-6 w-6" />
+                {(
+                  [
+                    { key: "ALL", label: "All Students" },
+                    { key: "OUTSTANDING", label: "95–100%" },
+                    { key: "GOOD", label: "85–94.9%" },
+                    { key: "SATISFACTORY", label: "70–84.9%" },
+                    { key: "AT_RISK", label: "< 70%" },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setTierFilter(t.key)}
+                    className="h-8 rounded-[8px] px-3 text-[12px] font-semibold transition-colors cursor-pointer"
+                    style={{
+                      background:
+                        tierFilter === t.key ? "var(--accent-soft)" : "transparent",
+                      color:
+                        tierFilter === t.key ? "var(--accent)" : "var(--text-muted)",
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                ))}
               </div>
-              <h4 className="text-[14px] font-bold text-[var(--text-strong)]">No Custom Rules Configured</h4>
-              <p className="mx-auto max-w-md text-[12px] text-[var(--text-faint)]">
-                All predefined rules have been removed. You have complete control: click below to configure custom rules for leave allowances, worklog compliance, attendance check-ins, or scheduled LinkedIn posts.
-              </p>
-              <div className="pt-2">
-                <Button size="sm" variant="primary" icon="plus" onClick={() => handleOpenAddRule("LEAVE")}>
-                  Configure First Rule
-                </Button>
-              </div>
+              <span className="text-[12px] text-[var(--text-faint)]">
+                Showing {filteredUsers.length} of {data.users.length}
+              </span>
+            </div>
+          </section>
+
+          {filteredUsers.length === 0 ? (
+            <Card>
+              <EmptyState
+                icon="users"
+                title="No students match these filters"
+                description="Clear search or change tier selection."
+              />
             </Card>
           ) : (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {CATEGORIES.map((catMeta) => {
-                const categoryRules = data.policy.rules.filter((r) => r.category === catMeta.key);
-                if (categoryRules.length === 0) return null;
-
-                return (
-                  <Card key={catMeta.key} className="space-y-3 p-4 sm:p-5">
-                    <div className="flex items-center justify-between border-b pb-2.5" style={{ borderColor: "var(--line-soft)" }}>
-                      <div className="flex items-center gap-2">
-                        <Icon name={catMeta.icon} className="h-4 w-4 text-[var(--accent)]" />
-                        <span className="text-[13px] font-bold text-[var(--text-strong)]">
-                          {catMeta.label}
-                        </span>
-                      </div>
-                      <Badge tone={catMeta.tone}>{categoryRules.length} rules</Badge>
-                    </div>
-
-                    <div className="divide-y" style={{ borderColor: "var(--line-soft)" }}>
-                      {categoryRules.map((rule) => {
-                        const isDeduction = rule.type === "DEDUCTION";
-
+            <>
+              {/* Desktop Table */}
+              <div className="hidden lg:block">
+                <TableWrap>
+                  <Table>
+                    <THead>
+                      <TR>
+                        <TH className="px-3">Student</TH>
+                        <TH className="px-3">Department</TH>
+                        <TH className="px-3">Standing</TH>
+                        <TH className="px-3 text-right">Score</TH>
+                        <TH className="px-3 text-right">Action</TH>
+                      </TR>
+                    </THead>
+                    <TBody>
+                      {filteredUsers.map((u) => {
+                        const tone: Tone =
+                          u.rewardPoints >= 95
+                            ? "green"
+                            : u.rewardPoints >= 85
+                            ? "blue"
+                            : u.rewardPoints >= 70
+                            ? "amber"
+                            : "red";
                         return (
-                          <div key={rule.id} className="py-3 flex flex-col gap-2">
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-[13px] font-bold text-[var(--text-strong)]">
-                                    {rule.name}
-                                  </span>
-                                  <span
-                                    className={`rounded px-1.5 py-0.5 text-[11px] font-extrabold ${
-                                      isDeduction
-                                        ? "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
-                                        : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
-                                    }`}
-                                  >
-                                    {isDeduction ? `-${rule.points}%` : `+${rule.points}%`}
-                                  </span>
+                          <TR key={u.id} interactive>
+                            <TD className="px-3">
+                              <PersonCell
+                                name={u.name}
+                                seed={u.id}
+                                meta={`${u.rollNo} · ${shortYear(u.year)}`}
+                              />
+                              {u.domain ? (
+                                <div className="mt-0.5 pl-[42px] text-[10.5px] text-[var(--text-faint)] truncate max-w-[230px]">
+                                  {u.domain}
                                 </div>
-                                <p className="mt-0.5 text-[11.5px] text-[var(--text-faint)]">
-                                  {rule.description || "Custom activity rule criteria."}
-                                </p>
-                              </div>
-
-                              {/* Toggle & Delete buttons */}
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleRule(rule)}
-                                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                                    rule.isEnabled ? "bg-[var(--accent)]" : "bg-gray-300 dark:bg-gray-700"
-                                  }`}
-                                  title={rule.isEnabled ? "Rule active" : "Rule disabled"}
-                                >
-                                  <span
-                                    className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
-                                      rule.isEnabled ? "translate-x-4" : "translate-x-0"
-                                    }`}
-                                  />
-                                </button>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  icon="trash"
-                                  onClick={() => handleDeleteRule(rule)}
-                                  title="Delete rule"
-                                />
-                              </div>
-                            </div>
-
-                            {/* Detailed Rule Attributes Pill Badges */}
-                            <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-[var(--text-muted)]">
-                              <span className="rounded bg-[var(--surface-sunken)] px-2 py-0.5 font-mono text-[10px]">
-                                {rule.code}
-                              </span>
-                              {rule.gracePeriodDays > 0 ? (
-                                <span className="rounded bg-blue-50 px-2 py-0.5 font-semibold text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
-                                  🎁 {rule.gracePeriodDays} Free Allowance
-                                </span>
                               ) : null}
-                              {rule.effectiveFrom ? (
-                                <span className="rounded bg-slate-100 px-2 py-0.5 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                                  📅 From: {rule.effectiveFrom}
-                                </span>
-                              ) : null}
-                              {rule.scheduledDates ? (
-                                <span className="rounded bg-amber-50 px-2 py-0.5 font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-                                  🗓️ Scheduled: {rule.scheduledDates}
-                                </span>
-                              ) : null}
-                            </div>
-                          </div>
+                            </TD>
+                            <TD className="px-3 text-[12px] text-[var(--text-muted)]">
+                              {u.department}
+                            </TD>
+                            <TD className="px-3 w-44">
+                              <ProgressBar
+                                value={u.rewardPoints}
+                                tone={tone}
+                                height={7}
+                              />
+                            </TD>
+                            <TD className="px-3 text-right whitespace-nowrap">
+                              <Badge tone={tone}>
+                                {formatRewardPercent(u.rewardPoints)}
+                              </Badge>
+                            </TD>
+                            <TD className="px-3 text-right whitespace-nowrap">
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                icon="edit"
+                                onClick={() => {
+                                  setAdjustTargetUser(u);
+                                  setAdjustPointsInput("-0.15");
+                                  setAdjustReason("");
+                                }}
+                              >
+                                Adjust Score
+                              </Button>
+                            </TD>
+                          </TR>
                         );
                       })}
-                    </div>
-                  </Card>
-                );
-              })}
-            </div>
+                    </TBody>
+                  </Table>
+                </TableWrap>
+              </div>
+
+              {/* Mobile Cards */}
+              <ul className="lg:hidden space-y-2.5">
+                {filteredUsers.map((u) => {
+                  const tone: Tone =
+                    u.rewardPoints >= 95
+                      ? "green"
+                      : u.rewardPoints >= 85
+                      ? "blue"
+                      : u.rewardPoints >= 70
+                      ? "amber"
+                      : "red";
+                  return (
+                    <li
+                      key={u.id}
+                      className="rounded-2xl border border-[var(--line-default)] bg-[var(--surface-raised)] p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <PersonCell
+                          name={u.name}
+                          seed={u.id}
+                          meta={`${u.rollNo} · ${shortYear(u.year)}`}
+                        />
+                        <Badge tone={tone}>
+                          {formatRewardPercent(u.rewardPoints)}
+                        </Badge>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-faint)]">
+                        <span className="truncate">{u.domain}</span>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            setAdjustTargetUser(u);
+                            setAdjustPointsInput("-0.15");
+                            setAdjustReason("");
+                          }}
+                        >
+                          Adjust
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           )}
         </div>
-      )}
+      ) : null}
 
-      {/* ────────────────────────────────────────────────────────────────────────── */}
-      {/* TAB 3: SCHEDULED HOLIDAYS (NO REWARD POINTS DEDUCTED ON HOLIDAYS) */}
-      {/* ────────────────────────────────────────────────────────────────────────── */}
-      {activeTab === "holidays" && (
-        <Card className="space-y-4 p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3" style={{ borderColor: "var(--line-soft)" }}>
+      {/* ------------------------------------------------------------------ */}
+      {/* TAB 2: EDITABLE RULES & FROM–TO CALCULATION WINDOW                 */}
+      {/* ------------------------------------------------------------------ */}
+      {activeTab === "rules" ? (
+        <div className="space-y-5">
+          {/* Calculation Window & Base Percentage */}
+          <Card thread className="p-5 sm:p-6 rounded-[20px]">
+            <form onSubmit={handleSavePolicyWindow} className="space-y-4">
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="text-[15.5px] font-bold text-[var(--text-strong)]">
+                    Calculation Date Range &amp; Baseline
+                  </h2>
+                  <p className="text-[12px] text-[var(--text-muted)]">
+                    Configure everyone&apos;s starting score (100%) and the From–To date window used when computing deductions.
+                  </p>
+                </div>
+                <Badge tone="blue" icon="calendar">
+                  Active: {windowSummaryText}
+                </Badge>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Field
+                  label="Base Percentage (%)"
+                  htmlFor="policy-base"
+                  help="Everyone starts from this baseline (default 100%)."
+                >
+                  <Input
+                    id="policy-base"
+                    type="number"
+                    step="0.5"
+                    min={1}
+                    max={100}
+                    value={baseScoreInput}
+                    onChange={(e) => setBaseScoreInput(e.target.value)}
+                  />
+                </Field>
+
+                <Field
+                  label="Calculate From Date"
+                  htmlFor="policy-from"
+                  help="Start date for checking deductions (YYYY-MM-DD)."
+                >
+                  <Input
+                    id="policy-from"
+                    type="date"
+                    value={fromDateInput}
+                    onChange={(e) => setFromDateInput(e.target.value)}
+                  />
+                </Field>
+
+                <Field
+                  label="Calculate To Date (Optional)"
+                  htmlFor="policy-to"
+                  help="Leave blank to calculate continuously up to today."
+                >
+                  <Input
+                    id="policy-to"
+                    type="date"
+                    value={toDateInput}
+                    onChange={(e) => setToDateInput(e.target.value)}
+                  />
+                </Field>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                {toDateInput ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setToDateInput("")}
+                  >
+                    Clear To Date
+                  </Button>
+                ) : null}
+                <Button
+                  type="submit"
+                  variant="primary"
+                  icon="check"
+                  loading={savingPolicy}
+                  className="rounded-full"
+                >
+                  Save Window &amp; Recalculate All
+                </Button>
+              </div>
+            </form>
+          </Card>
+
+          {/* 4 Editable Deduction Criteria Cards */}
+          <div className="grid gap-4 md:grid-cols-2">
+            {data.policy.rules.map((rule) => {
+              const meta =
+                CATEGORY_META[rule.category as RewardCategory] ||
+                CATEGORY_META.CHECKIN;
+              const draft = ruleDrafts[rule.id] ?? {
+                points: String(rule.points),
+                isEnabled: rule.isEnabled,
+              };
+              const isSaving = savingRuleId === rule.id;
+
+              return (
+                <Card
+                  key={rule.id}
+                  className="p-5 rounded-[20px] flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#1a73e8]/10 text-[#1a73e8]">
+                          <Icon name={meta.icon} className="h-4.5 w-4.5" />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="text-[14px] font-bold text-[var(--text-strong)]">
+                            {rule.name}
+                          </h3>
+                          <Badge tone={draft.isEnabled ? "red" : "slate"}>
+                            {draft.isEnabled
+                              ? `Deducts -${formatRewardPercent(Number(draft.points) || 0)}`
+                              : "Paused"}
+                          </Badge>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextEnabled = !draft.isEnabled;
+                          setRuleDrafts((prev) => ({
+                            ...prev,
+                            [rule.id]: { ...draft, isEnabled: nextEnabled },
+                          }));
+                          void handleSaveRule(rule.id, { isEnabled: nextEnabled });
+                        }}
+                        disabled={isSaving}
+                        className={`rounded-full px-3 py-1 text-[11.5px] font-semibold border transition-colors cursor-pointer ${
+                          draft.isEnabled
+                            ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                            : "border-[var(--line-default)] bg-[var(--surface-sunken)] text-[var(--text-muted)]"
+                        }`}
+                      >
+                        {draft.isEnabled ? "Enabled" : "Disabled"}
+                      </button>
+                    </div>
+
+                    <p className="text-[12px] leading-relaxed text-[var(--text-muted)]">
+                      {rule.description}
+                    </p>
+                  </div>
+
+                  <div
+                    className="flex items-end gap-2.5 border-t pt-3.5"
+                    style={{ borderColor: "var(--line-soft)" }}
+                  >
+                    <Field
+                      label="Deduction Percentage (%)"
+                      htmlFor={`rule-pts-${rule.id}`}
+                      className="flex-1"
+                    >
+                      <Input
+                        id={`rule-pts-${rule.id}`}
+                        type="number"
+                        step="0.05"
+                        min={0}
+                        max={100}
+                        value={draft.points}
+                        onChange={(e) =>
+                          setRuleDrafts((prev) => ({
+                            ...prev,
+                            [rule.id]: { ...draft, points: e.target.value },
+                          }))
+                        }
+                      />
+                    </Field>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      loading={isSaving}
+                      onClick={() => void handleSaveRule(rule.id)}
+                      className="mb-0.5 rounded-full px-4"
+                    >
+                      Save Rule
+                    </Button>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {/* ------------------------------------------------------------------ */}
+      {/* TAB 3: SCHEDULED HOLIDAYS                                          */}
+      {/* ------------------------------------------------------------------ */}
+      {activeTab === "holidays" ? (
+        <div className="space-y-4">
+          <Card className="p-4 sm:p-5 rounded-[20px] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
-              <h3 className="text-[15px] font-bold text-[var(--text-strong)]">
-                Scheduled Holidays & Break Calendar
-              </h3>
-              <p className="text-[12px] text-[var(--text-faint)]">
-                Reward points are NEVER deducted on scheduled holidays or Sundays. Attendance and worklog requirements are automatically exempted.
+              <h2 className="text-[15px] font-bold text-[var(--text-strong)]">
+                Scheduled Holidays Exemption
+              </h2>
+              <p className="text-[12px] text-[var(--text-muted)]">
+                No reward point deductions are ever applied on scheduled dates for matching cohort, domain, year, or individual students.
               </p>
             </div>
-            <Button size="sm" variant="primary" icon="plus" onClick={() => setHolidayModalOpen(true)}>
-              Schedule New Holiday
+            <Button
+              variant="primary"
+              size="sm"
+              icon="plus"
+              onClick={() => setHolidayModalOpen(true)}
+              className="rounded-full shrink-0"
+            >
+              Schedule Holidays
             </Button>
-          </div>
+          </Card>
 
-          <TableWrap>
-            <Table>
-              <THead>
-                <TR>
-                  <TH>Date</TH>
-                  <TH>Holiday Name</TH>
-                  <TH>Applies To</TH>
-                  <TH>Category</TH>
-                  <TH>Notes / Description</TH>
-                  <TH className="text-right">Actions</TH>
-                </TR>
-              </THead>
-              <TBody>
-                {data.scheduledHolidays.length === 0 ? (
-                  <TR>
-                    <TD colSpan={6} className="py-8 text-center text-[var(--text-faint)]">
-                      No holidays scheduled yet. Click "Schedule Holidays" to pick calendar dates & target cohorts.
-                    </TD>
-                  </TR>
-                ) : (
-                  data.scheduledHolidays.map((h) => {
-                    const scopeBadges = summarizeHolidayScope(h, userLookup);
-                    return (
-                      <TR key={h.id}>
-                        <TD>
-                          <span className="font-mono font-bold text-[var(--text-strong)]">{h.date}</span>
-                        </TD>
-                        <TD>
-                          <span className="font-semibold text-[var(--text-strong)]">{h.title}</span>
-                        </TD>
-                        <TD>
-                          <div className="flex flex-wrap gap-1">
-                            {scopeBadges.map((b, i) => (
-                              <Badge key={i} tone={b.tone}>
-                                {b.label}
-                              </Badge>
-                            ))}
-                          </div>
-                        </TD>
-                        <TD>
-                          <Badge tone="blue">{h.category}</Badge>
-                        </TD>
-                        <TD>
-                          <span className="text-[12px] text-[var(--text-faint)]">
-                            {h.description || "Automatic deduction exemption active."}
-                          </span>
-                        </TD>
-                        <TD className="text-right">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            icon="trash"
-                            onClick={() => handleDeleteHoliday(h)}
-                            title="Remove holiday"
-                          />
-                        </TD>
-                      </TR>
-                    );
-                  })
-                )}
-              </TBody>
-            </Table>
-          </TableWrap>
-        </Card>
-      )}
-
-      {/* ────────────────────────────────────────────────────────────────────────── */}
-      {/* TAB 4: COHORT ANALYTICS */}
-      {/* ────────────────────────────────────────────────────────────────────────── */}
-      {activeTab === "analytics" && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {/* Department Breakdown */}
-          <Card className="space-y-4 p-4 sm:p-5">
-            <CardHeader title="Department Performance Averages" icon="chart" />
+          {data.scheduledHolidays.length === 0 ? (
+            <Card>
+              <EmptyState
+                icon="calendar"
+                title="No scheduled holidays configured"
+                description="Schedule holidays to automatically exempt students from deductions on those dates."
+              />
+            </Card>
+          ) : (
             <TableWrap>
               <Table>
                 <THead>
                   <TR>
-                    <TH>Department</TH>
-                    <TH className="text-right">Students</TH>
-                    <TH className="text-right">Average Score</TH>
-                    <TH className="text-right">At Risk (&lt;65%)</TH>
+                    <TH className="px-3">Date</TH>
+                    <TH className="px-3">Holiday Title</TH>
+                    <TH className="px-3">Applies To</TH>
+                    <TH className="px-3 text-right">Action</TH>
                   </TR>
                 </THead>
                 <TBody>
-                  {data.departmentAnalytics.map((dept) => (
-                    <TR key={dept.department}>
-                      <TD className="font-semibold text-[var(--text-strong)]">{dept.department}</TD>
-                      <TD className="text-right font-mono">{dept.count}</TD>
-                      <TD className="text-right font-mono font-bold text-blue-600">{dept.averageScore}%</TD>
-                      <TD className="text-right font-mono text-rose-600">{dept.atRiskCount}</TD>
+                  {data.scheduledHolidays.map((h) => (
+                    <TR key={h.id}>
+                      <TD className="px-3 font-semibold whitespace-nowrap">
+                        {formatDay(h.date, "medium")}
+                      </TD>
+                      <TD className="px-3">
+                        <div className="font-semibold text-[var(--text-strong)]">
+                          {h.title}
+                        </div>
+                        {h.description ? (
+                          <div className="text-[11px] text-[var(--text-faint)]">
+                            {h.description}
+                          </div>
+                        ) : null}
+                      </TD>
+                      <TD className="px-3 text-[12px] text-[var(--text-muted)]">
+                        <div className="flex flex-wrap gap-1">
+                          {summarizeHolidayScope(h, userLookup).map((chip, idx) => (
+                            <Badge key={idx} tone={chip.tone}>
+                              {chip.label}
+                            </Badge>
+                          ))}
+                        </div>
+                      </TD>
+                      <TD className="px-3 text-right">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          icon="trash"
+                          onClick={() => void handleDeleteHoliday(h.id)}
+                          aria-label="Remove holiday"
+                        />
+                      </TD>
                     </TR>
                   ))}
                 </TBody>
               </Table>
             </TableWrap>
-          </Card>
+          )}
+        </div>
+      ) : null}
 
-          {/* Common Deductions Breakdown */}
-          <Card className="space-y-4 p-4 sm:p-5">
-            <CardHeader title="Frequent Deduction Areas" icon="alert" />
-            {data.commonDeductions.length === 0 ? (
-              <p className="py-6 text-center text-[12px] text-[var(--text-faint)]">
-                No deductions recorded across the active custom rules.
-              </p>
-            ) : (
-              <div className="divide-y" style={{ borderColor: "var(--line-soft)" }}>
-                {data.commonDeductions.map((d) => (
-                  <div key={d.code} className="py-2.5 flex items-center justify-between text-[12.5px]">
-                    <div>
-                      <span className="font-semibold text-[var(--text-strong)]">{d.name}</span>
-                      <span className="ml-2 font-mono text-[10px] text-[var(--text-faint)]">{d.code}</span>
-                    </div>
-                    <div className="text-right">
-                      <span className="font-bold text-rose-600">-{d.totalDeducted}% total</span>
-                      <span className="ml-2 text-[11px] text-[var(--text-faint)]">({d.count} events)</span>
-                    </div>
-                  </div>
+      {/* ------------------------------------------------------------------ */}
+      {/* TAB 4: DEDUCTION TRANSACTIONS LEDGER                               */}
+      {/* ------------------------------------------------------------------ */}
+      {activeTab === "transactions" ? (
+        <div className="space-y-4">
+          <section className="surface rounded-[20px] border border-[var(--line-default)] p-4 sm:p-5 space-y-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="relative flex-1">
+                <Icon
+                  name="search"
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-faint)]"
+                />
+                <Input
+                  value={txSearch}
+                  onChange={(e) => setTxSearch(e.target.value)}
+                  placeholder="Search transactions by student, roll no, or deduction reason..."
+                  className="pl-9"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    { key: "ALL", label: "All" },
+                    { key: "CHECKIN", label: "Check-In" },
+                    { key: "LINKEDIN", label: "LinkedIn" },
+                    { key: "WORKLOG", label: "Worklog" },
+                    { key: "EXTENSION", label: "Extension" },
+                    { key: "MANUAL", label: "Manual" },
+                  ] as const
+                ).map((c) => (
+                  <button
+                    key={c.key}
+                    type="button"
+                    onClick={() => setTxCategory(c.key)}
+                    className={`rounded-full px-3 py-1.5 text-[11.5px] font-semibold border transition-colors cursor-pointer ${
+                      txCategory === c.key
+                        ? "bg-[#1a73e8] border-[#1a73e8] text-white"
+                        : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+                    }`}
+                  >
+                    {c.label}
+                  </button>
                 ))}
               </div>
-            )}
-          </Card>
-        </div>
-      )}
+            </div>
+          </section>
 
-      {/* ────────────────────────────────────────────────────────────────────────── */}
-      {/* TAB 5: GLOBAL AUDIT LEDGER */}
-      {/* ────────────────────────────────────────────────────────────────────────── */}
-      {activeTab === "ledger" && (
-        <Card className="space-y-4 p-4 sm:p-5">
-          <CardHeader title="Real-Time Reward Audit Stream" icon="clock" />
-          <TableWrap>
-            <Table>
-              <THead>
-                <TR>
-                  <TH>Time</TH>
-                  <TH>Student</TH>
-                  <TH>Category</TH>
-                  <TH>Rule / Reason</TH>
-                  <TH className="text-right">Points</TH>
-                  <TH className="text-right">Balance</TH>
-                </TR>
-              </THead>
-              <TBody>
-                {data.recentTransactions.length === 0 ? (
-                  <TR>
-                    <TD colSpan={6} className="py-8 text-center text-[var(--text-faint)]">
-                      No activity ledger records found.
-                    </TD>
-                  </TR>
-                ) : (
-                  data.recentTransactions.map((tx) => (
-                    <TR key={tx.id}>
-                      <TD className="text-[11px] text-[var(--text-faint)]">
-                        {relativeTime(tx.createdAt)}
-                      </TD>
-                      <TD>
-                        <span className="font-semibold text-[var(--text-strong)]">{tx.user.name}</span>
-                        <span className="ml-1.5 font-mono text-[11px] text-[var(--text-faint)]">({tx.user.rollNo})</span>
-                      </TD>
-                      <TD>
-                        <Badge tone={tx.points > 0 ? "green" : "red"}>{tx.category}</Badge>
-                      </TD>
-                      <TD className="max-w-[320px] truncate text-[12px] text-[var(--text-default)]">
-                        {tx.reason}
-                      </TD>
-                      <TD className="text-right font-mono font-bold">
-                        <span className={tx.points > 0 ? "text-emerald-600" : "text-rose-600"}>
-                          {tx.points > 0 ? `+${tx.points}%` : `${tx.points}%`}
+          {filteredTransactions.length === 0 ? (
+            <Card>
+              <EmptyState
+                icon="check-circle"
+                title="No transactions recorded"
+                description="Deductions and manual adjustments will appear here chronologically."
+              />
+            </Card>
+          ) : (
+            <>
+              <div className="hidden lg:block">
+                <TableWrap>
+                  <Table>
+                    <THead>
+                      <TR>
+                        <TH className="px-3">Student</TH>
+                        <TH className="px-3">Category</TH>
+                        <TH className="px-3">Reason</TH>
+                        <TH className="px-3 text-right">Impact</TH>
+                        <TH className="px-3 text-right">Score Trail</TH>
+                        <TH className="px-3">Time</TH>
+                      </TR>
+                    </THead>
+                    <TBody>
+                      {filteredTransactions.map((t) => {
+                        const meta =
+                          CATEGORY_META[t.category as RewardCategory] ||
+                          CATEGORY_META.MANUAL;
+                        const isNeg = t.points < 0;
+
+                        return (
+                          <TR key={t.id}>
+                            <TD className="px-3">
+                              <div className="font-semibold text-[var(--text-strong)]">
+                                {t.user.name}
+                              </div>
+                              <div className="text-[11px] text-[var(--text-faint)]">
+                                {t.user.rollNo}
+                              </div>
+                            </TD>
+                            <TD className="px-3 whitespace-nowrap">
+                              <Badge tone={meta.tone}>{meta.label}</Badge>
+                            </TD>
+                            <TD className="px-3 text-[12px] text-[var(--text-default)] max-w-[340px]">
+                              {t.reason}
+                            </TD>
+                            <TD className="px-3 text-right font-bold tabular-nums whitespace-nowrap">
+                              <span
+                                className={
+                                  isNeg
+                                    ? "text-rose-600 dark:text-rose-400"
+                                    : "text-emerald-600 dark:text-emerald-400"
+                                }
+                              >
+                                {isNeg
+                                  ? formatRewardPercent(t.points)
+                                  : `+${formatRewardPercent(t.points)}`}
+                              </span>
+                            </TD>
+                            <TD className="px-3 text-right text-[12px] text-[var(--text-faint)] tabular-nums whitespace-nowrap">
+                              {formatRewardPercent(t.previousScore)} →{" "}
+                              <strong className="text-[var(--text-strong)]">
+                                {formatRewardPercent(t.newScore)}
+                              </strong>
+                            </TD>
+                            <TD className="px-3 text-[11.5px] text-[var(--text-faint)] whitespace-nowrap">
+                              {relativeTime(t.createdAt)}
+                              {t.actor?.name ? ` · ${t.actor.name}` : ""}
+                            </TD>
+                          </TR>
+                        );
+                      })}
+                    </TBody>
+                  </Table>
+                </TableWrap>
+              </div>
+
+              {/* Mobile Transaction Cards */}
+              <ul className="lg:hidden space-y-2.5">
+                {filteredTransactions.map((t) => {
+                  const meta =
+                    CATEGORY_META[t.category as RewardCategory] ||
+                    CATEGORY_META.MANUAL;
+                  const isNeg = t.points < 0;
+                  return (
+                    <li
+                      key={t.id}
+                      className="rounded-2xl border border-[var(--line-default)] bg-[var(--surface-raised)] p-3.5 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-bold text-[var(--text-strong)]">
+                            {t.user.name}
+                          </p>
+                          <p className="text-[11px] text-[var(--text-faint)]">
+                            {t.user.rollNo} · {meta.label}
+                          </p>
+                        </div>
+                        <span
+                          className={`text-[13px] font-bold tabular-nums ${
+                            isNeg ? "text-rose-600" : "text-emerald-600"
+                          }`}
+                        >
+                          {isNeg
+                            ? formatRewardPercent(t.points)
+                            : `+${formatRewardPercent(t.points)}`}
                         </span>
-                      </TD>
-                      <TD className="text-right font-mono text-[12px] text-[var(--text-faint)]">
-                        {tx.previousScore}% → <span className="font-bold text-[var(--text-strong)]">{tx.newScore}%</span>
-                      </TD>
-                    </TR>
-                  ))
-                )}
-              </TBody>
-            </Table>
-          </TableWrap>
-        </Card>
-      )}
+                      </div>
+                      <p className="text-[12px] text-[var(--text-default)]">
+                        {t.reason}
+                      </p>
+                      <div className="flex items-center justify-between text-[11px] text-[var(--text-faint)] tabular-nums">
+                        <span>{relativeTime(t.createdAt)}</span>
+                        <span>
+                          {formatRewardPercent(t.previousScore)} →{" "}
+                          <strong className="text-[var(--text-strong)]">
+                            {formatRewardPercent(t.newScore)}
+                          </strong>
+                        </span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </div>
+      ) : null}
 
-      {/* ────────────────────────────────────────────────────────────────────────── */}
-      {/* MODAL: ADD / EDIT CUSTOM RULE (DETAILED CONFIGURATION) */}
-      {/* ────────────────────────────────────────────────────────────────────────── */}
+      {/* Manual Adjust Modal (Optional Reason!) */}
       <Modal
-        open={addRuleModalOpen}
-        onClose={() => setAddRuleModalOpen(false)}
-        title="Add Custom Activity Rule"
-        description="Configure dynamic performance scoring, free leave allowances, start dates, and deadline criteria."
-        size="lg"
+        open={Boolean(adjustTargetUser)}
+        onClose={() => setAdjustTargetUser(null)}
+        title={`Adjust Score — ${adjustTargetUser?.name ?? ""}`}
+        description={
+          adjustTargetUser
+            ? `${adjustTargetUser.rollNo} · Current standing: ${formatRewardPercent(adjustTargetUser.rewardPoints)}`
+            : ""
+        }
+        size="md"
       >
-        <form onSubmit={handleSaveNewRule} className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Category / Website Module" htmlFor="rule-cat">
-              <Select
-                id="rule-cat"
-                value={formCategory}
-                onChange={(e) => handleCategoryChange(e.target.value as RewardCategory)}
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c.key} value={c.key}>
-                    {c.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-
-            <Field label="Specific Activity / Event" htmlFor="rule-sub">
-              <Select
-                id="rule-sub"
-                value={formSubCategory}
-                onChange={(e) => handleSubCategoryChange(e.target.value)}
-              >
-                {(SUBCATEGORIES_BY_CATEGORY[formCategory] || []).map((sub) => (
-                  <option key={sub.key} value={sub.key}>
-                    {sub.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Rule Display Name" htmlFor="rule-name">
-              <Input
-                id="rule-name"
-                value={formName}
-                onChange={(e) => setFormName(e.target.value)}
-                placeholder="e.g. Casual Leave Exceeding Allowance"
-                required
-              />
-            </Field>
-
-            <Field label="Rule Code" htmlFor="rule-code" hint="Uppercase with underscores">
-              <Input
-                id="rule-code"
-                value={formCode}
-                onChange={(e) => setFormCode(e.target.value.toUpperCase())}
-                placeholder="e.g. CASUAL_LEAVE_DEDUCTION"
-                required
-              />
-            </Field>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Impact Type" htmlFor="rule-type">
-              <Select
-                id="rule-type"
-                value={formType}
-                onChange={(e) => setFormType(e.target.value as "DEDUCTION" | "REWARD")}
-              >
-                <option value="DEDUCTION">Deduction (-)</option>
-                <option value="REWARD">Reward Credit (+)</option>
-              </Select>
-            </Field>
-
-            <Field label="Score Percentage (%)" htmlFor="rule-points">
-              <Input
-                id="rule-points"
-                type="number"
-                min={1}
-                max={100}
-                value={formPoints}
-                onChange={(e) => setFormPoints(parseInt(e.target.value, 10) || 0)}
-                required
-              />
-            </Field>
-          </div>
-
-          {/* Detailed Criteria Fields */}
-          <div className="rounded-[12px] border p-3.5 space-y-3" style={{ background: "var(--surface-sunken)", borderColor: "var(--line-soft)" }}>
-            <h4 className="text-[12.5px] font-bold text-[var(--text-strong)]">
-              Detailed Grace Allowance & Scheduling Controls
-            </h4>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field
-                label={
-                  formCategory === "LEAVE"
-                    ? "Free Leave Allowance (Days)"
-                    : formCategory === "WORKLOG"
-                    ? "Free Grace Submissions"
-                    : formCategory === "ATTENDANCE"
-                    ? "Free Absence Days"
-                    : "Grace Allowance Count"
-                }
-                htmlFor="rule-grace"
-                hint="Deductions will ONLY start after this threshold is exceeded."
-              >
-                <Input
-                  id="rule-grace"
-                  type="number"
-                  min={0}
-                  max={30}
-                  value={formGraceDays}
-                  onChange={(e) => setFormGraceDays(parseInt(e.target.value, 10) || 0)}
-                />
-              </Field>
-
-              <Field
-                label="Effective From Date (epola erundhu calculate aganum)"
-                htmlFor="rule-from"
-                hint="Activities before this date are ignored."
-              >
-                <Input
-                  id="rule-from"
-                  type="date"
-                  value={formEffectiveFrom}
-                  onChange={(e) => setFormEffectiveFrom(e.target.value)}
-                />
-              </Field>
+        {adjustTargetUser ? (
+          <form onSubmit={handleAdjustSubmit} className="space-y-4">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {["-0.15", "-0.5", "+0.15", "+0.5"].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setAdjustPointsInput(preset)}
+                  className="rounded-full border border-[var(--line-default)] bg-[var(--surface-sunken)] px-3 py-1 text-[12px] font-semibold text-[var(--text-strong)] hover:bg-[var(--surface-inset)] cursor-pointer tabular-nums"
+                >
+                  {preset}%
+                </button>
+              ))}
             </div>
 
-            {/* Scheduled Dates Input (specifically for LinkedIn or scheduled events) */}
-            {formCategory === "LINKEDIN" || formCategory === "OTHER" ? (
-              <Field
-                label="Scheduled Submission Dates (Comma-separated YYYY-MM-DD)"
-                htmlFor="rule-dates"
-                hint="Students must submit on or before these exact dates. If failed, points are deducted."
+            <Field
+              label="Adjustment Percentage (+/-)"
+              htmlFor="manual-adjust-pts"
+              help={`Preview after adjustment: ${formatRewardPercent(previewAdjustedScore)}`}
+            >
+              <Input
+                id="manual-adjust-pts"
+                type="number"
+                step="0.05"
+                min={-100}
+                max={100}
+                value={adjustPointsInput}
+                onChange={(e) => setAdjustPointsInput(e.target.value)}
+                required
+              />
+            </Field>
+
+            <Field
+              label="Reason (Optional)"
+              htmlFor="manual-adjust-reason"
+              help="Leave blank to record with a default staff adjustment note."
+            >
+              <Input
+                id="manual-adjust-reason"
+                value={adjustReason}
+                onChange={(e) => setAdjustReason(e.target.value)}
+                placeholder="Optional note (e.g. Verified studio exception)"
+              />
+            </Field>
+
+            <div
+              className="flex justify-end gap-2 border-t pt-3"
+              style={{ borderColor: "var(--line-soft)" }}
+            >
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setAdjustTargetUser(null)}
+                disabled={isAdjusting}
               >
-                <Input
-                  id="rule-dates"
-                  value={formScheduledDates}
-                  onChange={(e) => setFormScheduledDates(e.target.value)}
-                  placeholder="e.g. 2026-11-14, 2026-11-21, 2026-11-28"
-                />
-              </Field>
-            ) : null}
-          </div>
-
-          <Field label="Description & Policy Justification" htmlFor="rule-desc">
-            <Input
-              id="rule-desc"
-              value={formDescription}
-              onChange={(e) => setFormDescription(e.target.value)}
-              placeholder="Explain how and when this rule applies to students..."
-            />
-          </Field>
-
-          <div className="flex justify-end gap-2 pt-2 border-t" style={{ borderColor: "var(--line-soft)" }}>
-            <Button variant="secondary" onClick={() => setAddRuleModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="primary" type="submit" loading={isSavingRule}>
-              Save Custom Rule
-            </Button>
-          </div>
-        </form>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={isAdjusting}
+                className="rounded-full"
+              >
+                Apply Adjustment
+              </Button>
+            </div>
+          </form>
+        ) : null}
       </Modal>
 
-      {/* ────────────────────────────────────────────────────────────────────────── */}
-      {/* MODAL: SCHEDULE HOLIDAYS (MULTI-DATE GOOGLE CALENDAR + USER/YEAR/DOMAIN)  */}
-      {/* ────────────────────────────────────────────────────────────────────────── */}
+      {/* Schedule Holidays Modal */}
       <ScheduleHolidaysModal
         open={holidayModalOpen}
         onClose={() => setHolidayModalOpen(false)}
-        onSaved={async () => {
-          toast.success("Holidays Scheduled", "Deductions are exempted for the selected dates and users.");
-          await refreshData();
-        }}
-        existingHolidayDates={holidayDateSet}
+        existingHolidayDates={existingHolidayDates}
         years={years}
         domains={domains}
-        students={data.users}
+        students={data.users.map((u) => ({
+          id: u.id,
+          name: u.name,
+          rollNo: u.rollNo,
+          year: u.year,
+          domain: u.domain,
+        }))}
+        onSaved={() => void refreshData()}
       />
-
-      {/* ────────────────────────────────────────────────────────────────────────── */}
-      {/* MODAL: MANUAL POINT ADJUSTMENT */}
-      {/* ────────────────────────────────────────────────────────────────────────── */}
-      <Modal
-        open={adjustModalOpen}
-        onClose={() => setAdjustModalOpen(false)}
-        title={`Adjust Points — ${adjustTargetUser?.name || ""}`}
-        description="Manually credit or deduct performance points with a mandatory audit justification."
-        size="md"
-      >
-        <form onSubmit={handleAdjustSubmit} className="space-y-4">
-          <div className="rounded-[10px] border p-3 text-[12px]" style={{ background: "var(--surface-sunken)", borderColor: "var(--line-soft)" }}>
-            <p className="text-[var(--text-faint)]">
-              Current Score:{" "}
-              <span className="font-mono font-bold text-[var(--text-strong)]">{adjustTargetUser?.rewardPoints}%</span>
-            </p>
-          </div>
-
-          <Field label="Points Adjustment (e.g. +5 or -5)" htmlFor="adj-pts">
-            <Input
-              id="adj-pts"
-              type="number"
-              value={adjustPoints}
-              onChange={(e) => setAdjustPoints(parseInt(e.target.value, 10) || 0)}
-              required
-            />
-          </Field>
-
-          <Field label="Mandatory Audit Justification" htmlFor="adj-reason">
-            <Input
-              id="adj-reason"
-              value={adjustReason}
-              onChange={(e) => setAdjustReason(e.target.value)}
-              placeholder="Explain why this manual score adjustment is being made..."
-              required
-            />
-          </Field>
-
-          <div className="flex justify-end gap-2 pt-2 border-t" style={{ borderColor: "var(--line-soft)" }}>
-            <Button variant="secondary" onClick={() => setAdjustModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="primary" type="submit" loading={isAdjusting}>
-              Apply Adjustment
-            </Button>
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 }

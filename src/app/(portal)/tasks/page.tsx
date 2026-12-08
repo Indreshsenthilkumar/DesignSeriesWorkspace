@@ -57,7 +57,7 @@ export default async function TasksPage() {
   const overdue = open.filter(
     (t) => t.status === "OVERDUE" || (t.status !== "SUBMITTED" && t.dueDate && t.dueDate < today)
   );
-  const earned = done.reduce((sum, t) => sum + t.points, 0);
+  const completionRate = rows.length > 0 ? Math.round((done.length / rows.length) * 100) : 100;
 
   return (
     <div>
@@ -78,7 +78,7 @@ export default async function TasksPage() {
             caption={overdue.length > 0 ? "Past the due date" : "Nothing late"}
           />
           <StatTile label="Completed" value={done.length} icon="check-circle" tone="green" caption="Signed off by a mentor" />
-          <StatTile label="Points earned" value={earned} icon="trophy" tone="amber" caption="From completed tasks" />
+          <StatTile label="Completion rate" value={`${completionRate}%`} icon="trophy" tone="blue" caption={`${rows.length} total tasks`} />
         </StatGrid>
       </div>
 
@@ -100,9 +100,9 @@ export default async function TasksPage() {
           <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">Completed</span>
         </div>
         <div className="flex flex-col items-center justify-center text-center border-l border-[var(--line-soft)]">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-500 truncate w-full">Points</span>
-          <span className="text-[17px] font-extrabold text-[var(--text-strong)] tabular-nums leading-snug py-0.5">{earned}<span className="text-[10px] font-semibold text-[var(--text-muted)] ml-0.5">pts</span></span>
-          <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">Earned</span>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-500 truncate w-full">Rate</span>
+          <span className="text-[17px] font-extrabold text-[var(--text-strong)] tabular-nums leading-snug py-0.5">{completionRate}%</span>
+          <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">Done</span>
         </div>
       </div>
 

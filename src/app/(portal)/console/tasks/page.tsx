@@ -72,7 +72,7 @@ export default async function ConsoleTasksPage() {
     <div>
       <PageHeader
         title="Task assignment"
-        description="Give a student sprint work, or broadcast the same task across a whole domain or year. Signing a task off is what releases its reward points."
+        description="Give a student sprint work, or broadcast the same task across a whole domain or year, and review submissions."
         actions={
           <LinkButton href="/api/export?table=tasks" variant="secondary" icon="download" size="sm">
             Export CSV

@@ -1,13 +1,19 @@
 import { z } from "zod";
 import { audit, fail, handler, ok } from "@/lib/api";
+import { formatRewardPercent } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
 import { manuallyAdjustPoints } from "@/lib/rewards-engine";
 import { requireRewardAdmin } from "../route";
 
 const adjustSchema = z.object({
   userId: z.string().min(1),
-  points: z.number().int().refine((p) => p !== 0, "Points delta cannot be zero"),
-  reason: z.string().trim().min(5, "A clear audit reason (minimum 5 characters) is required"),
+  points: z
+    .number()
+    .finite()
+    .min(-100)
+    .max(100)
+    .refine((p) => Math.round(p * 100) !== 0, "Adjustment cannot be zero"),
+  reason: z.string().trim().max(300).optional().default(""),
 });
 
 export const POST = handler(async (request: Request) => {
@@ -28,12 +34,16 @@ export const POST = handler(async (request: Request) => {
     actorId: admin.id,
   });
 
-  // Create in-app notification for the user
+  const cleanReason =
+    reason.trim().length > 0
+      ? reason.trim()
+      : "Manual reward adjustment by staff";
+
   try {
     await prisma.notification.create({
       data: {
-        title: `Reward Points ${points > 0 ? "Credit" : "Deduction"}: ${points > 0 ? "+" : ""}${points} pts`,
-        body: `Your performance score was adjusted by staff: "${reason}". Updated score: ${result.newScore} pts.`,
+        title: `Reward Score ${points > 0 ? "Credit" : "Deduction"}: ${points > 0 ? "+" : ""}${formatRewardPercent(points)}`,
+        body: `Your reward score was updated (${cleanReason}). Current score: ${formatRewardPercent(result.newScore)}.`,
         category: "GENERAL",
         audience: "USER",
         audienceValue: userId,
@@ -42,12 +52,12 @@ export const POST = handler(async (request: Request) => {
       },
     });
   } catch {
-    // If notification creation fails, don't abort the transaction
+    // Do not fail manual adjustment if notification fails
   }
 
   await audit(admin.id, "REWARD_MANUAL_ADJUST", "User", userId, {
     points,
-    reason,
+    reason: cleanReason,
     previousScore: result.previousScore,
     newScore: result.newScore,
   });

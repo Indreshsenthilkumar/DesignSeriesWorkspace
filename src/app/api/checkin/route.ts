@@ -6,6 +6,7 @@ import { computeDurationMinutes, extractQrTokenFromScan, formatIstTime } from "@
 import { toDayKey } from "@/lib/dates";
 import { isPortalModuleEnabled } from "@/lib/nav";
 import { prisma } from "@/lib/prisma";
+import { calculateUserRewardScore } from "@/lib/rewards-engine";
 
 const GRACE_WINDOW_MS = 12_000;
 
@@ -138,6 +139,8 @@ export const POST = handler(async (request: Request) => {
           },
         });
 
+    await calculateUserRewardScore(user.id, { persist: true }).catch(() => {});
+
     await audit(user.id, "QR_CHECKIN", "CheckInRecord", record.id, {
       date: today,
       qrId: qrSession.id,
@@ -210,6 +213,8 @@ export const POST = handler(async (request: Request) => {
         status: "CHECKED_OUT",
       },
     });
+
+    await calculateUserRewardScore(user.id, { persist: true }).catch(() => {});
 
     await audit(user.id, "QR_CHECKOUT", "CheckInRecord", record.id, {
       date: today,

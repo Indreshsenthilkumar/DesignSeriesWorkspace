@@ -131,8 +131,7 @@ export function TaskConsole({
         return;
       }
       toast.success(
-        next === "DONE" ? "Task signed off" : `Moved to ${TASK_STATUS_LABEL[next].toLowerCase()}`,
-        next === "DONE" ? `${task.points} points awarded.` : undefined
+        next === "DONE" ? "Task signed off" : `Moved to ${TASK_STATUS_LABEL[next].toLowerCase()}`
       );
       router.refresh();
     } catch {
@@ -251,7 +250,6 @@ export function TaskConsole({
                   <TH className="px-2.5">Assignee</TH>
                   <TH className="px-2.5">Priority</TH>
                   <TH className="px-2.5">Dates</TH>
-                  <TH numeric className="px-2.5">Pts</TH>
                   <TH className="px-2.5">Status</TH>
                   <TH className="px-2.5" />
                 </TR>
@@ -320,7 +318,6 @@ export function TaskConsole({
                           </span>
                         </div>
                       </TD>
-                      <TD numeric className="px-2.5">{task.points}</TD>
                       <TD className="px-2.5">
                         <StatusBadge status={displayStatus} />
                       </TD>
@@ -396,9 +393,6 @@ export function TaskConsole({
                   ) : null}
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                     <StatusBadge status={task.priority} />
-                    <Badge tone="slate" icon="trophy">
-                      {task.points}
-                    </Badge>
                     <Badge tone="slate" icon="clock">
                       Assigned: {formatAssignedDay(task.createdAt, "short")}
                     </Badge>
@@ -471,7 +465,7 @@ export function TaskConsole({
         loading={Boolean(busy)}
         destructive
         title="Delete this task?"
-        message="The task disappears from the student's board. Any points already awarded for it stay on their ledger."
+        message="The task disappears from the student's board permanently."
         confirmLabel="Delete task"
       />
 
@@ -527,7 +521,7 @@ function AdminTaskDetailModal({
               loading={busy}
               onClick={() => onSetStatus(task, "DONE")}
             >
-              Sign off ({task.points} pts)
+              Sign off
             </Button>
           ) : (
             <Button
@@ -546,9 +540,6 @@ function AdminTaskDetailModal({
           <div className="flex flex-wrap items-center gap-1.5 mb-2">
             <StatusBadge status={task.status} />
             <StatusBadge status={task.priority} />
-            <Badge tone="amber" icon="trophy">
-              {task.points} points
-            </Badge>
           </div>
           <h3 className="text-[16px] sm:text-[17px] font-bold leading-snug whitespace-pre-wrap break-words" style={{ color: "var(--text-strong)" }}>
             {task.title}
@@ -898,16 +889,6 @@ function AssignDialog({
           </Field>
           <Field label="Due date" htmlFor="t-due">
             <Input id="t-due" type="date" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} />
-          </Field>
-          <Field label="Points" htmlFor="t-points" help="Awarded on sign-off.">
-            <Input
-              id="t-points"
-              type="number"
-              min={0}
-              max={200}
-              value={form.points}
-              onChange={(e) => setForm({ ...form, points: Number(e.target.value) })}
-            />
           </Field>
         </div>
 

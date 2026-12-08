@@ -304,8 +304,6 @@ export function TasksClient({ tasks, today: initialToday }: { tasks: TaskRow[]; 
                         {task.dueDate ? `Due ${formatDay(task.dueDate, "medium")}${overdue ? " (overdue)" : ""}` : "No due date"}
                       </span>
                       <span>·</span>
-                      <span>{task.points} pts</span>
-                      <span>·</span>
                       <span>{task.authorName}</span>
                       {task.attachments && task.attachments.length > 0 ? (
                         <>
@@ -407,9 +405,6 @@ function TaskCard({
 
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         <Badge tone={priorityTone(task.priority)}>{task.priority.toLowerCase()}</Badge>
-        <Badge tone="slate" icon="trophy">
-          {task.points}
-        </Badge>
         <Badge tone="slate" icon="clock">
           Assigned: {formatAssignedDay(task.createdAt, "short")}
         </Badge>
@@ -468,9 +463,6 @@ function TaskDetailModal({
           <div className="flex flex-wrap items-center gap-1.5 mb-2">
             <StatusBadge status={task.status} />
             <Badge tone={priorityTone(task.priority)}>{task.priority.toLowerCase()} priority</Badge>
-            <Badge tone="amber" icon="trophy">
-              {task.points} points
-            </Badge>
           </div>
           <h3 className="text-[16px] sm:text-[17px] font-bold leading-snug whitespace-pre-wrap break-words" style={{ color: "var(--text-strong)" }}>
             {task.title}

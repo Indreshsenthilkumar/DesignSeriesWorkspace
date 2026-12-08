@@ -42,7 +42,7 @@ model User {
   permRewardManagement Boolean            @default(false)
   permCheckIn          Boolean            @default(false)
   portalNavDisabled    String             @default("")
-  rewardPoints         Int                @default(100)
+  rewardPoints         Float              @default(100)
   rewardPointsEnabled  Boolean            @default(true)
   avatarSeed           Int                @default(0)
   createdAt            DateTime           @default(now())
@@ -324,7 +324,7 @@ model LinkedinPostView {
 model RewardEntry {
   id        String   @id @default(cuid())
   userId    String
-  points    Int
+  points    Float
   reason    String
   source    String   @default("MANUAL")
   createdAt DateTime @default(now())
@@ -517,9 +517,9 @@ model FaqArticle {
 model RewardPolicy {
   id          String       @id @default(cuid())
   name        String       @default("Standard Academic Performance Policy")
-  baseScore   Int          @default(100)
-  maxScore    Int          @default(100)
-  minScore    Int          @default(0)
+  baseScore   Float        @default(100)
+  maxScore    Float        @default(100)
+  minScore    Float        @default(0)
   isActive    Boolean      @default(true)
   periodType  String       @default("SEMESTER") // "MONTHLY" | "SEMESTER" | "ANNUAL" | "CUSTOM"
   startDate   String?      // YYYY-MM-DD
@@ -538,7 +538,7 @@ model RewardRule {
   category               String              // "LEAVE" | "WORKLOG" | "ATTENDANCE" | "LINKEDIN" | "ON_DUTY" | "TASK" | "OTHER"
   subCategory            String?             // Specific subcategory: e.g. "SICK", "CASUAL", "ON_DUTY", "UNAPPROVED", "MISSED_WORKLOG", "SCHEDULED_LINKEDIN", etc.
   type                   String              // "DEDUCTION" | "REWARD"
-  points                 Int                 // Amount to deduct or add (e.g. 5, 2, 10)
+  points                 Float               // Amount to deduct or add (e.g. 0.15)
   isPercentage           Boolean             @default(true)
   isEnabled              Boolean             @default(true)
   description            String              @default("")
@@ -605,7 +605,7 @@ model CheckInRecord {
   checkoutOverrideAt   DateTime?
   checkoutOverrideNote String    @default("")
   blockedCheckoutAt    DateTime?
-  rewardPenalty        Int?
+  rewardPenalty        Float?
   status               String    @default("CHECKED_IN") // "CHECKED_IN" | "CHECKED_OUT" | "UNLOCKED"
   checkInQrId          String?
   checkOutQrId         String?
@@ -626,10 +626,10 @@ model RewardTransaction {
   ruleCode      String
   category      String      // "ATTENDANCE" | "LEAVE" | "ON_DUTY" | "WORKLOG" | "TASK" | "OTHER" | "MANUAL"
   type          String      // "DEDUCTION" | "REWARD" | "ADJUSTMENT"
-  points        Int         // signed delta: negative for deduction (e.g. -5), positive for reward (e.g. +10)
-  previousScore Int
-  newScore      Int
-  entityType    String      // "Worklog" | "Attendance" | "LeaveRequest" | "ActivityPass" | "Task" | "LinkedinPost" | "Manual"
+  points        Float       // signed delta: negative for deduction (e.g. -0.15), positive for credit (e.g. +0.5)
+  previousScore Float
+  newScore      Float
+  entityType    String      // "CheckInRecord" | "LinkedinPost" | "Worklog" | "ExtensionRequest" | "Manual"
   entityId      String      // Entity ID or unique date string (prevents duplicate deductions)
   reason        String
   meta          String      @default("") // JSON string with extra details

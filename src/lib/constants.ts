@@ -205,12 +205,16 @@ export const NOTE_COLORS = [
 export type NoteColor = (typeof NOTE_COLORS)[number];
 
 // ---------------------------------------------------------------------------
-// Reward rules
+// Reward rules — 100% Baseline Deduction Model
 // ---------------------------------------------------------------------------
 
-export const REWARD_RULES = {
-  fullDayAttendance: 5,
-  worklogSubmitted: 4,
-  taskCompletedBase: 10,
-  linkedinVerified: 15,
-} as const;
+export const DEFAULT_REWARD_DEDUCTION = 0.15;
+
+export function roundRewardScore(val: number): number {
+  return Math.round(val * 100) / 100;
+}
+
+export function formatRewardPercent(val: number): string {
+  const clean = roundRewardScore(Number.isFinite(val) ? val : 0);
+  return `${Number.isInteger(clean) ? clean : Number(clean.toFixed(2))}%`;
+}

@@ -132,13 +132,20 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
       take: 5,
       select: { id: true, url: true, postedOn: true, verified: true, reactions: true },
     }),
-    prisma.rewardEntry.findMany({
+    prisma.rewardTransaction.findMany({
       where: { userId: person.id },
       orderBy: { createdAt: "desc" },
-      take: 8,
-      select: { id: true, points: true, reason: true, source: true },
+      take: 10,
+      select: { id: true, points: true, reason: true, category: true },
     }),
   ]);
+
+  const mappedRewards = rewards.map((r) => ({
+    id: r.id,
+    points: r.points,
+    reason: r.reason,
+    source: r.category,
+  }));
 
   const personRow: PersonRow = {
     id: person.id,
@@ -180,7 +187,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
       tasks={tasks}
       passes={passes}
       linkedin={linkedin}
-      rewards={rewards}
+      rewards={mappedRewards}
       createdAtStr={createdAtStr}
       mustChangePassword={person.mustChangePassword}
     />

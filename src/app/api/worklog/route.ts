@@ -3,8 +3,9 @@ import { z } from "zod";
 import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiPermission, requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { REWARD_RULES, WORKLOG_CUTOFF_MINUTES } from "@/lib/constants";
+import { WORKLOG_CUTOFF_MINUTES } from "@/lib/constants";
 import { minutesSinceMidnight, toDayKey } from "@/lib/dates";
+import { calculateUserRewardScore } from "@/lib/rewards-engine";
 
 const slot = z.string().trim().max(1200);
 
@@ -131,23 +132,8 @@ export const POST = handler(async (request: Request) => {
     });
   }
 
-  // Points only on first submission for that date.
-  if (!existing) {
-    await prisma.$transaction([
-      prisma.rewardEntry.create({
-        data: {
-          userId: user.id,
-          points: REWARD_RULES.worklogSubmitted,
-          reason: `Worklog submitted for ${data.date}`,
-          source: "WORKLOG",
-        },
-      }),
-      prisma.user.update({
-        where: { id: user.id },
-        data: { rewardPoints: { increment: REWARD_RULES.worklogSubmitted } },
-      }),
-    ]);
-  }
+  // Recalculate reward compliance score (handles cleared missed worklog or extension penalty)
+  await calculateUserRewardScore(user.id, { persist: true }).catch(() => {});
 
   await audit(user.id, existing ? "WORKLOG_UPDATE" : "WORKLOG_CREATE", "Worklog", worklog.id, {
     date: data.date,
@@ -200,24 +186,13 @@ export const PATCH = handler(async (request: Request) => {
     },
   });
 
-  // If the admin signs off (REVIEWED) a worklog that links a task, mark that task DONE
-  // and award its points once (matching the manual task sign-off rule).
+  // If the admin signs off (REVIEWED) a worklog that links a task, mark that task DONE.
   if (status === "REVIEWED" && worklog.task && worklog.task.status !== "DONE") {
     const task = worklog.task;
     await prisma.task.update({
       where: { id: task.id },
       data: { status: "DONE", completedAt: new Date() },
     });
-
-    if (task.assigneeId) {
-      const points = task.points || REWARD_RULES.taskCompletedBase;
-      await prisma.$transaction([
-        prisma.rewardEntry.create({
-          data: { userId: task.assigneeId, points, reason: `Task completed: ${task.title}`, source: "TASK" },
-        }),
-        prisma.user.update({ where: { id: task.assigneeId }, data: { rewardPoints: { increment: points } } }),
-      ]);
-    }
 
     await audit(reviewer.id, "TASK_STATUS", "Task", task.id, {
       assigneeId: task.assigneeId,

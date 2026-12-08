@@ -13,6 +13,7 @@ import { Modal } from "@/components/ui/Modal";
 import { TBody, TD, TH, THead, TR, Table, TableWrap } from "@/components/ui/Table";
 import { useToast } from "@/components/ui/Toast";
 import { formatDurationMinutes, formatIstTime } from "@/lib/checkin";
+import { formatRewardPercent } from "@/lib/constants";
 import { formatDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
@@ -713,9 +714,9 @@ export function CheckInClient({
                               )}
                             </TD>
                             <TD className="px-3 text-right whitespace-nowrap">
-                              {row.rewardPenalty !== null && row.rewardPenalty !== undefined ? (
-                                <Badge tone={row.rewardPenalty > 0 ? "red" : "slate"}>
-                                  -{row.rewardPenalty} pts
+                              {row.rewardPenalty !== null && row.rewardPenalty !== undefined && row.rewardPenalty > 0 ? (
+                                <Badge tone="red">
+                                  -{formatRewardPercent(row.rewardPenalty)}
                                 </Badge>
                               ) : (
                                 <span className="text-[12px] text-[var(--text-faint)]">—</span>
@@ -785,8 +786,8 @@ export function CheckInClient({
                       <div className="flex items-center justify-between text-[11px] text-[var(--text-faint)] pt-0.5">
                         <span>Reward Points Penalty</span>
                         <span className="font-semibold text-[var(--text-muted)]">
-                          {row.rewardPenalty !== null && row.rewardPenalty !== undefined
-                            ? `-${row.rewardPenalty} pts`
+                          {row.rewardPenalty !== null && row.rewardPenalty !== undefined && row.rewardPenalty > 0
+                            ? `-${formatRewardPercent(row.rewardPenalty)}`
                             : "—"}
                         </span>
                       </div>

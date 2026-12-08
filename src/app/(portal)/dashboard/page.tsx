@@ -14,7 +14,7 @@ import { ProgressRing } from "@/components/ui/Progress";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { PersonCell } from "@/components/ui/Avatar";
 import { requireUser } from "@/lib/auth";
-import { ATTENDANCE_CUTOFF_MINUTES, ATTENDANCE_HOURS } from "@/lib/constants";
+import { ATTENDANCE_CUTOFF_MINUTES, ATTENDANCE_HOURS, formatRewardPercent } from "@/lib/constants";
 import { formatDurationMinutes, formatIstTime } from "@/lib/checkin";
 import { formatDay, greeting, isDayWithinRange, minutesSinceMidnight, relativeTime, toDayKey, weekdayShort } from "@/lib/dates";
 import { studentDashboard, visibleNotifications } from "@/lib/queries";
@@ -516,7 +516,7 @@ async function MentorDashboard({
                             {task.title}
                           </span>
                           <span className="block text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-                            {task.assignee ? `${task.assignee.name} (${task.assignee.rollNo})` : "Unassigned"} · {task.points} pts
+                            {task.assignee ? `${task.assignee.name} (${task.assignee.rollNo})` : "Unassigned"}
                             {task.dueDate ? ` · Due ${formatDay(task.dueDate, "short")}` : ""}
                           </span>
                         </div>
@@ -960,7 +960,7 @@ async function StudentDashboard({
             {rewardsStatHref ? (
               <StatTile
                 label="Reward points"
-                value={user.rewardPoints}
+                value={formatRewardPercent(user.rewardPoints)}
                 icon="trophy"
                 tone="amber"
                 caption={data.rank ? `Rank ${data.rank.position} of ${data.rank.total}` : "Not ranked"}
@@ -1006,7 +1006,7 @@ async function StudentDashboard({
           {rewardsStatHref ? (
             <Link href={rewardsStatHref} className="flex flex-col items-center justify-center text-center border-l first:border-l-0 border-[var(--line-soft)]">
               <span className="text-[10px] font-bold uppercase tracking-wider text-amber-500 truncate w-full">Rewards</span>
-              <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{user.rewardPoints}<span className="text-[10px] font-semibold text-[var(--text-muted)] ml-0.5">pts</span></span>
+              <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{formatRewardPercent(user.rewardPoints)}</span>
               <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">{data.rank ? `#${data.rank.position}` : "Rank"}</span>
             </Link>
           ) : null}
@@ -1126,7 +1126,7 @@ async function StudentDashboard({
                             {task.title}
                           </span>
                           <span className="block text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-                            {task.dueDate ? `Due ${formatDay(task.dueDate, "medium")}` : "No due date"} · {task.points} pts
+                            {task.dueDate ? `Due ${formatDay(task.dueDate, "medium")}` : "No due date"}
                           </span>
                         </span>
                         <StatusBadge status={task.status} />

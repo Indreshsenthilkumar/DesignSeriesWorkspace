@@ -5,7 +5,7 @@ import { requireApiPermission, requireApiUser } from "@/lib/auth";
 import { formatLeaveWindowSummary, getBlockedHoursForDate } from "@/lib/attendance-leave";
 import { can, isStaff } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
-import { ATTENDANCE_CUTOFF_MINUTES, ATTENDANCE_HOURS, REWARD_RULES } from "@/lib/constants";
+import { ATTENDANCE_CUTOFF_MINUTES, ATTENDANCE_HOURS } from "@/lib/constants";
 import { minutesSinceMidnight, toDayKey } from "@/lib/dates";
 
 const checkInSchema = z.object({
@@ -105,25 +105,6 @@ export const POST = handler(async (request: Request) => {
     data: recordsData,
   });
 
-  // Award reward points if a full day (all 7 hours) was submitted
-  if (uniqueHours.length >= ATTENDANCE_HOURS.length) {
-    await prisma.$transaction([
-      prisma.rewardEntry.create({
-        data: {
-          userId: user.id,
-          points: REWARD_RULES.fullDayAttendance,
-          reason: `Full Missed OTP Attendance on ${date}`,
-          source: "ATTENDANCE",
-          createdAt: submissionTimestamp,
-        },
-      }),
-      prisma.user.update({
-        where: { id: user.id },
-        data: { rewardPoints: { increment: REWARD_RULES.fullDayAttendance } },
-      }),
-    ]);
-  }
-
   await audit(user.id, "MISSED_OTP_ATTENDANCE_SUBMIT", "Attendance", `${user.id}:${date}`, {
     hours: uniqueHours,
     hoursCount: uniqueHours.length,
@@ -193,13 +174,10 @@ export const PUT = handler(async (request: Request) => {
   });
   if (!target) return fail("User is not on the roster.", 404);
 
-  // Check previous hours to handle reward points adjustment
   const existingRows = await prisma.attendance.findMany({
     where: { userId, date },
     select: { id: true, hour: true, status: true, reason: true },
   });
-  const hadFullDay = existingRows.length >= ATTENDANCE_HOURS.length;
-  const nowHasFullDay = uniqueHours.length >= ATTENDANCE_HOURS.length;
   const editTimestamp = new Date();
 
   await prisma.$transaction(async (tx) => {
@@ -221,37 +199,6 @@ export const PUT = handler(async (request: Request) => {
         createdAt: editTimestamp,
       })),
     });
-
-    // Reward points adjustment if changed to/from full day
-    if (!hadFullDay && nowHasFullDay) {
-      await tx.rewardEntry.create({
-        data: {
-          userId,
-          points: REWARD_RULES.fullDayAttendance,
-          reason: `Full Missed OTP Attendance on ${date}`,
-          source: "ATTENDANCE",
-          createdAt: editTimestamp,
-        },
-      });
-      await tx.user.update({
-        where: { id: userId },
-        data: { rewardPoints: { increment: REWARD_RULES.fullDayAttendance } },
-      });
-    } else if (hadFullDay && !nowHasFullDay) {
-      await tx.rewardEntry.create({
-        data: {
-          userId,
-          points: -REWARD_RULES.fullDayAttendance,
-          reason: `Adjusted Missed OTP Attendance on ${date}`,
-          source: "ATTENDANCE",
-          createdAt: editTimestamp,
-        },
-      });
-      await tx.user.update({
-        where: { id: userId },
-        data: { rewardPoints: { decrement: REWARD_RULES.fullDayAttendance } },
-      });
-    }
   });
 
   await audit(caller.id, isSelf ? "ATTENDANCE_USER_EDIT" : "ATTENDANCE_MANUAL", "Attendance", `${userId}:${date}`, {

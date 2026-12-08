@@ -15,6 +15,7 @@ import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { TBody, TD, TH, THead, TR, Table, TableWrap } from "@/components/ui/Table";
 import { useToast } from "@/components/ui/Toast";
 import { formatDurationMinutes, formatIstTime, formatSixDigitCode } from "@/lib/checkin";
+import { formatRewardPercent } from "@/lib/constants";
 import { formatDay } from "@/lib/dates";
 import { cn, shortYear } from "@/lib/utils";
 
@@ -906,7 +907,9 @@ export function AdminCheckInConsole({
                               )}
                             </TD>
                             <TD className="px-2.5 text-[12px] text-[var(--text-faint)] whitespace-nowrap">
-                              {rec?.rewardPenalty != null ? `-${rec.rewardPenalty} pts` : "—"}
+                              {rec?.rewardPenalty != null && rec.rewardPenalty > 0
+                                ? `-${formatRewardPercent(rec.rewardPenalty)}`
+                                : "—"}
                             </TD>
                             <TD className="px-3 whitespace-nowrap">
                               <div className="flex justify-end gap-1">

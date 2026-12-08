@@ -15,7 +15,7 @@ import { ConfirmDialog } from "@/components/ui/Modal";
 import { MiniBars, ProgressRing } from "@/components/ui/Progress";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { useToast } from "@/components/ui/Toast";
-import { ATTENDANCE_HOURS, PERMISSION_LABEL, ROLE_LABEL, WORKLOG_SLOTS, type Permission, type Role } from "@/lib/constants";
+import { ATTENDANCE_HOURS, formatRewardPercent, PERMISSION_LABEL, ROLE_LABEL, WORKLOG_SLOTS, type Permission, type Role } from "@/lib/constants";
 import { formatDay, relativeTime } from "@/lib/dates";
 import { cn, titleCase } from "@/lib/utils";
 
@@ -184,7 +184,7 @@ export function PersonDetailClient({
               {/* Badges */}
               <div className="mt-2.5 flex flex-wrap gap-1.5">
                 <Badge tone="amber" icon="trophy">
-                  {person.rewardPoints} points
+                  {formatRewardPercent(person.rewardPoints)}
                 </Badge>
                 {mustChangePassword ? (
                   <Badge tone="red" icon="lock">
@@ -531,11 +531,11 @@ export function PersonDetailClient({
             )}
           </Card>
 
-          {/* Points Ledger */}
+          {/* Reward Transactions Ledger */}
           <Card>
-            <CardHeader icon="trophy" title="Points Ledger" subtitle={`${person.rewardPoints} total reward points.`} />
+            <CardHeader icon="trophy" title="Reward Transactions" subtitle={`Current standing: ${formatRewardPercent(person.rewardPoints)}.`} />
             {rewards.length === 0 ? (
-              <EmptyState compact icon="trophy" title="No points recorded yet" />
+              <EmptyState compact icon="trophy" title="Clean standing — no deductions" />
             ) : (
               <ul className="flex flex-col">
                 {rewards.map((entry) => (
@@ -548,8 +548,7 @@ export function PersonDetailClient({
                       className="shrink-0 text-[13px] font-bold tabular-nums font-sans"
                       style={{ color: "var(--tone)" }}
                     >
-                      {entry.points >= 0 ? "+" : ""}
-                      {entry.points}
+                      {entry.points > 0 ? `+${formatRewardPercent(entry.points)}` : formatRewardPercent(entry.points)}
                     </span>
                   </li>
                 ))}

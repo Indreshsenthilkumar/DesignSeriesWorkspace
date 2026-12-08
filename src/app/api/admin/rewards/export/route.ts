@@ -109,10 +109,10 @@ export const GET = handler(async (request: Request) => {
   ].join(",");
 
   const rows = users.map((u) => {
-    let tier = "Good (80-94%)";
-    if (u.rewardPoints >= 95) tier = "Outstanding (95-100%)";
-    else if (u.rewardPoints >= 65) tier = "Satisfactory (65-79%)";
-    else tier = "At Risk (<65%)";
+    let tier = "Good Standing (85–94.9%)";
+    if (u.rewardPoints >= 95) tier = "Outstanding (95–100%)";
+    else if (u.rewardPoints < 70) tier = "Needs Attention (<70%)";
+    else if (u.rewardPoints < 85) tier = "Satisfactory (70–84.9%)";
 
     const isFeatureDisabled =
       u.rewardPointsEnabled === false ||

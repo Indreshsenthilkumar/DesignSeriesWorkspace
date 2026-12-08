@@ -3,7 +3,7 @@ import { z } from "zod";
 import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiPermission, requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { REWARD_RULES, TASK_PRIORITY, TASK_STATUS } from "@/lib/constants";
+import { TASK_PRIORITY, TASK_STATUS } from "@/lib/constants";
 
 const createSchema = z.object({
   title: z.string().trim().min(4, "Give the task a clear title.").max(5000),
@@ -101,32 +101,12 @@ export const PATCH = handler(async (request: Request) => {
     return fail("Only your mentor can mark a task as done. Submit it for review instead.", 403);
   }
 
-  const wasDone = task.status === "DONE";
   const nowDone = status === "DONE";
 
   await prisma.task.update({
     where: { id },
     data: { status, completedAt: nowDone ? new Date() : null },
   });
-
-  // Award once when it first becomes DONE; claw back if it is reopened.
-  if (!wasDone && nowDone && task.assigneeId) {
-    const points = task.points || REWARD_RULES.taskCompletedBase;
-    await prisma.$transaction([
-      prisma.rewardEntry.create({
-        data: { userId: task.assigneeId, points, reason: `Task completed: ${task.title}`, source: "TASK" },
-      }),
-      prisma.user.update({ where: { id: task.assigneeId }, data: { rewardPoints: { increment: points } } }),
-    ]);
-  } else if (wasDone && !nowDone && task.assigneeId) {
-    const points = task.points || REWARD_RULES.taskCompletedBase;
-    await prisma.$transaction([
-      prisma.rewardEntry.create({
-        data: { userId: task.assigneeId, points: -points, reason: `Task reopened: ${task.title}`, source: "TASK" },
-      }),
-      prisma.user.update({ where: { id: task.assigneeId }, data: { rewardPoints: { decrement: points } } }),
-    ]);
-  }
 
   await audit(user.id, "TASK_STATUS", "Task", id, {
     assigneeId: task.assigneeId,
