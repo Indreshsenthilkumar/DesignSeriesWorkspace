@@ -13,12 +13,13 @@ export const dynamic = "force-dynamic";
 export default async function CheckInPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ qr?: string }>;
+  searchParams?: Promise<{ qr?: string; scan?: string }>;
 }) {
   const user = await requirePortalModule("/checkin");
   const today = toDayKey();
   const sp = (await searchParams) ?? {};
   const initialQr = typeof sp.qr === "string" && sp.qr.trim() ? sp.qr.trim() : null;
+  const openScannerInitially = sp.scan === "1" && !initialQr;
 
   const records = await prisma.checkInRecord.findMany({
     where: { userId: user.id },
@@ -55,10 +56,15 @@ export default async function CheckInPage({
     <div>
       <PageHeader
         title="Check-In"
-        description="Scan the studio's dynamic Check-In and Check-Out QR codes each day to record your session hours. Completely separate from Missed OTP Attendance."
+        description="Scan the studio's dynamic Check-In and Check-Out QR codes or enter the live 6-digit code to track daily studio hours."
       />
 
-      <CheckInClient today={today} initialRecords={rows} initialQrToken={initialQr} />
+      <CheckInClient
+        today={today}
+        initialRecords={rows}
+        initialQrToken={initialQr}
+        openScannerInitially={openScannerInitially}
+      />
     </div>
   );
 }

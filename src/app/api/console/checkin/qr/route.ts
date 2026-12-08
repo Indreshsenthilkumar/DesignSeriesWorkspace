@@ -6,6 +6,21 @@ import { generateDynamicQrToken } from "@/lib/checkin";
 import { toDayKey } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 
+async function allocateUniqueActiveCode(): Promise<string> {
+  for (let i = 0; i < 12; i++) {
+    const candidate = generateDynamicQrToken();
+    const clash = await prisma.checkInQrSession.findFirst({
+      where: {
+        isActive: true,
+        OR: [{ token: candidate }, { previousToken: candidate }],
+      },
+      select: { id: true },
+    });
+    if (!clash) return candidate;
+  }
+  return generateDynamicQrToken();
+}
+
 export const GET = handler(async (request: Request) => {
   await requireApiPermission("permCheckIn");
   const { searchParams } = new URL(request.url);
@@ -25,7 +40,6 @@ export const GET = handler(async (request: Request) => {
 const createQrSchema = z.object({
   type: z.enum(["CHECK_IN", "CHECK_OUT"]),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  label: z.string().trim().max(120).optional().default(""),
   autoRotateSec: z.number().int().min(0).max(300).optional().default(0),
 });
 
@@ -33,7 +47,7 @@ export const POST = handler(async (request: Request) => {
   const admin = await requireApiPermission("permCheckIn");
   const data = createQrSchema.parse(await request.json());
   const date = data.date || toDayKey();
-  const token = generateDynamicQrToken(data.type);
+  const token = await allocateUniqueActiveCode();
 
   // Deactivate older sessions of the same type & date so only one live QR of that type is active
   await prisma.checkInQrSession.updateMany({
@@ -46,7 +60,7 @@ export const POST = handler(async (request: Request) => {
       date,
       type: data.type,
       token,
-      label: data.label,
+      label: "",
       isActive: true,
       autoRotateSec: data.autoRotateSec,
       createdById: admin.id,
@@ -80,7 +94,7 @@ export const PATCH = handler(async (request: Request) => {
   if (!existing) return fail("QR session not found.", 404);
 
   if (body.action === "ROTATE") {
-    const newToken = generateDynamicQrToken(existing.type as "CHECK_IN" | "CHECK_OUT");
+    const newToken = await allocateUniqueActiveCode();
     const updated = await prisma.checkInQrSession.update({
       where: { id: existing.id },
       data: {

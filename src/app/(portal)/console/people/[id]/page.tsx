@@ -81,7 +81,6 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
         permOverview: true,
         permLeaveRequests: true,
         permUserManagement: true,
-        permScanStudentQr: true,
         permMentorTasks: true,
         permLinkedinTracker: true,
         permWorklogs: true,

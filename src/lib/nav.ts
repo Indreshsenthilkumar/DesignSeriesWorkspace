@@ -182,13 +182,6 @@ export const CONSOLE_NAV: NavItem[] = [
     description: "Verify build-in-public posts submitted by students.",
   },
   {
-    href: "/console/scan",
-    label: "QR check-in",
-    icon: "qr",
-    permission: "permScanStudentQr",
-    description: "Mark attendance on behalf of a student at the studio door.",
-  },
-  {
     href: "/console/checkin",
     label: "Check-In QR",
     icon: "qr",

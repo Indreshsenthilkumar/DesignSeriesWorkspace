@@ -6,7 +6,7 @@ import jsQR from "jsqr";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, CardHeader } from "@/components/ui/Card";
+import { Card } from "@/components/ui/Card";
 import { Field, Input } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
@@ -35,10 +35,12 @@ export function CheckInClient({
   today,
   initialRecords,
   initialQrToken,
+  openScannerInitially = false,
 }: {
   today: string;
   initialRecords: CheckInRow[];
   initialQrToken: string | null;
+  openScannerInitially?: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -46,9 +48,12 @@ export function CheckInClient({
   const [records, setRecords] = useState<CheckInRow[]>(initialRecords);
   const [calMonth, setCalMonth] = useState(() => today.slice(0, 7));
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const [scannerOpen, setScannerOpen] = useState(false);
+  const [logFilter, setLogFilter] = useState<"ALL" | "COMPLETED" | "ACTIVE" | "ALERT">("ALL");
+  const [scannerOpen, setScannerOpen] = useState(openScannerInitially);
   const [manualToken, setManualToken] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [liveElapsedMins, setLiveElapsedMins] = useState<number | null>(null);
   const [scanFeedback, setScanFeedback] = useState<{
     tone: "green" | "red" | "amber" | "blue";
     title: string;
@@ -65,9 +70,32 @@ export function CheckInClient({
 
   const todayRecord = recordByDate.get(today) ?? null;
 
+  // Live studio timer while actively checked in and before check-out
+  useEffect(() => {
+    if (!todayRecord?.checkInAt || todayRecord.checkOutAt) {
+      setLiveElapsedMins(null);
+      return;
+    }
+    const startMs = new Date(todayRecord.checkInAt).getTime();
+    const update = () => {
+      const diff = Math.max(0, Math.floor((Date.now() - startMs) / 60000));
+      setLiveElapsedMins(diff);
+    };
+    update();
+    const id = window.setInterval(update, 30_000);
+    return () => window.clearInterval(id);
+  }, [todayRecord?.checkInAt, todayRecord?.checkOutAt]);
+
+  // Clean `?scan=1` from URL once scanner modal opened
+  useEffect(() => {
+    if (openScannerInitially && typeof window !== "undefined") {
+      window.history.replaceState({}, "", "/checkin");
+    }
+  }, [openScannerInitially]);
+
   const submitScanToken = useCallback(
     async (rawToken: string) => {
-      const clean = rawToken.trim();
+      const clean = rawToken.replace(/\s+/g, "").trim();
       if (!clean || submitting) return;
 
       setSubmitting(true);
@@ -84,12 +112,11 @@ export function CheckInClient({
           const isBlocked = res.status === 403;
           setScanFeedback({
             tone: isBlocked ? "red" : "amber",
-            title: isBlocked ? "Check-Out Blocked — Check-In Missing" : "QR Verification Issue",
+            title: isBlocked ? "Check-Out Blocked — Check-In Required" : "Invalid or Expired Code",
             detail: msg,
           });
-          toast.error(isBlocked ? "Check-Out Blocked" : "Scan failed", msg);
+          toast.error(isBlocked ? "Check-Out Blocked" : "Verification failed", msg);
           if (isBlocked) {
-            // Refresh records so blockedCheckoutAt status updates cleanly
             const rRes = await fetch("/api/checkin").then((r) => r.json()).catch(() => null);
             if (rRes?.ok) setRecords(rRes.data.records);
           }
@@ -108,7 +135,7 @@ export function CheckInClient({
         });
         setScanFeedback({
           tone: "green",
-          title: payload.data.action === "CHECK_IN" ? "Checked In" : "Checked Out",
+          title: payload.data.action === "CHECK_IN" ? "Checked In Successfully" : "Checked Out Successfully",
           detail: payload.data.message,
         });
         toast.success(
@@ -119,7 +146,7 @@ export function CheckInClient({
         setManualToken("");
         router.refresh();
       } catch {
-        toast.error("Network problem", "Could not verify check-in QR.");
+        toast.error("Network error", "Could not verify check-in code.");
       } finally {
         setSubmitting(false);
       }
@@ -127,7 +154,7 @@ export function CheckInClient({
     [submitting, toast, router]
   );
 
-  // If opened from native camera URL `/checkin?qr=<token>`, auto-submit once cleanly.
+  // Auto-submit when opened via native camera `/checkin?qr=<code>`
   useEffect(() => {
     if (consumedInitialQrRef.current || !initialQrToken) return;
     consumedInitialQrRef.current = true;
@@ -138,7 +165,6 @@ export function CheckInClient({
     });
   }, [initialQrToken, submitScanToken]);
 
-  // Month summary stats
   const monthRecords = useMemo(
     () => records.filter((r) => r.date.startsWith(calMonth)),
     [records, calMonth]
@@ -148,7 +174,6 @@ export function CheckInClient({
   const monthCheckOuts = monthRecords.filter((r) => Boolean(r.checkOutAt)).length;
   const monthTotalMinutes = monthRecords.reduce((acc, r) => acc + (r.totalMinutes ?? 0), 0);
 
-  // Google Calendar month grid builder
   const calendarMeta = useMemo(() => {
     const [yStr, mStr] = calMonth.split("-");
     const y = Number(yStr);
@@ -176,96 +201,203 @@ export function CheckInClient({
   };
 
   const visibleHistoryRows = useMemo(() => {
-    if (selectedDate) {
-      const rec = recordByDate.get(selectedDate);
-      return rec ? [rec] : [];
+    let base = selectedDate
+      ? (() => {
+          const rec = recordByDate.get(selectedDate);
+          return rec ? [rec] : [];
+        })()
+      : monthRecords;
+
+    if (!selectedDate && logFilter !== "ALL") {
+      base = base.filter((r) => {
+        if (logFilter === "COMPLETED") return Boolean(r.checkOutAt);
+        if (logFilter === "ACTIVE") return Boolean((r.checkInAt || r.checkoutOverride) && !r.checkOutAt);
+        if (logFilter === "ALERT") return Boolean(!r.checkInAt && r.blockedCheckoutAt && !r.checkoutOverride);
+        return true;
+      });
     }
-    return monthRecords;
-  }, [selectedDate, recordByDate, monthRecords]);
+    return base;
+  }, [selectedDate, recordByDate, monthRecords, logFilter]);
+
+  // Stepper stage for Visibility of System Status
+  const stepStage = todayRecord?.checkOutAt
+    ? 3
+    : todayRecord?.checkInAt || todayRecord?.checkoutOverride
+    ? 2
+    : 1;
 
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
       {/* ------------------------------------------------------------------ */}
-      {/* Top Hero / Today Status + Scan QR Trigger                          */}
+      {/* 1. Google Material Hero: Today Status + 3-Step Journey + Scan CTA  */}
       {/* ------------------------------------------------------------------ */}
-      <Card padded={false} thread className="overflow-hidden">
-        <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-          <div className="min-w-0 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
-                Today · {formatDay(today, "long")}
-              </span>
-              {todayRecord?.checkOutAt ? (
-                <Badge tone="green" dot>
-                  Checked Out · {formatDurationMinutes(todayRecord.totalMinutes)}
-                </Badge>
-              ) : todayRecord?.checkInAt ? (
-                <Badge tone="blue" dot>
-                  Checked In at {formatIstTime(todayRecord.checkInAt)}
-                </Badge>
-              ) : todayRecord?.checkoutOverride ? (
-                <Badge tone="amber" dot>
-                  Check-Out Unlocked by Admin
-                </Badge>
-              ) : todayRecord?.blockedCheckoutAt ? (
-                <Badge tone="red" dot>
-                  Check-Out Blocked (Check-In Missing)
-                </Badge>
-              ) : (
-                <Badge tone="slate">Not Checked In Yet</Badge>
-              )}
+      <Card padded={false} thread className="overflow-hidden rounded-[20px]">
+        <div className="flex flex-col gap-5 p-5 sm:p-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
+                  Today · {formatDay(today, "long")}
+                </span>
+                {todayRecord?.checkOutAt ? (
+                  <Badge tone="green" dot>
+                    Completed · {formatDurationMinutes(todayRecord.totalMinutes)}
+                  </Badge>
+                ) : todayRecord?.checkInAt ? (
+                  <Badge tone="blue" dot>
+                    Checked In ({liveElapsedMins !== null ? `${formatDurationMinutes(liveElapsedMins)} active` : formatIstTime(todayRecord.checkInAt)})
+                  </Badge>
+                ) : todayRecord?.checkoutOverride ? (
+                  <Badge tone="amber" dot>
+                    Check-Out Unlocked by Admin
+                  </Badge>
+                ) : todayRecord?.blockedCheckoutAt ? (
+                  <Badge tone="red" dot>
+                    Check-Out Blocked — Check-In Missing
+                  </Badge>
+                ) : (
+                  <Badge tone="slate">Awaiting Check-In</Badge>
+                )}
+              </div>
+
+              {/* Clean 3-Metric Summary */}
+              <div className="grid grid-cols-3 gap-3 sm:flex sm:items-center sm:gap-6 pt-1">
+                <div>
+                  <p className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
+                    Check-In
+                  </p>
+                  <p className="mt-0.5 text-[16px] sm:text-[18px] font-bold text-[var(--text-strong)] tabular-nums">
+                    {formatIstTime(todayRecord?.checkInAt)}
+                  </p>
+                </div>
+                <div className="hidden sm:block h-7 w-px bg-[var(--line-soft)]" />
+                <div>
+                  <p className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
+                    Check-Out
+                  </p>
+                  <p className="mt-0.5 text-[16px] sm:text-[18px] font-bold text-[var(--text-strong)] tabular-nums">
+                    {formatIstTime(todayRecord?.checkOutAt)}
+                  </p>
+                </div>
+                <div className="hidden sm:block h-7 w-px bg-[var(--line-soft)]" />
+                <div>
+                  <p className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
+                    Session Hours
+                  </p>
+                  <p className="mt-0.5 text-[16px] sm:text-[18px] font-bold text-[#1a73e8] tabular-nums">
+                    {todayRecord?.totalMinutes !== null && todayRecord?.totalMinutes !== undefined
+                      ? formatDurationMinutes(todayRecord.totalMinutes)
+                      : liveElapsedMins !== null
+                      ? formatDurationMinutes(liveElapsedMins)
+                      : "—"}
+                  </p>
+                </div>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-1">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">
-                  Check-In Time
-                </p>
-                <p className="text-[17px] font-bold text-[var(--text-strong)] tabular-nums">
-                  {formatIstTime(todayRecord?.checkInAt)}
-                </p>
-              </div>
-              <div className="h-7 w-px bg-[var(--line-soft)] hidden sm:block" />
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">
-                  Check-Out Time
-                </p>
-                <p className="text-[17px] font-bold text-[var(--text-strong)] tabular-nums">
-                  {formatIstTime(todayRecord?.checkOutAt)}
-                </p>
-              </div>
-              <div className="h-7 w-px bg-[var(--line-soft)] hidden sm:block" />
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">
-                  Hours Today
-                </p>
-                <p className="text-[17px] font-bold text-[#1a73e8] tabular-nums">
-                  {formatDurationMinutes(todayRecord?.totalMinutes)}
-                </p>
-              </div>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+              <Button
+                variant="primary"
+                icon="qr"
+                onClick={() => setScannerOpen(true)}
+                disabled={Boolean(todayRecord?.checkOutAt)}
+                className="rounded-full px-5"
+              >
+                {todayRecord?.checkOutAt
+                  ? "Checked Out for Today"
+                  : todayRecord?.checkInAt || todayRecord?.checkoutOverride
+                  ? "Scan Check-Out QR"
+                  : "Scan Check-In QR"}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                icon="info"
+                onClick={() => setHelpOpen((o) => !o)}
+                aria-expanded={helpOpen}
+              >
+                How it works
+              </Button>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <Button
-              variant="primary"
-              icon="qr"
-              onClick={() => setScannerOpen(true)}
-              disabled={Boolean(todayRecord?.checkOutAt)}
-              className="w-full sm:w-auto rounded-full px-5"
-            >
-              {todayRecord?.checkOutAt
-                ? "Completed Today"
-                : todayRecord?.checkInAt || todayRecord?.checkoutOverride
-                ? "Scan Check-Out QR"
-                : "Scan Check-In QR"}
-            </Button>
+          {/* 2-Step Check-In / Check-Out Stepper (Heuristic #1 & #6) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-2xl border border-[var(--line-soft)] bg-[var(--surface-sunken)]/60 p-2 sm:p-2.5">
+            {[
+              {
+                step: 1,
+                title: "1. Check-In QR",
+                sub: todayRecord?.checkInAt
+                  ? formatIstTime(todayRecord.checkInAt)
+                  : todayRecord?.checkoutOverride
+                  ? "Unlocked by Admin"
+                  : "Scan arrival QR",
+                complete: stepStage >= 2,
+                active: stepStage === 1,
+              },
+              {
+                step: 2,
+                title: "2. Check-Out QR",
+                sub: todayRecord?.checkOutAt
+                  ? formatIstTime(todayRecord.checkOutAt)
+                  : stepStage >= 2
+                  ? "Ready to scan"
+                  : "Locked until Check-In",
+                complete: Boolean(todayRecord?.checkOutAt),
+                active: stepStage === 2,
+              },
+            ].map((item) => {
+              const { active, complete } = item;
+              return (
+                <div
+                  key={item.step}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-xl px-3 py-2 transition-colors",
+                    complete
+                      ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                      : active
+                      ? "bg-[#1a73e8]/10 text-[#1a73e8]"
+                      : "text-[var(--text-faint)]"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-bold",
+                      complete
+                        ? "bg-emerald-500 text-white"
+                        : active
+                        ? "bg-[#1a73e8] text-white"
+                        : "bg-[var(--surface-inset)] text-[var(--text-muted)]"
+                    )}
+                  >
+                    {complete ? <Icon name="check" className="h-3.5 w-3.5" /> : item.step}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-[12px] font-bold leading-tight">{item.title}</p>
+                    <p className="truncate text-[11px] opacity-80 tabular-nums">{item.sub}</p>
+                  </div>
+                </div>
+              );
+            })}
           </div>
+
+          {helpOpen ? (
+            <div className="rounded-2xl border border-[#1a73e8]/25 bg-[#1a73e8]/5 p-3.5 text-[12px] text-[var(--text-default)] space-y-1.5">
+              <p className="font-bold text-[var(--text-strong)]">Daily QR Check-In Guide</p>
+              <ul className="list-disc pl-4 space-y-1 text-[var(--text-muted)]">
+                <li>Scan the live <strong>Check-In QR</strong> or enter its <strong>6-digit code</strong> when arriving.</li>
+                <li>Before leaving, scan the live <strong>Check-Out QR</strong> to log departure time and total hours.</li>
+                <li>If you forgot to Check In in the morning, Check-Out stays locked until an admin clicks <strong>Allow Check-Out</strong> in the console.</li>
+                <li>This log is separate from Missed OTP Attendance.</li>
+              </ul>
+            </div>
+          ) : null}
         </div>
 
-        {/* Summary KPI Strip */}
+        {/* Monthly Totals Footer */}
         <div
-          className="grid grid-cols-3 divide-x border-t bg-[var(--surface-sunken)]/60"
+          className="grid grid-cols-3 divide-x border-t bg-[var(--surface-sunken)]/50"
           style={{ borderColor: "var(--line-soft)" }}
         >
           <div className="px-4 py-3 text-center sm:text-left sm:px-6">
@@ -295,7 +427,7 @@ export function CheckInClient({
         </div>
       </Card>
 
-      {/* Optional inline feedback alert (e.g. blocked checkout explanation) */}
+      {/* Actionable Error Recovery / Success Feedback */}
       {scanFeedback ? (
         <div
           className={cn(
@@ -329,11 +461,11 @@ export function CheckInClient({
       ) : null}
 
       {/* ------------------------------------------------------------------ */}
-      {/* Google-Style Simple Monthly Calendar + Daily Log Dashboard         */}
+      {/* 2. Google Calendar + Daily Check-In Log Split Workspace            */}
       {/* ------------------------------------------------------------------ */}
-      <div className="grid gap-4 lg:grid-cols-[296px_minmax(0,1fr)] sm:gap-5 items-start">
+      <div className="grid gap-4 lg:grid-cols-[290px_minmax(0,1fr)] sm:gap-5 items-start">
         {/* Clean Google Calendar Card */}
-        <Card className="p-4 sm:p-5">
+        <Card className="p-4 sm:p-5 rounded-[20px]">
           <div className="flex items-center justify-between gap-2 pb-3 border-b" style={{ borderColor: "var(--line-soft)" }}>
             <button
               type="button"
@@ -424,7 +556,7 @@ export function CheckInClient({
                 <span className="h-2 w-2 rounded-full bg-blue-500" /> Checked in
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-amber-500" /> Override / Alert
+                <span className="h-2 w-2 rounded-full bg-amber-500" /> Override
               </span>
             </div>
             {selectedDate ? (
@@ -439,90 +571,236 @@ export function CheckInClient({
           </div>
         </Card>
 
-        {/* Daily Check-In / Check-Out Table */}
-        <Card className="p-4 sm:p-5">
-          <CardHeader
-            icon="clock"
-            title={
-              selectedDate
-                ? `Log for ${formatDay(selectedDate, "long")}`
-                : `${calendarMeta.label} — Daily Check-In Log`
-            }
-            subtitle="Check-in time, check-out time, total studio hours, and reward penalty status."
-          />
+        {/* Daily Check-In Log Card (Google Workspace Layout) */}
+        <Card className="p-4 sm:p-5 rounded-[20px] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b" style={{ borderColor: "var(--line-soft)" }}>
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#1a73e8]/10 text-[#1a73e8]">
+                <Icon name="clock" className="h-4.5 w-4.5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="truncate text-[15px] font-bold text-[var(--text-strong)]">
+                  {selectedDate
+                    ? formatDay(selectedDate, "long")
+                    : `${calendarMeta.label} — Daily Check-In Log`}
+                </h2>
+                <p className="text-[12px] text-[var(--text-faint)]">
+                  {selectedDate
+                    ? "Selected day breakdown"
+                    : `${visibleHistoryRows.length} session${visibleHistoryRows.length === 1 ? "" : "s"} recorded`}
+                </p>
+              </div>
+            </div>
 
-          <TableWrap>
-            <Table>
-              <THead>
-                <TR>
-                  <TH className="px-3">Date</TH>
-                  <TH className="px-3">Check-In</TH>
-                  <TH className="px-3">Check-Out</TH>
-                  <TH className="px-3">Hours</TH>
-                  <TH className="px-3">Reward Points Penalty</TH>
-                </TR>
-              </THead>
-              <TBody>
-                {visibleHistoryRows.length === 0 ? (
-                  <TR>
-                    <TD colSpan={5} className="py-10 text-center text-[var(--text-faint)]">
-                      {selectedDate
-                        ? `No check-in activity recorded on ${formatDay(selectedDate, "medium")}.`
-                        : `No check-in sessions recorded for ${calendarMeta.label} yet.`}
-                    </TD>
-                  </TR>
-                ) : (
-                  visibleHistoryRows.map((row) => (
-                    <TR key={row.id}>
-                      <TD className="px-3">
-                        <div className="font-semibold text-[var(--text-strong)] whitespace-nowrap">
+            {!selectedDate ? (
+              <div className="flex items-center gap-1 rounded-full border border-[var(--line-default)] bg-[var(--surface-sunken)] p-0.5 overflow-x-auto max-w-full scrollbar-none">
+                {(
+                  [
+                    { key: "ALL", label: "All" },
+                    { key: "COMPLETED", label: "Completed" },
+                    { key: "ACTIVE", label: "Active" },
+                    { key: "ALERT", label: "Blocked" },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setLogFilter(item.key)}
+                    className={cn(
+                      "rounded-full px-3 py-1 text-[11.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer",
+                      logFilter === item.key
+                        ? "bg-[var(--surface-raised)] text-[var(--text-strong)] shadow-xs"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+                    )}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <Button size="sm" variant="secondary" onClick={() => setSelectedDate(null)}>
+                All days
+              </Button>
+            )}
+          </div>
+
+          {/* Empty State */}
+          {visibleHistoryRows.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[var(--line-default)] bg-[var(--surface-sunken)]/40 py-10 px-4 text-center">
+              <Icon name="qr" className="mx-auto h-7 w-7 text-[var(--text-faint)] opacity-70" />
+              <p className="mt-2.5 text-[13.5px] font-bold text-[var(--text-strong)]">
+                {selectedDate
+                  ? `No check-in activity on ${formatDay(selectedDate, "medium")}`
+                  : `No matching logs in ${calendarMeta.label}`}
+              </p>
+              <p className="mt-1 text-[12px] text-[var(--text-faint)]">
+                Scan the studio Check-In QR when arriving to record your daily hours.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Desktop Clean Table (sm+) */}
+              <div className="hidden sm:block">
+                <TableWrap>
+                  <Table>
+                    <THead>
+                      <TR>
+                        <TH className="px-3">Date</TH>
+                        <TH className="px-3">Check-In</TH>
+                        <TH className="px-3">Check-Out</TH>
+                        <TH className="px-3">Hours</TH>
+                        <TH className="px-3 text-right">Reward Points Penalty</TH>
+                      </TR>
+                    </THead>
+                    <TBody>
+                      {visibleHistoryRows.map((row) => {
+                        const isCompleted = Boolean(row.checkOutAt);
+                        const isActive = Boolean(row.checkInAt && !row.checkOutAt);
+                        const isUnlocked = Boolean(!row.checkInAt && row.checkoutOverride);
+                        return (
+                          <TR key={row.id}>
+                            <TD className="px-3 whitespace-nowrap">
+                              <div className="font-semibold text-[var(--text-strong)]">
+                                {formatDay(row.date, "medium")}
+                              </div>
+                              <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium">
+                                <span
+                                  className={cn(
+                                    "h-1.5 w-1.5 rounded-full shrink-0",
+                                    isCompleted
+                                      ? "bg-emerald-500"
+                                      : isActive
+                                      ? "bg-blue-500"
+                                      : isUnlocked
+                                      ? "bg-amber-500"
+                                      : "bg-rose-500"
+                                  )}
+                                />
+                                <span
+                                  className={cn(
+                                    isCompleted
+                                      ? "text-emerald-700 dark:text-emerald-300"
+                                      : isActive
+                                      ? "text-blue-700 dark:text-blue-300"
+                                      : isUnlocked
+                                      ? "text-amber-700 dark:text-amber-300"
+                                      : "text-rose-700 dark:text-rose-300"
+                                  )}
+                                >
+                                  {isCompleted
+                                    ? "Completed"
+                                    : isActive
+                                    ? "Checked In"
+                                    : isUnlocked
+                                    ? "Unlocked"
+                                    : "Blocked"}
+                                </span>
+                              </div>
+                            </TD>
+                            <TD className="px-3 text-[12.5px] font-semibold text-[var(--text-strong)] whitespace-nowrap tabular-nums">
+                              {formatIstTime(row.checkInAt)}
+                            </TD>
+                            <TD className="px-3 text-[12.5px] font-semibold text-[var(--text-strong)] whitespace-nowrap tabular-nums">
+                              {formatIstTime(row.checkOutAt)}
+                            </TD>
+                            <TD className="px-3 whitespace-nowrap">
+                              {row.totalMinutes !== null && row.totalMinutes !== undefined ? (
+                                <span className="inline-flex items-center rounded-full bg-[#1a73e8]/10 px-2.5 py-0.5 text-[12px] font-bold text-[#1a73e8] tabular-nums">
+                                  {formatDurationMinutes(row.totalMinutes)}
+                                </span>
+                              ) : (
+                                <span className="text-[12px] text-[var(--text-faint)]">—</span>
+                              )}
+                            </TD>
+                            <TD className="px-3 text-right whitespace-nowrap">
+                              {row.rewardPenalty !== null && row.rewardPenalty !== undefined ? (
+                                <Badge tone={row.rewardPenalty > 0 ? "red" : "slate"}>
+                                  -{row.rewardPenalty} pts
+                                </Badge>
+                              ) : (
+                                <span className="text-[12px] text-[var(--text-faint)]">—</span>
+                              )}
+                            </TD>
+                          </TR>
+                        );
+                      })}
+                    </TBody>
+                  </Table>
+                </TableWrap>
+              </div>
+
+              {/* Android / Mobile Cards (< sm) */}
+              <div className="sm:hidden space-y-2.5">
+                {visibleHistoryRows.map((row) => {
+                  const isCompleted = Boolean(row.checkOutAt);
+                  const isActive = Boolean(row.checkInAt && !row.checkOutAt);
+                  const isUnlocked = Boolean(!row.checkInAt && row.checkoutOverride);
+                  return (
+                    <div
+                      key={row.id}
+                      className="rounded-2xl border border-[var(--line-soft)] bg-[var(--surface-sunken)]/55 p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13.5px] font-bold text-[var(--text-strong)]">
                           {formatDay(row.date, "medium")}
-                        </div>
-                        <div className="text-[11px] text-[var(--text-faint)]">
-                          {row.checkOutAt
-                            ? "Completed"
-                            : row.checkInAt
-                            ? "Active check-in"
-                            : row.checkoutOverride
-                            ? "Unlocked by admin"
-                            : "Checkout blocked"}
-                        </div>
-                      </TD>
-                      <TD className="px-3 font-mono text-[12.5px] font-semibold text-[var(--text-strong)] whitespace-nowrap">
-                        {row.checkInAt ? (
-                          formatIstTime(row.checkInAt)
-                        ) : row.checkoutOverride ? (
-                          <Badge tone="amber">Unlocked</Badge>
+                        </span>
+                        {isCompleted ? (
+                          <Badge tone="green" dot>Completed</Badge>
+                        ) : isActive ? (
+                          <Badge tone="blue" dot>Checked In</Badge>
+                        ) : isUnlocked ? (
+                          <Badge tone="amber" dot>Unlocked</Badge>
                         ) : (
-                          "—"
+                          <Badge tone="red" dot>Blocked</Badge>
                         )}
-                      </TD>
-                      <TD className="px-3 font-mono text-[12.5px] font-semibold text-[var(--text-strong)] whitespace-nowrap">
-                        {formatIstTime(row.checkOutAt)}
-                      </TD>
-                      <TD className="px-3 font-mono text-[12.5px] font-bold text-[#1a73e8] whitespace-nowrap">
-                        {formatDurationMinutes(row.totalMinutes)}
-                      </TD>
-                      <TD className="px-3 whitespace-nowrap">
-                        {row.rewardPenalty !== null && row.rewardPenalty !== undefined ? (
-                          <Badge tone={row.rewardPenalty > 0 ? "red" : "slate"}>
-                            -{row.rewardPenalty} pts
-                          </Badge>
-                        ) : (
-                          <span className="text-[12px] text-[var(--text-faint)]">—</span>
-                        )}
-                      </TD>
-                    </TR>
-                  ))
-                )}
-              </TBody>
-            </Table>
-          </TableWrap>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 rounded-xl border border-[var(--line-soft)] bg-[var(--surface-raised)] p-2.5 text-center">
+                        <div>
+                          <p className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
+                            Check-In
+                          </p>
+                          <p className="mt-0.5 text-[12px] font-bold text-[var(--text-strong)] tabular-nums">
+                            {formatIstTime(row.checkInAt)}
+                          </p>
+                        </div>
+                        <div className="border-x border-[var(--line-soft)]">
+                          <p className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
+                            Check-Out
+                          </p>
+                          <p className="mt-0.5 text-[12px] font-bold text-[var(--text-strong)] tabular-nums">
+                            {formatIstTime(row.checkOutAt)}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
+                            Hours
+                          </p>
+                          <p className="mt-0.5 text-[12px] font-bold text-[#1a73e8] tabular-nums">
+                            {formatDurationMinutes(row.totalMinutes)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between text-[11px] text-[var(--text-faint)] pt-0.5">
+                        <span>Reward Points Penalty</span>
+                        <span className="font-semibold text-[var(--text-muted)]">
+                          {row.rewardPenalty !== null && row.rewardPenalty !== undefined
+                            ? `-${row.rewardPenalty} pts`
+                            : "—"}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </Card>
       </div>
 
       {/* ------------------------------------------------------------------ */}
-      {/* QR Scanner Modal (Camera + Image + Token Fallback)                 */}
+      {/* QR Scanner Modal (Camera + 6-Digit Numeric Code)                    */}
       {/* ------------------------------------------------------------------ */}
       <QrScanModal
         open={scannerOpen}
@@ -537,7 +815,7 @@ export function CheckInClient({
 }
 
 // ---------------------------------------------------------------------------
-// Live Camera + Image File + Manual Dynamic QR Scanner Modal
+// Live Camera + 6-Digit Numeric Code Modal
 // ---------------------------------------------------------------------------
 
 function QrScanModal({
@@ -555,15 +833,15 @@ function QrScanModal({
   onClose: () => void;
   onDetected: (token: string) => Promise<void>;
 }) {
+  const [scanTab, setScanTab] = useState<"camera" | "code">("camera");
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const detectedOnceRef = useRef(false);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || scanTab !== "camera") {
       detectedOnceRef.current = false;
       setCameraError(null);
       setCameraReady(false);
@@ -576,7 +854,7 @@ function QrScanModal({
 
     const startCamera = async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setCameraError("Camera access is not available on this browser. Upload a QR photo or enter the dynamic code below.");
+        setCameraError("Camera access is unavailable on this browser. Enter the 6-Digit Code below.");
         return;
       }
       try {
@@ -620,9 +898,7 @@ function QrScanModal({
         timerId = window.setTimeout(scanFrame, 300);
       } catch {
         if (!cancelled) {
-          setCameraError(
-            "Camera permission was blocked or unavailable. You can scan from a QR photo or enter the live code below."
-          );
+          setCameraError("Camera blocked or unavailable. Enter the 6-Digit Code below.");
         }
       }
     };
@@ -634,112 +910,106 @@ function QrScanModal({
       if (timerId !== null) window.clearTimeout(timerId);
       if (stream) stream.getTracks().forEach((t) => t.stop());
     };
-  }, [open, onDetected]);
-
-  const handleImageUpload = async (file: File | null) => {
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    try {
-      const img = new Image();
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve();
-        img.onerror = () => reject(new Error("Could not read image"));
-        img.src = url;
-      });
-      const canvas = document.createElement("canvas");
-      canvas.width = img.width;
-      canvas.height = img.height;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.drawImage(img, 0, 0);
-      const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const decoded = jsQR(data.data, data.width, data.height);
-      if (!decoded?.data) {
-        setCameraError("No QR code found in that image. Try capturing the full QR squarely.");
-        return;
-      }
-      await onDetected(decoded.data);
-    } catch {
-      setCameraError("Could not decode QR from that image.");
-    } finally {
-      URL.revokeObjectURL(url);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    }
-  };
+  }, [open, scanTab, onDetected]);
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="Scan Dynamic Check-In / Check-Out QR"
-      description="Point your camera at the live QR code displayed by your admin."
+      title="Studio Check-In / Check-Out"
+      description="Scan the live QR displayed on screen or enter the 6-digit numeric code."
       size="md"
     >
       <div className="space-y-4">
-        {/* Live Camera Feed */}
-        <div className="relative overflow-hidden rounded-2xl border border-[var(--line-soft)] bg-black/90 aspect-video flex items-center justify-center">
-          <video
-            ref={videoRef}
-            playsInline
-            muted
-            className={cn("h-full w-full object-cover", !cameraReady && "hidden")}
-          />
-          <canvas ref={canvasRef} className="hidden" />
-          {!cameraReady ? (
-            <div className="p-5 text-center text-white/80">
-              <Icon name="qr" className="mx-auto h-9 w-9 opacity-70" />
-              <p className="mt-2 text-[12.5px]">
-                {cameraError || "Starting camera scanner…"}
-              </p>
-            </div>
-          ) : (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <div className="h-44 w-44 rounded-2xl border-2 border-[#1a73e8] shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
-            </div>
-          )}
-        </div>
-
-        {/* Upload QR Photo option */}
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--line-soft)] bg-[var(--surface-sunken)] px-3.5 py-2.5">
-          <span className="text-[12px] text-[var(--text-muted)]">
-            Scanning from a saved screenshot/photo?
-          </span>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => void handleImageUpload(e.target.files?.[0] ?? null)}
-          />
-          <Button
+        {/* Clean 2-Mode Pill Switcher */}
+        <div className="grid grid-cols-2 gap-1 rounded-full border border-[var(--line-default)] bg-[var(--surface-sunken)] p-1">
+          <button
             type="button"
-            size="sm"
-            variant="secondary"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={submitting}
+            onClick={() => setScanTab("camera")}
+            className={cn(
+              "rounded-full py-1.5 text-[12.5px] font-semibold transition-colors cursor-pointer",
+              scanTab === "camera"
+                ? "bg-[#1a73e8] text-white shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+            )}
           >
-            Upload QR photo
-          </Button>
+            Camera Scan
+          </button>
+          <button
+            type="button"
+            onClick={() => setScanTab("code")}
+            className={cn(
+              "rounded-full py-1.5 text-[12.5px] font-semibold transition-colors cursor-pointer",
+              scanTab === "code"
+                ? "bg-[#1a73e8] text-white shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+            )}
+          >
+            Enter 6-Digit Code
+          </button>
         </div>
 
-        {/* Manual Code Fallback */}
+        {scanTab === "camera" ? (
+          <div className="relative overflow-hidden rounded-2xl border border-[var(--line-soft)] bg-black/90 aspect-video flex items-center justify-center">
+            <video
+              ref={videoRef}
+              playsInline
+              muted
+              className={cn("h-full w-full object-cover", !cameraReady && "hidden")}
+            />
+            <canvas ref={canvasRef} className="hidden" />
+            {!cameraReady ? (
+              <div className="p-5 text-center text-white/80 space-y-2">
+                <Icon name="qr" className="mx-auto h-9 w-9 opacity-75" />
+                <p className="text-[12.5px]">{cameraError || "Starting camera scanner…"}</p>
+                {cameraError ? (
+                  <Button size="sm" variant="secondary" onClick={() => setScanTab("code")}>
+                    Enter 6-Digit Code instead
+                  </Button>
+                ) : null}
+              </div>
+            ) : (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <div className="h-44 w-44 rounded-2xl border-2 border-[#1a73e8] shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        {/* Always-accessible 6-digit numeric entry */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void onDetected(manualToken);
           }}
-          className="space-y-2 border-t pt-3"
+          className={cn("space-y-3", scanTab === "camera" && "border-t pt-3")}
           style={{ borderColor: "var(--line-soft)" }}
         >
-          <Field label="Or paste / enter live QR code manually" htmlFor="manual-qr-code">
+          <Field
+            label="6-Digit Live Code"
+            htmlFor="manual-qr-code"
+            help="Numeric code shown directly below the admin QR (e.g. 482915)"
+          >
             <div className="flex gap-2">
               <Input
                 id="manual-qr-code"
+                inputMode="numeric"
+                maxLength={7}
+                autoComplete="one-time-code"
                 value={manualToken}
-                onChange={(e) => onChangeManualToken(e.target.value)}
-                placeholder="e.g. CI-xxxx or CO-xxxx"
+                onChange={(e) => {
+                  const digits = e.target.value.replace(/\D/g, "").slice(0, 6);
+                  onChangeManualToken(digits);
+                }}
+                placeholder="482915"
+                className="text-center text-[17px] font-bold tracking-[0.25em] tabular-nums"
               />
-              <Button type="submit" variant="primary" loading={submitting} disabled={!manualToken.trim()}>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={submitting}
+                disabled={manualToken.replace(/\D/g, "").length < 6}
+              >
                 Verify
               </Button>
             </div>

@@ -7,7 +7,7 @@ import { toDayKey } from "@/lib/dates";
 import { isPortalModuleEnabled } from "@/lib/nav";
 import { prisma } from "@/lib/prisma";
 
-const GRACE_WINDOW_MS = 20_000;
+const GRACE_WINDOW_MS = 12_000;
 
 export const GET = handler(async () => {
   const user = await requireApiUser();
@@ -64,19 +64,31 @@ export const POST = handler(async (request: Request) => {
   const today = toDayKey();
   const now = new Date();
 
-  // Match active current token OR recent rotated previousToken within 20s grace window
+  // Match active today session by current 6-digit code first, else recent rotated code within grace window
   let qrSession = await prisma.checkInQrSession.findFirst({
     where: {
+      date: today,
       isActive: true,
-      OR: [
-        { token },
-        {
-          previousToken: token,
-          rotatedAt: { gte: new Date(now.getTime() - GRACE_WINDOW_MS) },
-        },
-      ],
+      token,
     },
+    orderBy: { updatedAt: "desc" },
   });
+
+  if (!qrSession) {
+    qrSession = await prisma.checkInQrSession.findFirst({
+      where: {
+        isActive: true,
+        OR: [
+          { token },
+          {
+            previousToken: token,
+            rotatedAt: { gte: new Date(now.getTime() - GRACE_WINDOW_MS) },
+          },
+        ],
+      },
+      orderBy: { updatedAt: "desc" },
+    });
+  }
 
   if (!qrSession) {
     return fail(

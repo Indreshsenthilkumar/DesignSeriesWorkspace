@@ -341,7 +341,6 @@ export async function buildUserDataExport(
       permExtensionRequest: true,
       permNotifications: true,
       permLinkedinTracker: true,
-      permScanStudentQr: true,
       permAdminDatabase: true,
       permRewardManagement: true,
       permCheckIn: true,

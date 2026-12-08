@@ -15,6 +15,7 @@ import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { PersonCell } from "@/components/ui/Avatar";
 import { requireUser } from "@/lib/auth";
 import { ATTENDANCE_CUTOFF_MINUTES, ATTENDANCE_HOURS } from "@/lib/constants";
+import { formatDurationMinutes, formatIstTime } from "@/lib/checkin";
 import { formatDay, greeting, isDayWithinRange, minutesSinceMidnight, relativeTime, toDayKey, weekdayShort } from "@/lib/dates";
 import { studentDashboard, visibleNotifications } from "@/lib/queries";
 import { shortYear, truncate } from "@/lib/utils";
@@ -823,7 +824,7 @@ async function StudentDashboard({
   user: Awaited<ReturnType<typeof requireUser>>;
 }) {
   const today = toDayKey();
-  const [data, userApprovedLeaves] = await Promise.all([
+  const [data, userApprovedLeaves, todayCheckIn] = await Promise.all([
     studentDashboard(user),
     prisma.leaveRequest.findMany({
       where: {
@@ -840,6 +841,15 @@ async function StudentDashboard({
         duration: true,
       },
     }),
+    prisma.checkInRecord.findUnique({
+      where: { userId_date: { userId: user.id, date: today } },
+      select: {
+        checkInAt: true,
+        checkOutAt: true,
+        totalMinutes: true,
+        checkoutOverride: true,
+      },
+    }),
   ]);
 
   const todayActiveLeave =
@@ -854,6 +864,7 @@ async function StudentDashboard({
   const worklogDone = Boolean(data.worklog.todayLog);
   const attendanceDone = data.attendance.todayHours.length >= ATTENDANCE_HOURS.length;
 
+  const showCheckIn = isPortalModuleEnabled(user.portalNavDisabled, "/checkin");
   const showAttendance = isPortalModuleEnabled(user.portalNavDisabled, "/attendance");
   const showWorklog = isPortalModuleEnabled(user.portalNavDisabled, "/worklog");
   const showRewards = isPortalModuleEnabled(user.portalNavDisabled, "/rewards");
@@ -862,6 +873,15 @@ async function StudentDashboard({
   const showAnnouncements = isPortalModuleEnabled(user.portalNavDisabled, "/announcements");
   const showPasses = isPortalModuleEnabled(user.portalNavDisabled, "/passes");
   const rewardsStatHref = showRewards ? "/rewards" : showLeaderboard ? "/leaderboard" : undefined;
+
+  const checkInDone = Boolean(todayCheckIn?.checkInAt);
+  const checkInDetail = todayCheckIn?.checkOutAt
+    ? `${formatDurationMinutes(todayCheckIn.totalMinutes)} · Out`
+    : todayCheckIn?.checkInAt
+    ? `In ${formatIstTime(todayCheckIn.checkInAt)}`
+    : todayCheckIn?.checkoutOverride
+    ? "Scan Check-Out"
+    : "Tap to scan QR";
 
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
@@ -886,14 +906,14 @@ async function StudentDashboard({
           </div>
 
           {/* Today's two obligations, at a glance. */}
-          {showAttendance || showWorklog ? (
+          {showCheckIn || showWorklog ? (
             <div className="grid grid-cols-2 sm:flex shrink-0 items-center gap-2.5 sm:gap-3">
-              {showAttendance ? (
+              {showCheckIn ? (
                 <TodayChip
-                  done={attendanceDone}
+                  done={checkInDone}
                   label="Check-in"
-                  detail={`${data.attendance.todayHours.length}/${ATTENDANCE_HOURS.length} hrs`}
-                  href="/attendance"
+                  detail={checkInDetail}
+                  href="/checkin?scan=1"
                 />
               ) : null}
               {showWorklog ? (
@@ -907,22 +927,6 @@ async function StudentDashboard({
             </div>
           ) : null}
         </div>
-
-        {user.mustChangePassword && isPortalModuleEnabled(user.portalNavDisabled, "/profile") ? (
-          <div
-            data-accent="amber"
-            className="flex flex-wrap items-center gap-3 border-t px-5 py-3 sm:px-6"
-            style={{ background: "var(--tone-soft)", borderColor: "var(--line-soft)" }}
-          >
-            <Icon name="lock" className="h-4 w-4 shrink-0" style={{ color: "var(--tone)" }} />
-            <p className="min-w-0 flex-1 text-[12.5px] font-medium" style={{ color: "var(--tone)" }}>
-              You are still on the password your mentor issued. Set your own before you use the portal further.
-            </p>
-            <LinkButton href="/profile#security" size="sm" variant="secondary">
-              Change password
-            </LinkButton>
-          </div>
-        ) : null}
       </Card>
 
       {/* ------------------------------------------------------------------ */}

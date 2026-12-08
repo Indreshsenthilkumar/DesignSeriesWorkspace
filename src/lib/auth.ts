@@ -129,7 +129,6 @@ export async function getCurrentUser() {
       permOverview: true,
       permLeaveRequests: true,
       permUserManagement: true,
-      permScanStudentQr: true,
       permMentorTasks: true,
       permLinkedinTracker: true,
       permWorklogs: true,

@@ -577,7 +577,7 @@ model CheckInQrSession {
   id            String    @id @default(cuid())
   date          String    // YYYY-MM-DD (IST)
   type          String    // "CHECK_IN" | "CHECK_OUT"
-  token         String    @unique
+  token         String    // 6-digit numeric dynamic code
   previousToken String?
   rotatedAt     DateTime?
   label         String    @default("")
@@ -589,6 +589,7 @@ model CheckInQrSession {
   createdBy     User      @relation("CheckInQrCreator", fields: [createdById], references: [id], onDelete: Cascade)
 
   @@index([date, type, isActive])
+  @@index([token, isActive])
   @@index([previousToken])
 }
 

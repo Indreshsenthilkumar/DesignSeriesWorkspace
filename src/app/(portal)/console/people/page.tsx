@@ -31,7 +31,7 @@ export default async function PeoplePage() {
         mobile: true, domain: true, mentorName: true, gender: true, legend: true, designation: true, linkedin: true, github: true, role: true, systemStatus: true,
         rewardPoints: true, lastLoginAt: true,
         permOverview: true, permLeaveRequests: true,
-        permUserManagement: true, permScanStudentQr: true, permMentorTasks: true,
+        permUserManagement: true, permMentorTasks: true,
         permLinkedinTracker: true, permWorklogs: true, permNotifications: true,
         permAttendanceLogs: true, permExtensionRequest: true, permAdminDatabase: true,
         permActivityApproval: true, permRewardManagement: true, permCheckIn: true,

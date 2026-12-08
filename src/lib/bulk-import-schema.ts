@@ -38,7 +38,6 @@ export type BulkImportUserPayload = {
   permExtensionRequest?: boolean;
   permNotifications?: boolean;
   permLinkedinTracker?: boolean;
-  permScanStudentQr?: boolean;
   permAdminDatabase?: boolean;
   permRewardManagement?: boolean;
   permCheckIn?: boolean;
@@ -59,7 +58,6 @@ export const BULK_CONSOLE_COLUMNS: Array<{
   { perm: "permExtensionRequest", header: "Console: Extensions", aliases: ["consoleextensions", "permextensionrequest", "navextensions", "extensions", "extensionrequest"] },
   { perm: "permNotifications", header: "Console: Announcements", aliases: ["consoleannouncements", "permnotifications", "navannouncements", "consolenotifications"] },
   { perm: "permLinkedinTracker", header: "Console: LinkedIn Tracker", aliases: ["consolelinkedintracker", "permlinkedintracker", "navlinkedintracker", "linkedintracker"] },
-  { perm: "permScanStudentQr", header: "Console: QR Check-in", aliases: ["consoleqrcheckin", "permscanstudentqr", "navqrcheckin", "qrcheckin", "scanstudentqr"] },
   { perm: "permAdminDatabase", header: "Console: Data & Audit", aliases: ["consoledataaudit", "permadmindatabase", "navdataaudit", "dataaudit", "admindatabase"] },
   { perm: "permRewardManagement", header: "Console: Reward Points", aliases: ["consolerewardpoints", "permrewardmanagement", "navrewardpoints", "rewardmanagement"] },
   { perm: "permCheckIn", header: "Console: Check-In QR", aliases: ["consolecheckinqr", "consolecheckin", "permcheckin", "navcheckin", "checkinqr"] },
