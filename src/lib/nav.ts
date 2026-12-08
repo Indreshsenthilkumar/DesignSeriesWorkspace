@@ -23,6 +23,12 @@ export const STUDENT_NAV: NavItem[] = [
     description: "Your day at a glance — attendance, worklog and what needs doing.",
   },
   {
+    href: "/checkin",
+    label: "Check-In",
+    icon: "qr",
+    description: "Scan dynamic QR codes for daily Check-In & Check-Out and view hours.",
+  },
+  {
     href: "/attendance",
     label: "Missed OTP Attendance",
     icon: "check-circle",
@@ -181,6 +187,13 @@ export const CONSOLE_NAV: NavItem[] = [
     icon: "qr",
     permission: "permScanStudentQr",
     description: "Mark attendance on behalf of a student at the studio door.",
+  },
+  {
+    href: "/console/checkin",
+    label: "Check-In QR",
+    icon: "qr",
+    permission: "permCheckIn",
+    description: "Generate dynamic Check-In / Check-Out QR codes and manage daily checkout unlocks.",
   },
   {
     href: "/console/database",

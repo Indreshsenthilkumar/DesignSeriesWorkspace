@@ -41,6 +41,7 @@ export type BulkImportUserPayload = {
   permScanStudentQr?: boolean;
   permAdminDatabase?: boolean;
   permRewardManagement?: boolean;
+  permCheckIn?: boolean;
 };
 
 export const BULK_CONSOLE_COLUMNS: Array<{
@@ -61,6 +62,7 @@ export const BULK_CONSOLE_COLUMNS: Array<{
   { perm: "permScanStudentQr", header: "Console: QR Check-in", aliases: ["consoleqrcheckin", "permscanstudentqr", "navqrcheckin", "qrcheckin", "scanstudentqr"] },
   { perm: "permAdminDatabase", header: "Console: Data & Audit", aliases: ["consoledataaudit", "permadmindatabase", "navdataaudit", "dataaudit", "admindatabase"] },
   { perm: "permRewardManagement", header: "Console: Reward Points", aliases: ["consolerewardpoints", "permrewardmanagement", "navrewardpoints", "rewardmanagement"] },
+  { perm: "permCheckIn", header: "Console: Check-In QR", aliases: ["consolecheckinqr", "consolecheckin", "permcheckin", "navcheckin", "checkinqr"] },
 ];
 
 export const BULK_PORTAL_COLUMNS: Array<{
@@ -70,6 +72,7 @@ export const BULK_PORTAL_COLUMNS: Array<{
   aliases: string[];
 }> = [
   { key: "dashboard", href: "/dashboard", header: "Portal: Dashboard", aliases: ["portaldashboard", "dashboard"] },
+  { key: "checkin", href: "/checkin", header: "Portal: Check-In", aliases: ["portalcheckin", "checkin"] },
   { key: "attendance", href: "/attendance", header: "Portal: Missed OTP Attendance", aliases: ["portalmissedotpattendance", "portalattendance", "missedotpattendance", "attendance"] },
   { key: "worklog", href: "/worklog", header: "Portal: Worklog", aliases: ["portalworklog", "worklog"] },
   { key: "tasks", href: "/tasks", header: "Portal: Tasks", aliases: ["portaltasks", "tasks"] },

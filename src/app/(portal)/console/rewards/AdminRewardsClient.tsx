@@ -15,6 +15,8 @@ import { Table, TableWrap, THead, TBody, TR, TH, TD } from "@/components/ui/Tabl
 import { Field, Input, Select } from "@/components/ui/Field";
 import { useToast } from "@/components/ui/Toast";
 import { formatDay, relativeTime } from "@/lib/dates";
+import { summarizeHolidayScope } from "@/lib/holidays";
+import { ScheduleHolidaysModal } from "@/components/features/ScheduleHolidaysModal";
 import type { RewardCategory } from "@/lib/rewards-engine";
 
 export type CustomRule = {
@@ -43,6 +45,10 @@ export type ScheduledHoliday = {
   title: string;
   category: string;
   description: string;
+  targetType?: string;
+  targetYears?: string;
+  targetDomains?: string;
+  targetUserIds?: string;
 };
 
 type Policy = {
@@ -214,11 +220,6 @@ export function AdminRewardsClient({
 
   // Scheduled Holidays Modal state
   const [holidayModalOpen, setHolidayModalOpen] = useState(false);
-  const [newHolidayDate, setNewHolidayDate] = useState("");
-  const [newHolidayTitle, setNewHolidayTitle] = useState("");
-  const [newHolidayCategory, setNewHolidayCategory] = useState("INSTITUTIONAL");
-  const [newHolidayDesc, setNewHolidayDesc] = useState("");
-  const [isSavingHoliday, setIsSavingHoliday] = useState(false);
 
   // Refresh data from server
   const refreshData = async () => {
@@ -398,37 +399,6 @@ export function AdminRewardsClient({
     }
   };
 
-  // Save Scheduled Holiday
-  const handleSaveHoliday = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newHolidayDate || !newHolidayTitle.trim()) return;
-    setIsSavingHoliday(true);
-    try {
-      const res = await fetch("/api/admin/rewards/holidays", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          date: newHolidayDate,
-          title: newHolidayTitle.trim(),
-          category: newHolidayCategory,
-          description: newHolidayDesc.trim(),
-        }),
-      });
-      const json = await res.json();
-      if (!json.ok) throw new Error(json.error);
-      toast.success("Holiday Scheduled", `${newHolidayTitle} on ${newHolidayDate} — no deductions will occur.`);
-      setHolidayModalOpen(false);
-      setNewHolidayDate("");
-      setNewHolidayTitle("");
-      setNewHolidayDesc("");
-      await refreshData();
-    } catch (err: unknown) {
-      toast.error("Holiday Scheduling Failed", err instanceof Error ? err.message : "Error");
-    } finally {
-      setIsSavingHoliday(false);
-    }
-  };
-
   // Delete Scheduled Holiday
   const handleDeleteHoliday = async (holiday: ScheduledHoliday) => {
     if (!confirm(`Remove scheduled holiday "${holiday.title}" on ${holiday.date}?`)) return;
@@ -459,6 +429,23 @@ export function AdminRewardsClient({
     for (const u of data.users) if (u.domain && u.domain !== "Data not Feeded") set.add(u.domain);
     return Array.from(set).sort();
   }, [data.users]);
+
+  const years = useMemo(() => {
+    const set = new Set<string>();
+    for (const u of data.users) if (u.year) set.add(u.year);
+    return Array.from(set).sort();
+  }, [data.users]);
+
+  const userLookup = useMemo(() => {
+    const map = new Map<string, { name: string; rollNo: string }>();
+    for (const u of data.users) map.set(u.id, { name: u.name, rollNo: u.rollNo });
+    return map;
+  }, [data.users]);
+
+  const holidayDateSet = useMemo(
+    () => new Set(data.scheduledHolidays.map((h) => h.date)),
+    [data.scheduledHolidays]
+  );
 
   // Filtered Students
   const filteredUsers = useMemo(() => {
@@ -899,6 +886,7 @@ export function AdminRewardsClient({
                 <TR>
                   <TH>Date</TH>
                   <TH>Holiday Name</TH>
+                  <TH>Applies To</TH>
                   <TH>Category</TH>
                   <TH>Notes / Description</TH>
                   <TH className="text-right">Actions</TH>
@@ -907,38 +895,50 @@ export function AdminRewardsClient({
               <TBody>
                 {data.scheduledHolidays.length === 0 ? (
                   <TR>
-                    <TD colSpan={5} className="py-8 text-center text-[var(--text-faint)]">
-                      No holidays scheduled yet. Click "Schedule New Holiday" to add official non-working dates.
+                    <TD colSpan={6} className="py-8 text-center text-[var(--text-faint)]">
+                      No holidays scheduled yet. Click "Schedule Holidays" to pick calendar dates & target cohorts.
                     </TD>
                   </TR>
                 ) : (
-                  data.scheduledHolidays.map((h) => (
-                    <TR key={h.id}>
-                      <TD>
-                        <span className="font-mono font-bold text-[var(--text-strong)]">{h.date}</span>
-                      </TD>
-                      <TD>
-                        <span className="font-semibold text-[var(--text-strong)]">{h.title}</span>
-                      </TD>
-                      <TD>
-                        <Badge tone="blue">{h.category}</Badge>
-                      </TD>
-                      <TD>
-                        <span className="text-[12px] text-[var(--text-faint)]">
-                          {h.description || "Automatic deduction exemption active."}
-                        </span>
-                      </TD>
-                      <TD className="text-right">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          icon="trash"
-                          onClick={() => handleDeleteHoliday(h)}
-                          title="Remove holiday"
-                        />
-                      </TD>
-                    </TR>
-                  ))
+                  data.scheduledHolidays.map((h) => {
+                    const scopeBadges = summarizeHolidayScope(h, userLookup);
+                    return (
+                      <TR key={h.id}>
+                        <TD>
+                          <span className="font-mono font-bold text-[var(--text-strong)]">{h.date}</span>
+                        </TD>
+                        <TD>
+                          <span className="font-semibold text-[var(--text-strong)]">{h.title}</span>
+                        </TD>
+                        <TD>
+                          <div className="flex flex-wrap gap-1">
+                            {scopeBadges.map((b, i) => (
+                              <Badge key={i} tone={b.tone}>
+                                {b.label}
+                              </Badge>
+                            ))}
+                          </div>
+                        </TD>
+                        <TD>
+                          <Badge tone="blue">{h.category}</Badge>
+                        </TD>
+                        <TD>
+                          <span className="text-[12px] text-[var(--text-faint)]">
+                            {h.description || "Automatic deduction exemption active."}
+                          </span>
+                        </TD>
+                        <TD className="text-right">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            icon="trash"
+                            onClick={() => handleDeleteHoliday(h)}
+                            title="Remove holiday"
+                          />
+                        </TD>
+                      </TR>
+                    );
+                  })
                 )}
               </TBody>
             </Table>
@@ -1233,68 +1233,20 @@ export function AdminRewardsClient({
       </Modal>
 
       {/* ────────────────────────────────────────────────────────────────────────── */}
-      {/* MODAL: SCHEDULE HOLIDAY */}
+      {/* MODAL: SCHEDULE HOLIDAYS (MULTI-DATE GOOGLE CALENDAR + USER/YEAR/DOMAIN)  */}
       {/* ────────────────────────────────────────────────────────────────────────── */}
-      <Modal
+      <ScheduleHolidaysModal
         open={holidayModalOpen}
         onClose={() => setHolidayModalOpen(false)}
-        title="Schedule Non-Working Holiday"
-        description="Exempt specific calendar dates from all reward point deductions."
-        size="md"
-      >
-        <form onSubmit={handleSaveHoliday} className="space-y-3.5">
-          <Field label="Holiday Date (YYYY-MM-DD)" htmlFor="hol-date">
-            <Input
-              id="hol-date"
-              type="date"
-              value={newHolidayDate}
-              onChange={(e) => setNewHolidayDate(e.target.value)}
-              required
-            />
-          </Field>
-
-          <Field label="Holiday Name / Title" htmlFor="hol-title">
-            <Input
-              id="hol-title"
-              value={newHolidayTitle}
-              onChange={(e) => setNewHolidayTitle(e.target.value)}
-              placeholder="e.g. Diwali Festival, Semester Break, Symposium"
-              required
-            />
-          </Field>
-
-          <Field label="Category" htmlFor="hol-cat">
-            <Select
-              id="hol-cat"
-              value={newHolidayCategory}
-              onChange={(e) => setNewHolidayCategory(e.target.value)}
-            >
-              <option value="INSTITUTIONAL">Institutional Holiday</option>
-              <option value="GOVERNMENT">Government / National Holiday</option>
-              <option value="FESTIVAL">Festival / Cultural Event</option>
-              <option value="SEMESTER_BREAK">Semester / Exam Break</option>
-            </Select>
-          </Field>
-
-          <Field label="Notes / Reason" htmlFor="hol-desc">
-            <Input
-              id="hol-desc"
-              value={newHolidayDesc}
-              onChange={(e) => setNewHolidayDesc(e.target.value)}
-              placeholder="Optional notes for administration records..."
-            />
-          </Field>
-
-          <div className="flex justify-end gap-2 pt-2 border-t" style={{ borderColor: "var(--line-soft)" }}>
-            <Button variant="secondary" onClick={() => setHolidayModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="primary" type="submit" loading={isSavingHoliday}>
-              Schedule Holiday
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        onSaved={async () => {
+          toast.success("Holidays Scheduled", "Deductions are exempted for the selected dates and users.");
+          await refreshData();
+        }}
+        existingHolidayDates={holidayDateSet}
+        years={years}
+        domains={domains}
+        students={data.users}
+      />
 
       {/* ────────────────────────────────────────────────────────────────────────── */}
       {/* MODAL: MANUAL POINT ADJUSTMENT */}

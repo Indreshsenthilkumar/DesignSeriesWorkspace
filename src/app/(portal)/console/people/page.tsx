@@ -34,7 +34,7 @@ export default async function PeoplePage() {
         permUserManagement: true, permScanStudentQr: true, permMentorTasks: true,
         permLinkedinTracker: true, permWorklogs: true, permNotifications: true,
         permAttendanceLogs: true, permExtensionRequest: true, permAdminDatabase: true,
-        permActivityApproval: true,
+        permActivityApproval: true, permRewardManagement: true, permCheckIn: true,
         portalNavDisabled: true,
       },
     }),

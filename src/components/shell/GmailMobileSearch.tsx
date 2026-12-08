@@ -81,6 +81,7 @@ const CATEGORY_CHIPS: Array<{ id: SearchCategory; label: string; icon: IconName 
 ];
 
 const QUICK_SHORTCUTS = [
+  { label: "Daily Check-In (QR)", href: "/checkin", icon: "qr" as IconName, tag: "Check-In" },
   { label: "Missed OTP Attendance", href: "/attendance", icon: "clock" as IconName, tag: "Attendance" },
   { label: "Apply for Leave", href: "/leaves", icon: "calendar" as IconName, tag: "Leaves" },
   { label: "Daily Worklog", href: "/worklog", icon: "layers" as IconName, tag: "Worklog" },

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { toDayKey, isWeekend } from "@/lib/dates";
+import { doesHolidayApplyToUser } from "@/lib/holidays";
 
 export type RewardCategory =
   | "ATTENDANCE"
@@ -70,7 +71,14 @@ export async function calculateUserRewardScore(
       },
     }),
     prisma.scheduledHoliday.findMany({
-      select: { date: true, title: true },
+      select: {
+        date: true,
+        title: true,
+        targetType: true,
+        targetYears: true,
+        targetDomains: true,
+        targetUserIds: true,
+      },
     }),
   ]);
 
@@ -93,9 +101,10 @@ export async function calculateUserRewardScore(
 
   const today = toDayKey();
 
-  // Set of scheduled holiday dates where NO deductions are allowed
-  const holidayDateSet = new Set(scheduledHolidays.map((h) => h.date));
-  const holidayTitleMap = new Map(scheduledHolidays.map((h) => [h.date, h.title]));
+  // Set of scheduled holiday dates specifically scoped to this user where NO deductions are allowed
+  const userApplicableHolidays = scheduledHolidays.filter((h) => doesHolidayApplyToUser(h, user));
+  const holidayDateSet = new Set(userApplicableHolidays.map((h) => h.date));
+  const holidayTitleMap = new Map(userApplicableHolidays.map((h) => [h.date, h.title]));
 
   type CandidateTx = {
     ruleId?: string;
@@ -219,6 +228,10 @@ export async function calculateUserRewardScore(
 
       let leaveCount = 0;
       for (const leave of eligibleLeaves) {
+        // Rule: Never deduct reward points on scheduled holidays or Sundays for this user
+        if (rule.type === "DEDUCTION" && isDateExempt(leave.fromDate)) {
+          continue;
+        }
         leaveCount++;
         // If leave falls within free allowance, skip without deduction!
         if (leaveCount <= freeAllowance) {
@@ -289,6 +302,7 @@ export async function calculateUserRewardScore(
         let lateCount = 0;
         for (const wl of user.worklogs) {
           if (!isDateWithinRuleWindow(wl.date)) continue;
+          if (rule.type === "DEDUCTION" && isDateExempt(wl.date)) continue;
           const createdDate = toDayKey(new Date(wl.createdAt));
           if (createdDate > wl.date) {
             lateCount++;
@@ -307,6 +321,7 @@ export async function calculateUserRewardScore(
       } else if (sub === "INCOMPLETE_WORKLOG") {
         for (const wl of user.worklogs) {
           if (!isDateWithinRuleWindow(wl.date)) continue;
+          if (rule.type === "DEDUCTION" && isDateExempt(wl.date)) continue;
           const slots = [wl.s1, wl.s2, wl.s3, wl.s4, wl.s5].filter((s) => Boolean(s && s.trim().length > 0)).length;
           if (slots < 5) {
             addCandidate(
@@ -322,6 +337,7 @@ export async function calculateUserRewardScore(
       } else if (sub === "FLAGGED_WORKLOG") {
         for (const wl of user.worklogs) {
           if (!isDateWithinRuleWindow(wl.date)) continue;
+          if (rule.type === "DEDUCTION" && isDateExempt(wl.date)) continue;
           if (wl.status === "FLAGGED") {
             addCandidate(
               rule,
@@ -464,6 +480,7 @@ export async function calculateUserRewardScore(
         const hasVerifiedPost = verifiedPostDates.has(scheduledDate);
 
         if (!hasVerifiedPost && (rule.type === "DEDUCTION" || sub.includes("MISSED"))) {
+          if (isDateExempt(scheduledDate)) continue;
           addCandidate(
             rule,
             "LinkedinPost",
@@ -524,6 +541,7 @@ export async function calculateUserRewardScore(
         if (!task.dueDate || !isDateWithinRuleWindow(task.dueDate)) continue;
 
         if (task.status !== "DONE" && task.dueDate < today && (sub === "OVERDUE_TASK" || rule.type === "DEDUCTION")) {
+          if (isDateExempt(task.dueDate)) continue;
           addCandidate(
             rule,
             "Task",

@@ -1,0 +1,126 @@
+import { z } from "zod";
+
+import { audit, fail, handler, ok } from "@/lib/api";
+import { requireApiPermission } from "@/lib/auth";
+import { generateDynamicQrToken } from "@/lib/checkin";
+import { toDayKey } from "@/lib/dates";
+import { prisma } from "@/lib/prisma";
+
+export const GET = handler(async (request: Request) => {
+  await requireApiPermission("permCheckIn");
+  const { searchParams } = new URL(request.url);
+  const date = searchParams.get("date") || toDayKey();
+
+  const sessions = await prisma.checkInQrSession.findMany({
+    where: { date },
+    orderBy: [{ isActive: "desc" }, { updatedAt: "desc" }],
+    include: {
+      createdBy: { select: { id: true, name: true } },
+    },
+  });
+
+  return ok({ date, sessions });
+});
+
+const createQrSchema = z.object({
+  type: z.enum(["CHECK_IN", "CHECK_OUT"]),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  label: z.string().trim().max(120).optional().default(""),
+  autoRotateSec: z.number().int().min(0).max(300).optional().default(0),
+});
+
+export const POST = handler(async (request: Request) => {
+  const admin = await requireApiPermission("permCheckIn");
+  const data = createQrSchema.parse(await request.json());
+  const date = data.date || toDayKey();
+  const token = generateDynamicQrToken(data.type);
+
+  // Deactivate older sessions of the same type & date so only one live QR of that type is active
+  await prisma.checkInQrSession.updateMany({
+    where: { date, type: data.type, isActive: true },
+    data: { isActive: false },
+  });
+
+  const session = await prisma.checkInQrSession.create({
+    data: {
+      date,
+      type: data.type,
+      token,
+      label: data.label,
+      isActive: true,
+      autoRotateSec: data.autoRotateSec,
+      createdById: admin.id,
+    },
+    include: {
+      createdBy: { select: { id: true, name: true } },
+    },
+  });
+
+  await audit(admin.id, "CHECKIN_QR_CREATE", "CheckInQrSession", session.id, {
+    date,
+    type: data.type,
+    autoRotateSec: data.autoRotateSec,
+  });
+
+  return ok({ session }, 201);
+});
+
+const updateQrSchema = z.object({
+  id: z.string().min(1),
+  action: z.enum(["ROTATE", "TOGGLE_ACTIVE", "SET_AUTO_ROTATE"]),
+  isActive: z.boolean().optional(),
+  autoRotateSec: z.number().int().min(0).max(300).optional(),
+});
+
+export const PATCH = handler(async (request: Request) => {
+  const admin = await requireApiPermission("permCheckIn");
+  const body = updateQrSchema.parse(await request.json());
+
+  const existing = await prisma.checkInQrSession.findUnique({ where: { id: body.id } });
+  if (!existing) return fail("QR session not found.", 404);
+
+  if (body.action === "ROTATE") {
+    const newToken = generateDynamicQrToken(existing.type as "CHECK_IN" | "CHECK_OUT");
+    const updated = await prisma.checkInQrSession.update({
+      where: { id: existing.id },
+      data: {
+        previousToken: existing.token,
+        token: newToken,
+        rotatedAt: new Date(),
+        isActive: true,
+      },
+      include: { createdBy: { select: { id: true, name: true } } },
+    });
+    return ok({ session: updated });
+  }
+
+  if (body.action === "TOGGLE_ACTIVE") {
+    const nextActive = body.isActive ?? !existing.isActive;
+    if (nextActive) {
+      await prisma.checkInQrSession.updateMany({
+        where: { date: existing.date, type: existing.type, isActive: true, id: { not: existing.id } },
+        data: { isActive: false },
+      });
+    }
+    const updated = await prisma.checkInQrSession.update({
+      where: { id: existing.id },
+      data: { isActive: nextActive },
+      include: { createdBy: { select: { id: true, name: true } } },
+    });
+    await audit(admin.id, "CHECKIN_QR_TOGGLE", "CheckInQrSession", existing.id, {
+      isActive: nextActive,
+    });
+    return ok({ session: updated });
+  }
+
+  if (body.action === "SET_AUTO_ROTATE") {
+    const updated = await prisma.checkInQrSession.update({
+      where: { id: existing.id },
+      data: { autoRotateSec: body.autoRotateSec ?? 0 },
+      include: { createdBy: { select: { id: true, name: true } } },
+    });
+    return ok({ session: updated });
+  }
+
+  return fail("Invalid action.", 400);
+});

@@ -1,0 +1,103 @@
+import type { Metadata } from "next";
+
+import { PageHeader } from "@/components/shell/PageHeader";
+import { requirePermission } from "@/lib/auth";
+import { toDayKey } from "@/lib/dates";
+import { prisma } from "@/lib/prisma";
+import { filterOptions } from "@/lib/queries";
+
+import {
+  AdminCheckInConsole,
+  type AdminCheckInRosterRow,
+  type AdminQrSession,
+} from "./AdminCheckInConsole";
+
+export const metadata: Metadata = { title: "Check-In QR Console" };
+export const dynamic = "force-dynamic";
+
+export default async function ConsoleCheckInPage() {
+  await requirePermission("permCheckIn");
+  const today = toDayKey();
+
+  const [sessions, students, records, options] = await Promise.all([
+    prisma.checkInQrSession.findMany({
+      where: { date: today },
+      orderBy: [{ isActive: "desc" }, { updatedAt: "desc" }],
+      include: { createdBy: { select: { id: true, name: true } } },
+    }),
+    prisma.user.findMany({
+      where: {
+        role: { in: ["STUDENT", "STUDENT_ADMIN"] },
+        systemStatus: "ACTIVE",
+      },
+      orderBy: { name: "asc" },
+      select: {
+        id: true,
+        name: true,
+        rollNo: true,
+        domain: true,
+        year: true,
+      },
+    }),
+    prisma.checkInRecord.findMany({
+      where: { date: today },
+      include: {
+        unlocker: { select: { id: true, name: true } },
+      },
+    }),
+    filterOptions(),
+  ]);
+
+  const byUser = new Map(records.map((r) => [r.userId, r]));
+
+  const initialRows: AdminCheckInRosterRow[] = students.map((s) => {
+    const rec = byUser.get(s.id) ?? null;
+    return {
+      student: s,
+      record: rec
+        ? {
+            id: rec.id,
+            date: rec.date,
+            checkInAt: rec.checkInAt?.toISOString() ?? null,
+            checkOutAt: rec.checkOutAt?.toISOString() ?? null,
+            totalMinutes: rec.totalMinutes,
+            checkoutOverride: rec.checkoutOverride,
+            checkoutOverrideNote: rec.checkoutOverrideNote,
+            checkoutOverrideAt: rec.checkoutOverrideAt?.toISOString() ?? null,
+            unlockerName: rec.unlocker?.name ?? null,
+            blockedCheckoutAt: rec.blockedCheckoutAt?.toISOString() ?? null,
+            rewardPenalty: rec.rewardPenalty,
+            status: rec.status,
+          }
+        : null,
+    };
+  });
+
+  const initialSessions: AdminQrSession[] = sessions.map((s) => ({
+    id: s.id,
+    date: s.date,
+    type: s.type as "CHECK_IN" | "CHECK_OUT",
+    token: s.token,
+    label: s.label,
+    isActive: s.isActive,
+    autoRotateSec: s.autoRotateSec,
+    createdByName: s.createdBy.name,
+    updatedAt: s.updatedAt.toISOString(),
+  }));
+
+  return (
+    <div>
+      <PageHeader
+        title="Check-In QR & Roster"
+        description="Generate live dynamic Check-In and Check-Out QR codes for daily studio sessions, track hours, and unlock check-out for students who missed Check-In."
+      />
+
+      <AdminCheckInConsole
+        today={today}
+        initialSessions={initialSessions}
+        initialRows={initialRows}
+        options={options}
+      />
+    </div>
+  );
+}

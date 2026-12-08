@@ -40,6 +40,7 @@ model User {
   permScanStudentQr    Boolean            @default(false)
   permAdminDatabase    Boolean            @default(false)
   permRewardManagement Boolean            @default(false)
+  permCheckIn          Boolean            @default(false)
   portalNavDisabled    String             @default("")
   rewardPoints         Int                @default(100)
   rewardPointsEnabled  Boolean            @default(true)
@@ -74,6 +75,9 @@ model User {
   ticketMessages       TicketMessage[]    @relation("MessageSender")
   ticketActivities     TicketActivity[]   @relation("ActivityActor")
   dataExportJobs       DataExportJob[]
+  checkInRecords       CheckInRecord[]    @relation("CheckInOwner")
+  checkInUnlocks       CheckInRecord[]    @relation("CheckInUnlocker")
+  createdCheckInQrs    CheckInQrSession[] @relation("CheckInQrCreator")
 
   @@index([role])
   @@index([year])
@@ -554,15 +558,64 @@ model RewardRule {
 }
 
 model ScheduledHoliday {
-  id          String   @id @default(cuid())
-  date        String   @unique // YYYY-MM-DD
-  title       String   // Holiday name (e.g. "Diwali Festival", "Semester Break")
-  category    String   @default("INSTITUTIONAL") // "GOVERNMENT" | "INSTITUTIONAL" | "FESTIVAL" | "OTHER"
-  description String   @default("")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id            String   @id @default(cuid())
+  date          String   // YYYY-MM-DD
+  title         String   // Holiday name (e.g. "Diwali Festival", "Semester Break")
+  category      String   @default("INSTITUTIONAL") // "GOVERNMENT" | "INSTITUTIONAL" | "FESTIVAL" | "OTHER"
+  description   String   @default("")
+  targetType    String   @default("ALL") // "ALL" | "YEAR" | "DOMAIN" | "USER" | "CUSTOM"
+  targetYears   String   @default("")    // JSON string[] of years
+  targetDomains String   @default("")    // JSON string[] of domains
+  targetUserIds String   @default("")    // JSON string[] of user IDs
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   @@index([date])
+}
+
+model CheckInQrSession {
+  id            String    @id @default(cuid())
+  date          String    // YYYY-MM-DD (IST)
+  type          String    // "CHECK_IN" | "CHECK_OUT"
+  token         String    @unique
+  previousToken String?
+  rotatedAt     DateTime?
+  label         String    @default("")
+  isActive      Boolean   @default(true)
+  autoRotateSec Int       @default(0)
+  createdById   String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  createdBy     User      @relation("CheckInQrCreator", fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([date, type, isActive])
+  @@index([previousToken])
+}
+
+model CheckInRecord {
+  id                   String    @id @default(cuid())
+  userId               String
+  date                 String    // YYYY-MM-DD (IST)
+  checkInAt            DateTime?
+  checkOutAt           DateTime?
+  totalMinutes         Int?
+  checkoutOverride     Boolean   @default(false)
+  checkoutOverrideBy   String?
+  checkoutOverrideAt   DateTime?
+  checkoutOverrideNote String    @default("")
+  blockedCheckoutAt    DateTime?
+  rewardPenalty        Int?
+  status               String    @default("CHECKED_IN") // "CHECKED_IN" | "CHECKED_OUT" | "UNLOCKED"
+  checkInQrId          String?
+  checkOutQrId         String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  user                 User      @relation("CheckInOwner", fields: [userId], references: [id], onDelete: Cascade)
+  unlocker             User?     @relation("CheckInUnlocker", fields: [checkoutOverrideBy], references: [id], onDelete: SetNull)
+
+  @@unique([userId, date])
+  @@index([date])
+  @@index([userId, date])
 }
 
 model RewardTransaction {

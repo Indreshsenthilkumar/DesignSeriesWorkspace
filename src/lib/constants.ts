@@ -44,6 +44,7 @@ export const PERMISSIONS = [
   "permScanStudentQr",
   "permAdminDatabase",
   "permRewardManagement",
+  "permCheckIn",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -61,6 +62,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   permScanStudentQr: "QR check-in",
   permAdminDatabase: "Data & audit",
   permRewardManagement: "Reward Points",
+  permCheckIn: "Check-In QR",
 };
 
 export const PERMISSION_HINT: Record<Permission, string> = {
@@ -77,6 +79,7 @@ export const PERMISSION_HINT: Record<Permission, string> = {
   permScanStudentQr: "Mark attendance on behalf of a student at the studio door.",
   permAdminDatabase: "Export raw tables and read the audit trail.",
   permRewardManagement: "Configure scoring policies, activity rules, deductions, user performance and audit logs.",
+  permCheckIn: "Generate dynamic Check-In / Check-Out QR codes and manage checkout overrides.",
 };
 
 // ---------------------------------------------------------------------------
@@ -85,6 +88,7 @@ export const PERMISSION_HINT: Record<Permission, string> = {
 
 export const PORTAL_MODULES = [
   { key: "dashboard", href: "/dashboard", label: "Dashboard", hint: "Your day at a glance — attendance, worklog and what needs doing." },
+  { key: "checkin", href: "/checkin", label: "Check-In", hint: "Scan dynamic QR for daily check-in & check-out and track session hours." },
   { key: "attendance", href: "/attendance", label: "Missed OTP Attendance", hint: "Check in for the day and review your hour-by-hour history." },
   { key: "worklog", href: "/worklog", label: "Worklog", hint: "Log what you worked on in each slot and track mentor remarks." },
   { key: "tasks", href: "/tasks", label: "Tasks", hint: "Sprint deliverables assigned to you by your mentor." },

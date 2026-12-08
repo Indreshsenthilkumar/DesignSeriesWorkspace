@@ -344,6 +344,7 @@ export async function buildUserDataExport(
       permScanStudentQr: true,
       permAdminDatabase: true,
       permRewardManagement: true,
+      permCheckIn: true,
       portalNavDisabled: true,
       rewardPoints: true,
       rewardPointsEnabled: true,

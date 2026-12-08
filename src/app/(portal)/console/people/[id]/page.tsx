@@ -90,6 +90,8 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
         permExtensionRequest: true,
         permAdminDatabase: true,
         permActivityApproval: true,
+        permRewardManagement: true,
+        permCheckIn: true,
         portalNavDisabled: true,
       },
     }),

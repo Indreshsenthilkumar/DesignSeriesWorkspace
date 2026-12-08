@@ -139,6 +139,7 @@ export async function getCurrentUser() {
       permAdminDatabase: true,
       permActivityApproval: true,
       permRewardManagement: true,
+      permCheckIn: true,
       portalNavDisabled: true,
     },
   });

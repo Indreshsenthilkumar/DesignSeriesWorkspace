@@ -231,13 +231,13 @@ export function LinkedinConsole({
         prev.map((p) =>
           p.id === post.id
             ? {
-                ...p,
-                reviewStatus: d.reviewStatus,
-                verified: d.verified,
-                adminRemark: d.adminRemark,
-                reviewerName: d.reviewedByName,
-                reviewedAt: d.reviewedAt,
-              }
+              ...p,
+              reviewStatus: d.reviewStatus,
+              verified: d.verified,
+              adminRemark: d.adminRemark,
+              reviewerName: d.reviewedByName,
+              reviewedAt: d.reviewedAt,
+            }
             : p
         )
       );
