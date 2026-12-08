@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { ConfirmDialog } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
+import { formatDay } from "@/lib/dates";
 import type {
   DemographicsBucket,
   FeedPostItem,
@@ -98,6 +100,7 @@ export function StudentLinkedinSection({
   const [myPosts, setMyPosts] = useState<FeedPostItem[]>(initialMyPosts);
   const [othersPosts, setOthersPosts] = useState<FeedPostItem[]>(initialOthersPosts);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingPost, setEditingPost] = useState<FeedPostItem | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [busyDelete, setBusyDelete] = useState(false);
   const [markingAllSeen, setMarkingAllSeen] = useState(false);
@@ -257,6 +260,10 @@ export function StudentLinkedinSection({
   };
 
   const totalInteractions = analytics.totalReactions + analytics.totalComments;
+  const flaggedPosts = useMemo(
+    () => myPosts.filter((p) => !p.verified && p.reviewStatus === "FLAGGED"),
+    [myPosts]
+  );
 
   return (
     <div id="linkedin-tracker" className="flex flex-col gap-5 scroll-mt-20">
@@ -332,6 +339,68 @@ export function StudentLinkedinSection({
         </div>
       </section>
 
+      {/* Flagged for Revision Notification Card */}
+      {flaggedPosts.length > 0 ? (
+        <section
+          aria-label="Flagged LinkedIn submissions"
+          className="rounded-2xl border border-rose-300 bg-rose-50/85 p-4 sm:px-5 sm:py-4 dark:border-rose-900/60 dark:bg-rose-950/30 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                <Icon name="alert" className="h-4.5 w-4.5" />
+              </div>
+              <div>
+                <h2 className="text-[14px] font-bold text-rose-900 dark:text-rose-200">
+                  Flagged for Revision ({flaggedPosts.length})
+                </h2>
+                <p className="text-[12px] text-rose-800/85 dark:text-rose-300/85">
+                  A mentor flagged {flaggedPosts.length === 1 ? "a post" : "posts"} below. Edit your link or caption and resubmit for verification.
+                </p>
+              </div>
+            </div>
+            <Badge tone="red" dot>
+              Action required
+            </Badge>
+          </div>
+
+          <div className="grid gap-2.5">
+            {flaggedPosts.map((fp) => (
+              <div
+                key={fp.id}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-rose-200/80 bg-[var(--surface-raised)] p-3 dark:border-rose-900/50"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[12.5px] font-bold text-[var(--text-strong)]">
+                      Post from {formatDay(fp.postedOn, "medium")}
+                    </span>
+                    <Badge tone="red">Needs revision</Badge>
+                  </div>
+                  <p className="text-[12px] text-[var(--text-default)] whitespace-pre-wrap">
+                    {fp.adminRemark?.trim()
+                      ? `Mentor remark: ${fp.adminRemark}`
+                      : "Please review your post link/caption and resubmit."}
+                  </p>
+                  <p className="truncate text-[11px] text-[var(--text-faint)] max-w-full">
+                    {fp.url}
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon="edit"
+                  onClick={() => setEditingPost(fp)}
+                  className="shrink-0 rounded-full"
+                >
+                  Edit &amp; Resubmit
+                </Button>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       {/* 2. Material Navigation Tabs & Search Row */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--line-soft)] pb-3">
         <div className="flex items-center gap-1.5">
@@ -367,6 +436,11 @@ export function StudentLinkedinSection({
           >
             Your posts
             <span className="text-[11.5px] opacity-70 tabular-nums">({myPosts.length})</span>
+            {flaggedPosts.length > 0 ? (
+              <span className="rounded-full bg-rose-600 px-1.5 py-0.2 text-[10.5px] font-bold text-white tabular-nums">
+                {flaggedPosts.length} flagged
+              </span>
+            ) : null}
           </button>
         </div>
 
@@ -539,6 +613,7 @@ export function StudentLinkedinSection({
                   viewerId={viewerId}
                   viewerIsModerator={viewerIsModerator}
                   detailedOwnerView
+                  onEditPost={(p) => setEditingPost(p)}
                   onDeletePost={(id) => setDeletingId(id)}
                 />
               ))}
@@ -548,9 +623,34 @@ export function StudentLinkedinSection({
       )}
 
       <SubmitLinkedinModal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        onSuccess={() => {
+        open={modalOpen || Boolean(editingPost)}
+        editingPost={editingPost}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingPost(null);
+        }}
+        onSuccess={(saved) => {
+          if (editingPost) {
+            setMyPosts((prev) =>
+              prev.map((p) =>
+                p.id === saved.id
+                  ? {
+                      ...p,
+                      url: saved.url,
+                      embedUrl: saved.embedUrl || p.embedUrl,
+                      caption: saved.caption ?? "",
+                      postedOn: saved.postedOn,
+                      reviewStatus: "PENDING",
+                      verified: false,
+                      adminRemark: "",
+                      reviewerName: null,
+                      reviewedAt: null,
+                    }
+                  : p
+              )
+            );
+          }
+          setEditingPost(null);
           setTab("MINE");
           router.refresh();
         }}

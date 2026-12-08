@@ -15,6 +15,7 @@ import { MobileFAB } from "@/components/ui/MobileFAB";
 import { TBody, TD, TH, THead, TR, Table, TableWrap } from "@/components/ui/Table";
 import { useToast } from "@/components/ui/Toast";
 import {
+  formatRewardPercent,
   PERMISSIONS,
   PERMISSION_HINT,
   PERMISSION_LABEL,
@@ -25,6 +26,7 @@ import {
   type PortalModuleKey,
   type Role,
 } from "@/lib/constants";
+import { BULK_IMPORT_HEADERS, buildBulkExportRowForUser } from "@/lib/bulk-import-schema";
 import { shortYear, toCsv } from "@/lib/utils";
 import { ManageRosterOptionsModal } from "@/components/features/ManageRosterOptionsModal";
 import { BulkImportUsersModal } from "@/components/features/BulkImportUsersModal";
@@ -47,6 +49,7 @@ export type PersonRow = {
   role: string;
   systemStatus: string;
   rewardPoints: number;
+  rewardPointsEnabled?: boolean;
   lastLoginAt: string | null;
   portalNavDisabled?: string;
   permissions: Record<Permission, boolean>;
@@ -946,6 +949,7 @@ export function ExportPeopleModal({
   };
 }) {
   const toast = useToast();
+  const [exportFormat, setExportFormat] = useState<"standard" | "bulk_template">("standard");
   const [role, setRole] = useState(initialFilters?.role || "ALL");
   const [year, setYear] = useState(initialFilters?.year || "ALL");
   const [gender, setGender] = useState(initialFilters?.gender || "ALL");
@@ -998,54 +1002,61 @@ export function ExportPeopleModal({
       return;
     }
 
-    const headers = [
-      "Name",
-      "Roll No",
-      "College Email",
-      "Contact Number",
-      "Department",
-      "Batch / Year",
-      "Gender",
-      "Domain",
-      "Mentor Name",
-      "Designation",
-      "Role",
-      "System Status",
-      "Reward Points",
-      "LinkedIn Profile",
-      "GitHub Profile",
-      "Last Login",
-    ];
+    const isBulkTemplate = exportFormat === "bulk_template";
 
-    const rows = matching.map((p) => {
-      const resolvedGender = p.gender?.trim() ||
-        (/\bfemale\b/i.test(p.year) ? "Female" : /\bmale\b/i.test(p.year) ? "Male" : "");
-      return [
-        p.name,
-        p.rollNo,
-        p.email,
-        p.mobile || "",
-        p.department,
-        p.year,
-        resolvedGender,
-        p.domain,
-        p.mentorName,
-        p.designation || "",
-        p.role,
-        p.systemStatus,
-        p.rewardPoints,
-        p.linkedin || "",
-        p.github || "",
-        p.lastLoginAt ? new Date(p.lastLoginAt).toLocaleString() : "Never",
-      ];
-    });
+    const headers = isBulkTemplate
+      ? BULK_IMPORT_HEADERS
+      : [
+          "Name",
+          "Roll No",
+          "College Email",
+          "Contact Number",
+          "Department",
+          "Batch / Year",
+          "Gender",
+          "Domain",
+          "Mentor Name",
+          "Designation",
+          "Role",
+          "System Status",
+          "Reward Score",
+          "LinkedIn Profile",
+          "GitHub Profile",
+          "Last Login",
+        ];
+
+    const rows = isBulkTemplate
+      ? matching.map((p) => buildBulkExportRowForUser(p))
+      : matching.map((p) => {
+          const resolvedGender =
+            p.gender?.trim() ||
+            (/\bfemale\b/i.test(p.year) ? "Female" : /\bmale\b/i.test(p.year) ? "Male" : "");
+          return [
+            p.name,
+            p.rollNo,
+            p.email,
+            p.mobile || "",
+            p.department,
+            p.year,
+            resolvedGender,
+            p.domain,
+            p.mentorName,
+            p.designation || "",
+            p.role,
+            p.systemStatus,
+            formatRewardPercent(p.rewardPoints),
+            p.linkedin || "",
+            p.github || "",
+            p.lastLoginAt ? new Date(p.lastLoginAt).toLocaleString() : "Never",
+          ];
+        });
 
     const csvContent = toCsv(headers, rows);
     const blob = new Blob([`\uFEFF${csvContent}`], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
 
-    const parts = ["designseries-people"];
+    const parts = [isBulkTemplate ? "designseries-people-full-template" : "designseries-people"];
     if (role !== "ALL") parts.push(role.toLowerCase());
     if (year !== "ALL") parts.push(year.replace(/[^a-zA-Z0-9]/g, "-").slice(0, 10));
     if (gender !== "ALL") parts.push(gender.toLowerCase());
@@ -1059,7 +1070,10 @@ export function ExportPeopleModal({
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
 
-    toast.success("CSV Downloaded", `Exported ${matching.length} people records.`);
+    toast.success(
+      "CSV Downloaded",
+      `Exported ${matching.length} people (${isBulkTemplate ? "Full Bulk-Import Sheet Format" : "Standard Directory"}).`
+    );
     onClose();
   };
 
@@ -1102,6 +1116,58 @@ export function ExportPeopleModal({
       }
     >
       <div className="flex flex-col gap-4 font-sans">
+        {/* Export Format Option */}
+        <div className="space-y-1.5">
+          <p className="text-[12px] font-semibold text-[var(--text-default)]">
+            Export Format Option
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setExportFormat("standard")}
+              className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${
+                exportFormat === "standard"
+                  ? "border-[#1a73e8] bg-[#1a73e8]/10 ring-1 ring-[#1a73e8]/30"
+                  : "border-[var(--line-default)] bg-[var(--surface-sunken)]/50 hover:bg-[var(--surface-sunken)]"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12.5px] font-bold text-[var(--text-strong)]">
+                  Standard Directory CSV
+                </span>
+                {exportFormat === "standard" ? (
+                  <Icon name="check-circle" className="h-4 w-4 text-[#1a73e8] shrink-0" />
+                ) : null}
+              </div>
+              <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                Compact roster details, contact, domain, mentor &amp; reward score (%).
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setExportFormat("bulk_template")}
+              className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${
+                exportFormat === "bulk_template"
+                  ? "border-[#1a73e8] bg-[#1a73e8]/10 ring-1 ring-[#1a73e8]/30"
+                  : "border-[var(--line-default)] bg-[var(--surface-sunken)]/50 hover:bg-[var(--surface-sunken)]"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12.5px] font-bold text-[var(--text-strong)]">
+                  Full User &amp; Permissions Sheet
+                </span>
+                {exportFormat === "bulk_template" ? (
+                  <Icon name="check-circle" className="h-4 w-4 text-[#1a73e8] shrink-0" />
+                ) : null}
+              </div>
+              <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                42-column Bulk Import format with all profile fields, Console &amp; Portal toggles.
+              </p>
+            </button>
+          </div>
+        </div>
+
         {/* Match Count Badge Banner */}
         <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-sunken)]/60 p-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">

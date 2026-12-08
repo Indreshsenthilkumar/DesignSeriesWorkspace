@@ -3,6 +3,8 @@ import { requireApiUser } from "@/lib/auth";
 import { can, isAdminLike, type PermissionSubject } from "@/lib/permissions";
 import { getAdminRewardAnalytics } from "@/lib/rewards-engine";
 
+export const dynamic = "force-dynamic";
+
 export async function requireRewardAdmin() {
   const user = await requireApiUser();
   const subject = user as PermissionSubject;

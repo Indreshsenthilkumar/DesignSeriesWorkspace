@@ -33,6 +33,7 @@ export function LinkedinFeedPostCard({
   viewerIsModerator = false,
   detailedOwnerView = false,
   onDeletePost,
+  onEditPost,
   onPostMutated,
 }: {
   post: FeedPostItem;
@@ -40,6 +41,7 @@ export function LinkedinFeedPostCard({
   viewerIsModerator?: boolean;
   detailedOwnerView?: boolean;
   onDeletePost?: (postId: string) => void;
+  onEditPost?: (post: FeedPostItem) => void;
   onPostMutated?: (updated: FeedPostItem) => void;
 }) {
   const toast = useToast();
@@ -213,6 +215,17 @@ export function LinkedinFeedPostCard({
                 <Badge tone={statusBadge.tone} icon={statusBadge.icon}>
                   {statusBadge.label}
                 </Badge>
+                {!post.verified && onEditPost ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={status === "FLAGGED" ? "primary" : "secondary"}
+                    icon="edit"
+                    onClick={() => onEditPost(post)}
+                  >
+                    {status === "FLAGGED" ? "Edit & Resubmit" : "Edit"}
+                  </Button>
+                ) : null}
                 {!post.verified && onDeletePost ? (
                   <button
                     type="button"

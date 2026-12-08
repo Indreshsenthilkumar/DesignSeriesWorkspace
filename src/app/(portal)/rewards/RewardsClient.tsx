@@ -14,7 +14,7 @@ import { GmailSectionSearch } from "@/components/ui/GmailSectionSearch";
 import { Table, TableWrap, THead, TBody, TR, TH, TD } from "@/components/ui/Table";
 import { useToast } from "@/components/ui/Toast";
 import { formatRewardPercent, roundRewardScore } from "@/lib/constants";
-import { formatDay, relativeTime } from "@/lib/dates";
+import { formatDay, formatIstDateLabel, formatIstTimeLabel } from "@/lib/dates";
 import type { RewardCategory } from "@/lib/rewards-engine";
 
 type UserSummary = {
@@ -431,11 +431,12 @@ export function RewardsClient({
                 <Table>
                   <THead>
                     <TR>
-                      <TH className="px-3">Category</TH>
-                      <TH className="px-3">Reason / Rule</TH>
-                      <TH className="px-3">Recorded</TH>
-                      <TH className="px-3 text-right">Impact</TH>
-                      <TH className="px-3 text-right">Score Trail</TH>
+                      <TH className="px-2.5">Date</TH>
+                      <TH className="px-2.5">Time</TH>
+                      <TH className="px-2.5">Category</TH>
+                      <TH className="px-2.5">Reason</TH>
+                      <TH className="px-2.5 text-right">Deducted</TH>
+                      <TH className="px-2.5 text-right">Score Trail</TH>
                     </TR>
                   </THead>
                   <TBody>
@@ -445,16 +446,25 @@ export function RewardsClient({
 
                       return (
                         <TR key={tx.id}>
-                          <TD className="px-3 whitespace-nowrap">
+                          <TD
+                            className="px-2.5 text-[12px] font-medium text-[var(--text-strong)] whitespace-nowrap tabular-nums"
+                            suppressHydrationWarning
+                          >
+                            {formatIstDateLabel(tx.createdAt)}
+                          </TD>
+                          <TD
+                            className="px-2.5 text-[11.5px] text-[var(--text-muted)] whitespace-nowrap tabular-nums"
+                            suppressHydrationWarning
+                          >
+                            {formatIstTimeLabel(tx.createdAt)}
+                          </TD>
+                          <TD className="px-2.5 whitespace-nowrap">
                             <Badge tone={meta.tone}>{meta.label}</Badge>
                           </TD>
-                          <TD className="px-3 text-[12.5px] text-[var(--text-default)]">
+                          <TD className="px-2.5 text-[12.5px] text-[var(--text-default)]">
                             {tx.reason}
                           </TD>
-                          <TD className="px-3 text-[11.5px] text-[var(--text-faint)] whitespace-nowrap">
-                            {relativeTime(tx.createdAt)}
-                          </TD>
-                          <TD className="px-3 text-right font-bold tabular-nums whitespace-nowrap">
+                          <TD className="px-2.5 text-right font-bold tabular-nums whitespace-nowrap">
                             <span
                               className={
                                 isNegative
@@ -467,7 +477,7 @@ export function RewardsClient({
                                 : `+${formatRewardPercent(tx.points)}`}
                             </span>
                           </TD>
-                          <TD className="px-3 text-right text-[12px] text-[var(--text-faint)] tabular-nums whitespace-nowrap">
+                          <TD className="px-2.5 text-right text-[12px] text-[var(--text-faint)] tabular-nums whitespace-nowrap">
                             {formatRewardPercent(tx.previousScore)} →{" "}
                             <span className="font-bold text-[var(--text-strong)]">
                               {formatRewardPercent(tx.newScore)}
@@ -510,7 +520,9 @@ export function RewardsClient({
                       {tx.reason}
                     </p>
                     <div className="flex items-center justify-between text-[11px] text-[var(--text-faint)] tabular-nums">
-                      <span>{relativeTime(tx.createdAt)}</span>
+                      <span suppressHydrationWarning>
+                        {formatIstDateLabel(tx.createdAt)} · {formatIstTimeLabel(tx.createdAt)}
+                      </span>
                       <span>
                         {formatRewardPercent(tx.previousScore)} →{" "}
                         <strong className="text-[var(--text-strong)]">

@@ -48,6 +48,8 @@ export default async function PortalLayout({ children }: { children: React.React
     pendingConsoleTasks,
     pendingConsoleWorklogs,
     pendingConsolePasses,
+    pendingConsoleExtensions,
+    flaggedLinkedinPosts,
     unreadSupportMessages,
     unassignedSupportTickets,
   ] = await Promise.all([
@@ -140,6 +142,22 @@ export default async function PortalLayout({ children }: { children: React.React
         })
       : Promise.resolve(0),
 
+    // Console Extensions: Pending extension requests awaiting mentor/admin review
+    can(subject, "permExtensionRequest")
+      ? prisma.extensionRequest.count({
+          where: { status: "PENDING" },
+        })
+      : Promise.resolve(0),
+
+    // Student LinkedIn Tracker: Flagged posts awaiting student revision & resubmission
+    prisma.linkedinPost.count({
+      where: {
+        userId: user.id,
+        verified: false,
+        reviewStatus: "FLAGGED",
+      },
+    }),
+
     // Student Support: Unread messages sent by staff on student's tickets
     prisma.ticketMessage
       ? prisma.ticketMessage.count({
@@ -169,11 +187,13 @@ export default async function PortalLayout({ children }: { children: React.React
     "/leaves": unreadMyLeaves,
     "/worklog": flaggedWorklogs,
     "/passes": unreadMyPasses,
+    "/linkedin": flaggedLinkedinPosts,
     "/support": unreadSupportMessages,
     "/console/leaves": pendingLeaves,
     "/console/tasks": pendingConsoleTasks,
     "/console/worklogs": pendingConsoleWorklogs,
     "/console/passes": pendingConsolePasses,
+    "/console/extensions": pendingConsoleExtensions,
     "/console/support": unassignedSupportTickets,
   };
 

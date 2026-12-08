@@ -178,6 +178,97 @@ export const PATCH = handler(async (request: Request) => {
   });
 });
 
+const editSchema = z.object({
+  id: z.string().min(1),
+  url: z.string().trim().min(1, "Please enter a post link or embed URL."),
+  caption: z.string().trim().max(600).default(""),
+  postedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+
+export const PUT = handler(async (request: Request) => {
+  const user = await requireApiUser();
+  const data = editSchema.parse(await request.json());
+
+  const existing = await prisma.linkedinPost.findUnique({
+    where: { id: data.id },
+    select: {
+      id: true,
+      userId: true,
+      verified: true,
+      reviewStatus: true,
+      url: true,
+      postedOn: true,
+      caption: true,
+    },
+  });
+  if (!existing) return fail("That post submission no longer exists.", 404);
+  if (existing.userId !== user.id) return fail("You can only edit your own LinkedIn posts.", 403);
+  if (existing.verified || existing.reviewStatus === "APPROVED") {
+    return fail("Approved posts cannot be modified.", 403);
+  }
+
+  const parsed = parseEmbedSubmission(data.url);
+  if (!parsed) {
+    return fail("Please enter a valid post link or LinkedIn embed URL / <iframe> code.", 422);
+  }
+
+  if (data.postedOn > toDayKey()) {
+    return fail("The post date cannot be in the future.", 422);
+  }
+
+  const duplicate = await prisma.linkedinPost.findFirst({
+    where: {
+      id: { not: data.id },
+      userId: user.id,
+      OR: [{ url: parsed.url }, { embedUrl: parsed.embedUrl }],
+    },
+    select: { id: true },
+  });
+  if (duplicate) {
+    return fail("You have already submitted that LinkedIn URL on another entry.", 409);
+  }
+
+  const updated = await prisma.linkedinPost.update({
+    where: { id: data.id },
+    data: {
+      url: parsed.url,
+      embedUrl: parsed.embedUrl,
+      caption: data.caption,
+      postedOn: data.postedOn,
+      reviewStatus: "PENDING",
+      verified: false,
+      adminRemark: "",
+      reviewedById: null,
+      reviewedAt: null,
+    },
+    select: {
+      id: true,
+      url: true,
+      embedUrl: true,
+      caption: true,
+      postedOn: true,
+      verified: true,
+      reviewStatus: true,
+      adminRemark: true,
+      reviewedAt: true,
+      reactions: true,
+      comments: true,
+      createdAt: true,
+    },
+  });
+
+  await calculateUserRewardScore(user.id, { persist: true }).catch(() => {});
+
+  await audit(user.id, "LINKEDIN_RESUBMIT", "LinkedinPost", updated.id, {
+    previousStatus: existing.reviewStatus,
+    newStatus: "PENDING",
+    url: updated.url,
+    postedOn: updated.postedOn,
+  });
+
+  return ok(updated);
+});
+
 export const DELETE = handler(async (request: Request) => {
   const user = await requireApiUser();
   const { id } = z.object({ id: z.string().min(1) }).parse(await request.json());

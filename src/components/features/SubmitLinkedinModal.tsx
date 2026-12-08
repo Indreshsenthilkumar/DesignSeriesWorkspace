@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { Badge } from "@/components/ui/Badge";
@@ -26,24 +26,49 @@ export type LinkedinPostItem = {
   createdAt: string | Date;
 };
 
+export type EditingLinkedinPost = {
+  id: string;
+  url: string;
+  caption?: string | null;
+  postedOn: string;
+  adminRemark?: string;
+};
+
 export function SubmitLinkedinModal({
   open,
   onClose,
   onSuccess,
+  editingPost = null,
 }: {
   open: boolean;
   onClose: () => void;
   onSuccess?: (post: LinkedinPostItem) => void;
+  editingPost?: EditingLinkedinPost | null;
 }) {
   const router = useRouter();
   const toast = useToast();
 
   const today = toDayKey();
-  const [urlInput, setUrlInput] = useState("");
-  const [postedOn, setPostedOn] = useState(today);
-  const [caption, setCaption] = useState("");
+  const isEditing = Boolean(editingPost);
+  const [urlInput, setUrlInput] = useState(editingPost?.url || "");
+  const [postedOn, setPostedOn] = useState(editingPost?.postedOn || today);
+  const [caption, setCaption] = useState(editingPost?.caption || "");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    if (editingPost) {
+      setUrlInput(editingPost.url || "");
+      setPostedOn(editingPost.postedOn || today);
+      setCaption(editingPost.caption || "");
+    } else {
+      setUrlInput("");
+      setPostedOn(today);
+      setCaption("");
+    }
+    setErrors({});
+  }, [open, editingPost, today]);
 
   const parsedPreview = useMemo(() => parseEmbedSubmission(urlInput), [urlInput]);
 
@@ -87,9 +112,10 @@ export function SubmitLinkedinModal({
     setSubmitting(true);
     try {
       const response = await fetch("/api/linkedin", {
-        method: "POST",
+        method: isEditing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(editingPost ? { id: editingPost.id } : {}),
           url: urlInput.trim(),
           postedOn,
           caption: caption.trim() || undefined,
@@ -98,7 +124,7 @@ export function SubmitLinkedinModal({
 
       const payload = await response.json();
       if (!payload.ok) {
-        toast.error("Could not submit post", payload.error);
+        toast.error(isEditing ? "Could not resubmit post" : "Could not submit post", payload.error);
         if (payload.error?.toLowerCase().includes("already submitted")) {
           setErrors({ url: "You have already submitted this post." });
         }
@@ -106,8 +132,10 @@ export function SubmitLinkedinModal({
       }
 
       toast.success(
-        "Post shared to feed",
-        "Your post is live in the cohort feed and counted toward your weekly target."
+        isEditing ? "Post updated & resubmitted" : "Post shared to feed",
+        isEditing
+          ? "Sent back for mentor verification."
+          : "Your post is live in the cohort feed and counted toward your weekly target."
       );
       resetForm();
       onClose();
@@ -124,8 +152,12 @@ export function SubmitLinkedinModal({
     <Modal
       open={open}
       onClose={handleClose}
-      title="Submit post"
-      description={`Paste your LinkedIn embed URL or post link (target: ${WEEKLY_LINKEDIN_TARGET}/week, Sun–Sat).`}
+      title={isEditing ? "Edit & Resubmit Post" : "Submit post"}
+      description={
+        isEditing
+          ? "Update your post link, date, or caption and send it back for verification."
+          : `Paste your LinkedIn embed URL or post link (target: ${WEEKLY_LINKEDIN_TARGET}/week, Sun–Sat).`
+      }
       size="md"
       footer={
         <>
@@ -138,12 +170,21 @@ export function SubmitLinkedinModal({
             loading={submitting}
             icon={submitting ? undefined : "linkedin"}
           >
-            Submit Post
+            {isEditing ? "Save & Resubmit" : "Submit Post"}
           </Button>
         </>
       }
     >
       <form id="submit-linkedin-form" onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+        {editingPost?.adminRemark ? (
+          <div className="rounded-xl border border-rose-300 bg-rose-50/80 p-3 text-[12px] text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200">
+            <p className="font-bold flex items-center gap-1.5">
+              <Icon name="alert" className="h-3.5 w-3.5 shrink-0" />
+              Mentor revision remark
+            </p>
+            <p className="mt-1 whitespace-pre-wrap opacity-90">{editingPost.adminRemark}</p>
+          </div>
+        ) : null}
         {/* Embedded Post URL field */}
         <Field
           label="Embedded Post URL or Link"
@@ -169,7 +210,7 @@ export function SubmitLinkedinModal({
               <Badge tone={parsedPreview.isLinkedinEmbed ? "green" : "blue"} icon="check-circle">
                 {parsedPreview.isLinkedinEmbed ? "LinkedIn Embed URL ready" : "Embed link ready"}
               </Badge>
-              <span className="truncate text-[11px] font-mono text-[var(--text-faint)] max-w-full">
+              <span className="truncate text-[11px] text-[var(--text-faint)] max-w-full">
                 {parsedPreview.embedUrl}
               </span>
             </div>

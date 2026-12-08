@@ -29,7 +29,7 @@ export default async function PeoplePage() {
       select: {
         id: true, name: true, rollNo: true, email: true, department: true, year: true,
         mobile: true, domain: true, mentorName: true, gender: true, legend: true, designation: true, linkedin: true, github: true, role: true, systemStatus: true,
-        rewardPoints: true, lastLoginAt: true,
+        rewardPoints: true, rewardPointsEnabled: true, lastLoginAt: true,
         permOverview: true, permLeaveRequests: true,
         permUserManagement: true, permMentorTasks: true,
         permLinkedinTracker: true, permWorklogs: true, permNotifications: true,
@@ -59,6 +59,7 @@ export default async function PeoplePage() {
     role: person.role,
     systemStatus: person.systemStatus,
     rewardPoints: person.rewardPoints,
+    rewardPointsEnabled: person.rewardPointsEnabled,
     lastLoginAt: person.lastLoginAt?.toISOString() ?? null,
     portalNavDisabled: person.portalNavDisabled || "",
     permissions: Object.fromEntries(

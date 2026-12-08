@@ -188,3 +188,25 @@ export function greeting(date: Date = new Date()): string {
   if (h < 17) return "Good afternoon";
   return "Good evening";
 }
+
+export function formatIstDateLabel(value: Date | string | null | undefined): string {
+  if (!value) return "—";
+  const d = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return "—";
+  const p = getIstParts(d);
+  return formatDay(`${p.year}-${p.month}-${p.day}`, "medium");
+}
+
+export function formatIstTimeLabel(value: Date | string | null | undefined): string {
+  if (!value) return "—";
+  const d = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  })
+    .format(d)
+    .toUpperCase();
+}

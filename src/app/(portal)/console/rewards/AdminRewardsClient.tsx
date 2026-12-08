@@ -17,7 +17,7 @@ import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { Table, TableWrap, THead, TBody, TR, TH, TD } from "@/components/ui/Table";
 import { useToast } from "@/components/ui/Toast";
 import { formatRewardPercent, roundRewardScore } from "@/lib/constants";
-import { formatDay, relativeTime } from "@/lib/dates";
+import { formatDay, formatIstDateLabel, formatIstTimeLabel } from "@/lib/dates";
 import { summarizeHolidayScope } from "@/lib/holidays";
 import type { RewardCategory } from "@/lib/rewards-engine";
 import { shortYear } from "@/lib/utils";
@@ -174,6 +174,7 @@ export function AdminRewardsClient({
   const [adjustPointsInput, setAdjustPointsInput] = useState<string>("-0.15");
   const [adjustReason, setAdjustReason] = useState("");
   const [isAdjusting, setIsAdjusting] = useState(false);
+  const [revokingTxId, setRevokingTxId] = useState<string | null>(null);
 
   // Recalculate state
   const [recalculating, setRecalculating] = useState(false);
@@ -197,7 +198,7 @@ export function AdminRewardsClient({
 
   const refreshData = async () => {
     try {
-      const res = await fetch("/api/admin/rewards");
+      const res = await fetch("/api/admin/rewards", { cache: "no-store" });
       const json = await res.json();
       if (json.ok) {
         setData(json.data);
@@ -335,6 +336,18 @@ export function AdminRewardsClient({
         "Score Adjusted",
         `${adjustTargetUser.name} is now at ${formatRewardPercent(json.data.newScore)}.`
       );
+      const createdTx = json.data.transaction as TxRow | undefined;
+      const targetId = adjustTargetUser.id;
+      const updatedScore = Number(json.data.newScore);
+      setData((prev) => ({
+        ...prev,
+        users: prev.users.map((u) =>
+          u.id === targetId ? { ...u, rewardPoints: updatedScore } : u
+        ),
+        recentTransactions: createdTx?.user
+          ? [createdTx, ...prev.recentTransactions].slice(0, 400)
+          : prev.recentTransactions,
+      }));
       setAdjustTargetUser(null);
       setAdjustReason("");
       await refreshData();
@@ -345,6 +358,46 @@ export function AdminRewardsClient({
       );
     } finally {
       setIsAdjusting(false);
+    }
+  };
+
+  const handleRevokeManualTx = async (tx: TxRow) => {
+    setRevokingTxId(tx.id);
+    try {
+      const res = await fetch("/api/admin/rewards/adjust", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transactionId: tx.id }),
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error);
+      toast.success(
+        "Manual Adjustment Revoked",
+        `${tx.user.name} restored to ${formatRewardPercent(json.data.newScore)}.`
+      );
+      const updatedScore = Number(json.data.newScore);
+      setData((prev) => ({
+        ...prev,
+        users: prev.users.map((u) =>
+          u.id === tx.userId ? { ...u, rewardPoints: updatedScore } : u
+        ),
+        recentTransactions: prev.recentTransactions.filter(
+          (item) => item.id !== tx.id
+        ),
+      }));
+      if (adjustTargetUser?.id === tx.userId) {
+        setAdjustTargetUser((cur) =>
+          cur ? { ...cur, rewardPoints: updatedScore } : cur
+        );
+      }
+      await refreshData();
+    } catch (err: unknown) {
+      toast.error(
+        "Revoke Failed",
+        err instanceof Error ? err.message : "Error"
+      );
+    } finally {
+      setRevokingTxId(null);
     }
   };
 
@@ -1093,12 +1146,13 @@ export function AdminRewardsClient({
                   <Table>
                     <THead>
                       <TR>
-                        <TH className="px-3">Student</TH>
-                        <TH className="px-3">Category</TH>
-                        <TH className="px-3">Reason</TH>
-                        <TH className="px-3 text-right">Impact</TH>
-                        <TH className="px-3 text-right">Score Trail</TH>
-                        <TH className="px-3">Time</TH>
+                        <TH className="px-2.5">User</TH>
+                        <TH className="px-2.5">Date</TH>
+                        <TH className="px-2.5">Time</TH>
+                        <TH className="px-2.5">Category</TH>
+                        <TH className="px-2.5">Reason</TH>
+                        <TH className="px-2.5 text-right">Deducted</TH>
+                        <TH className="px-2.5 text-right">Action</TH>
                       </TR>
                     </THead>
                     <TBody>
@@ -1110,7 +1164,7 @@ export function AdminRewardsClient({
 
                         return (
                           <TR key={t.id}>
-                            <TD className="px-3">
+                            <TD className="px-2.5 whitespace-nowrap">
                               <div className="font-semibold text-[var(--text-strong)]">
                                 {t.user.name}
                               </div>
@@ -1118,34 +1172,61 @@ export function AdminRewardsClient({
                                 {t.user.rollNo}
                               </div>
                             </TD>
-                            <TD className="px-3 whitespace-nowrap">
+                            <TD
+                              className="px-2.5 text-[12px] text-[var(--text-strong)] whitespace-nowrap tabular-nums"
+                              suppressHydrationWarning
+                            >
+                              {formatIstDateLabel(t.createdAt)}
+                            </TD>
+                            <TD
+                              className="px-2.5 text-[12px] text-[var(--text-muted)] whitespace-nowrap tabular-nums"
+                              suppressHydrationWarning
+                            >
+                              {formatIstTimeLabel(t.createdAt)}
+                            </TD>
+                            <TD className="px-2.5 whitespace-nowrap">
                               <Badge tone={meta.tone}>{meta.label}</Badge>
                             </TD>
-                            <TD className="px-3 text-[12px] text-[var(--text-default)] max-w-[340px]">
-                              {t.reason}
+                            <TD className="px-2.5 text-[12px] text-[var(--text-default)] max-w-[270px]">
+                              <p className="leading-snug">{t.reason}</p>
+                              {t.actor?.name ? (
+                                <p className="mt-0.5 text-[10.5px] text-[var(--text-faint)]">
+                                  By {t.actor.name}
+                                </p>
+                              ) : null}
                             </TD>
-                            <TD className="px-3 text-right font-bold tabular-nums whitespace-nowrap">
-                              <span
-                                className={
+                            <TD className="px-2.5 text-right whitespace-nowrap tabular-nums">
+                              <div
+                                className={`text-[13px] font-bold ${
                                   isNeg
                                     ? "text-rose-600 dark:text-rose-400"
                                     : "text-emerald-600 dark:text-emerald-400"
-                                }
+                                }`}
                               >
                                 {isNeg
                                   ? formatRewardPercent(t.points)
                                   : `+${formatRewardPercent(t.points)}`}
-                              </span>
-                            </TD>
-                            <TD className="px-3 text-right text-[12px] text-[var(--text-faint)] tabular-nums whitespace-nowrap">
-                              {formatRewardPercent(t.previousScore)} →{" "}
-                              <strong className="text-[var(--text-strong)]">
+                              </div>
+                              <div className="text-[10.5px] text-[var(--text-faint)]">
+                                {formatRewardPercent(t.previousScore)} →{" "}
                                 {formatRewardPercent(t.newScore)}
-                              </strong>
+                              </div>
                             </TD>
-                            <TD className="px-3 text-[11.5px] text-[var(--text-faint)] whitespace-nowrap">
-                              {relativeTime(t.createdAt)}
-                              {t.actor?.name ? ` · ${t.actor.name}` : ""}
+                            <TD className="px-2.5 text-right whitespace-nowrap">
+                              {t.isManual ? (
+                                <Button
+                                  size="sm"
+                                  variant="danger"
+                                  loading={revokingTxId === t.id}
+                                  onClick={() => void handleRevokeManualTx(t)}
+                                >
+                                  Revoke
+                                </Button>
+                              ) : (
+                                <span className="text-[11px] text-[var(--text-faint)]">
+                                  Auto
+                                </span>
+                              )}
                             </TD>
                           </TR>
                         );
@@ -1167,17 +1248,17 @@ export function AdminRewardsClient({
                       key={t.id}
                       className="rounded-2xl border border-[var(--line-default)] bg-[var(--surface-raised)] p-3.5 space-y-2"
                     >
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="truncate text-[13px] font-bold text-[var(--text-strong)]">
                             {t.user.name}
                           </p>
-                          <p className="text-[11px] text-[var(--text-faint)]">
-                            {t.user.rollNo} · {meta.label}
+                          <p className="text-[11px] text-[var(--text-faint)]" suppressHydrationWarning>
+                            {t.user.rollNo} · {formatIstDateLabel(t.createdAt)} · {formatIstTimeLabel(t.createdAt)}
                           </p>
                         </div>
                         <span
-                          className={`text-[13px] font-bold tabular-nums ${
+                          className={`text-[13px] font-bold tabular-nums shrink-0 ${
                             isNeg ? "text-rose-600" : "text-emerald-600"
                           }`}
                         >
@@ -1186,17 +1267,37 @@ export function AdminRewardsClient({
                             : `+${formatRewardPercent(t.points)}`}
                         </span>
                       </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={meta.tone}>{meta.label}</Badge>
+                        {t.actor?.name ? (
+                          <span className="text-[11px] text-[var(--text-faint)]">
+                            By {t.actor.name}
+                          </span>
+                        ) : null}
+                      </div>
+
                       <p className="text-[12px] text-[var(--text-default)]">
                         {t.reason}
                       </p>
-                      <div className="flex items-center justify-between text-[11px] text-[var(--text-faint)] tabular-nums">
-                        <span>{relativeTime(t.createdAt)}</span>
+
+                      <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-[var(--text-faint)] tabular-nums">
                         <span>
                           {formatRewardPercent(t.previousScore)} →{" "}
                           <strong className="text-[var(--text-strong)]">
                             {formatRewardPercent(t.newScore)}
                           </strong>
                         </span>
+                        {t.isManual ? (
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            loading={revokingTxId === t.id}
+                            onClick={() => void handleRevokeManualTx(t)}
+                          >
+                            Revoke
+                          </Button>
+                        ) : null}
                       </div>
                     </li>
                   );
@@ -1285,6 +1386,59 @@ export function AdminRewardsClient({
                 Apply Adjustment
               </Button>
             </div>
+
+            {data.recentTransactions.some(
+              (t) => t.userId === adjustTargetUser.id && t.isManual
+            ) ? (
+              <div
+                className="space-y-2 border-t pt-3"
+                style={{ borderColor: "var(--line-soft)" }}
+              >
+                <p className="text-[11.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
+                  Manual Adjustments for {adjustTargetUser.name}
+                </p>
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-0.5">
+                  {data.recentTransactions
+                    .filter((t) => t.userId === adjustTargetUser.id && t.isManual)
+                    .map((t) => (
+                      <div
+                        key={t.id}
+                        className="flex items-center justify-between gap-2.5 rounded-xl border border-[var(--line-soft)] bg-[var(--surface-sunken)]/60 p-2.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`text-[12.5px] font-bold tabular-nums ${
+                                t.points < 0 ? "text-rose-600" : "text-emerald-600"
+                              }`}
+                            >
+                              {t.points < 0
+                                ? formatRewardPercent(t.points)
+                                : `+${formatRewardPercent(t.points)}`}
+                            </span>
+                            <span className="text-[11px] text-[var(--text-faint)]" suppressHydrationWarning>
+                              {formatIstDateLabel(t.createdAt)} · {formatIstTimeLabel(t.createdAt)}
+                            </span>
+                          </div>
+                          <p className="truncate text-[11.5px] text-[var(--text-default)]">
+                            {t.reason}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="danger"
+                          loading={revokingTxId === t.id}
+                          onClick={() => void handleRevokeManualTx(t)}
+                          className="shrink-0"
+                        >
+                          Revoke
+                        </Button>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            ) : null}
           </form>
         ) : null}
       </Modal>

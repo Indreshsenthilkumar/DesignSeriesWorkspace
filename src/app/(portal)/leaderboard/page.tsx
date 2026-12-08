@@ -22,7 +22,7 @@ export default async function LeaderboardPage() {
   const user = await requirePortalModule("/leaderboard");
 
   const [rows, rank, myLedger, policy] = await Promise.all([
-    leaderboard(60),
+    leaderboard(60, user.year),
     leaderboardRank(user.id),
     prisma.rewardTransaction.findMany({
       where: { userId: user.id },
@@ -42,11 +42,16 @@ export default async function LeaderboardPage() {
   const worklogPts = ruleMap.get("WORKLOG_MISSED")?.points ?? 0.15;
   const extensionPts = ruleMap.get("WORKLOG_EXTENSION_USED")?.points ?? 0.15;
 
+  const batchLabel =
+    user.year && user.year.trim() && user.year.trim().toLowerCase() !== "staff"
+      ? `${user.year} Batch`
+      : "All Batches";
+
   return (
     <div>
       <PageHeader
         title="Leaderboard"
-        description="Everyone starts at 100%. Consistent Check-In/Out, daily worklogs, and weekly LinkedIn targets maintain your standing; approved leaves and scheduled holidays are exempt."
+        description={`${batchLabel} standings — everyone starts at 100%. Consistent Check-In/Out, daily worklogs, and weekly LinkedIn targets maintain your standing; approved leaves and scheduled holidays are exempt.`}
       />
 
       {/* Podium — three columns, ordered 2 / 1 / 3 */}

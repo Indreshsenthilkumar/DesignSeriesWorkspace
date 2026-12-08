@@ -941,6 +941,11 @@ export async function manuallyAdjustPoints(params: {
       isManual: true,
       actorId,
     },
+    include: {
+      user: { select: { name: true, rollNo: true, department: true } },
+      rule: { select: { name: true, code: true } },
+      actor: { select: { name: true, role: true } },
+    },
   });
 
   await prisma.user.update({
@@ -952,6 +957,45 @@ export async function manuallyAdjustPoints(params: {
     transaction: tx,
     previousScore: prevScore,
     newScore,
+  };
+}
+
+/**
+ * Revokes a previously applied manual adjustment transaction and recalculates the user's score cleanly.
+ */
+export async function revokeManualAdjustment(params: {
+  transactionId: string;
+  actorId: string;
+}) {
+  const { transactionId, actorId } = params;
+
+  const existing = await prisma.rewardTransaction.findUnique({
+    where: { id: transactionId },
+    select: {
+      id: true,
+      userId: true,
+      points: true,
+      reason: true,
+      isManual: true,
+    },
+  });
+
+  if (!existing) {
+    throw new Error("That adjustment transaction no longer exists.");
+  }
+  if (!existing.isManual) {
+    throw new Error("Only manual score adjustments can be revoked.");
+  }
+
+  await prisma.rewardTransaction.delete({ where: { id: transactionId } });
+  const updated = await calculateUserRewardScore(existing.userId, {
+    persist: true,
+    actorId,
+  });
+
+  return {
+    revokedTransaction: existing,
+    newScore: updated.score,
   };
 }
 

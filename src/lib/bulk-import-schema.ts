@@ -6,6 +6,7 @@ import {
   type PortalModuleKey,
   type Role,
 } from "./constants";
+import { isPortalModuleEnabled } from "./nav";
 
 export type BulkImportUserPayload = {
   role: string;
@@ -452,6 +453,81 @@ export function buildBulkImportSampleRows(): Array<Record<string, string>> {
       ...fullConsoleOn,
       ...fullPortal,
     },
+  ];
+}
+
+export const BULK_IMPORT_HEADERS: string[] = [
+  "Role",
+  "Legend",
+  "Name",
+  "Roll Number / Faculty ID",
+  "Email",
+  "Department",
+  "Year",
+  "Mentor",
+  "Gender",
+  "Domain",
+  "Designation",
+  "Mobile",
+  "Custom Password",
+  "LinkedIn",
+  "GitHub",
+  "Status",
+  "Reward Points Enabled",
+  ...BULK_CONSOLE_COLUMNS.map((c) => c.header),
+  ...BULK_PORTAL_COLUMNS.map((c) => c.header),
+];
+
+/**
+ * Formats an existing user record into the exact 42-column Bulk Import row layout
+ * so exported spreadsheets include all details + Console/Portal permissions and can be re-imported.
+ */
+export function buildBulkExportRowForUser(p: {
+  role: string;
+  legend?: string;
+  name: string;
+  rollNo: string;
+  email: string;
+  department: string;
+  year: string;
+  mentorName: string;
+  gender?: string;
+  domain: string;
+  designation?: string;
+  mobile: string;
+  linkedin: string;
+  github: string;
+  systemStatus: string;
+  rewardPointsEnabled?: boolean;
+  portalNavDisabled?: string;
+  permissions: Record<Permission, boolean>;
+}): string[] {
+  const resolvedGender =
+    p.gender?.trim() ||
+    (/\bfemale\b/i.test(p.year) ? "Female" : /\bmale\b/i.test(p.year) ? "Male" : "");
+
+  return [
+    p.role,
+    p.legend || "",
+    p.name,
+    p.rollNo,
+    p.email,
+    p.department || "",
+    p.year || "",
+    p.mentorName || "",
+    resolvedGender,
+    p.domain || "",
+    p.designation || "",
+    p.mobile || "",
+    "", // Custom Password left blank on export (passwords are hashed)
+    p.linkedin || "",
+    p.github || "",
+    p.systemStatus || "ACTIVE",
+    p.rewardPointsEnabled === false ? "FALSE" : "TRUE",
+    ...BULK_CONSOLE_COLUMNS.map((c) => (p.permissions[c.perm] ? "TRUE" : "FALSE")),
+    ...BULK_PORTAL_COLUMNS.map((c) =>
+      isPortalModuleEnabled(p.portalNavDisabled, c.href) ? "TRUE" : "FALSE"
+    ),
   ];
 }
 

@@ -290,9 +290,14 @@ export async function studentDashboard(user: {
 // Leaderboard
 // ---------------------------------------------------------------------------
 
-export async function leaderboard(limit = 50) {
+export async function leaderboard(limit = 50, year?: string | null) {
+  const yearFilter = year && year.trim() && year.trim().toLowerCase() !== "staff" ? { year: year.trim() } : {};
   return prisma.user.findMany({
-    where: { role: { in: ["STUDENT", "STUDENT_ADMIN"] }, systemStatus: "ACTIVE" },
+    where: {
+      role: { in: ["STUDENT", "STUDENT_ADMIN"] },
+      systemStatus: "ACTIVE",
+      ...yearFilter,
+    },
     orderBy: [{ rewardPoints: "desc" }, { name: "asc" }],
     take: limit,
     select: { id: true, name: true, rollNo: true, domain: true, year: true, rewardPoints: true },
@@ -300,14 +305,30 @@ export async function leaderboard(limit = 50) {
 }
 
 export async function leaderboardRank(userId: string) {
-  const me = await prisma.user.findUnique({ where: { id: userId }, select: { rewardPoints: true, role: true } });
+  const me = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { rewardPoints: true, role: true, year: true },
+  });
   if (!me || (me.role !== "STUDENT" && me.role !== "STUDENT_ADMIN")) return null;
+
+  const yearFilter = me.year && me.year.trim() && me.year.trim().toLowerCase() !== "staff" ? { year: me.year.trim() } : {};
 
   const [ahead, total] = await Promise.all([
     prisma.user.count({
-      where: { role: { in: ["STUDENT", "STUDENT_ADMIN"] }, systemStatus: "ACTIVE", rewardPoints: { gt: me.rewardPoints } },
+      where: {
+        role: { in: ["STUDENT", "STUDENT_ADMIN"] },
+        systemStatus: "ACTIVE",
+        ...yearFilter,
+        rewardPoints: { gt: me.rewardPoints },
+      },
     }),
-    prisma.user.count({ where: { role: { in: ["STUDENT", "STUDENT_ADMIN"] }, systemStatus: "ACTIVE" } }),
+    prisma.user.count({
+      where: {
+        role: { in: ["STUDENT", "STUDENT_ADMIN"] },
+        systemStatus: "ACTIVE",
+        ...yearFilter,
+      },
+    }),
   ]);
 
   return { position: ahead + 1, total, points: me.rewardPoints };
