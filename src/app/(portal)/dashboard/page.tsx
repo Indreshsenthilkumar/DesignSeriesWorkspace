@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 
 import { CheckInPanel } from "@/components/features/CheckInPanel";
 import { GreetingText } from "@/components/features/GreetingText";
+import { SmartActionCenter, type SmartActionItem } from "@/components/features/SmartActionCenter";
 import { Badge, StatusBadge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
 import { Card, CardHeader } from "@/components/ui/Card";
@@ -14,9 +15,29 @@ import { ProgressRing } from "@/components/ui/Progress";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { PersonCell } from "@/components/ui/Avatar";
 import { requireUser } from "@/lib/auth";
-import { ATTENDANCE_CUTOFF_MINUTES, ATTENDANCE_HOURS, formatRewardPercent } from "@/lib/constants";
+import {
+  ATTENDANCE_CUTOFF_MINUTES,
+  ATTENDANCE_HOURS,
+  CHECKOUT_CUTOFF_MINUTES,
+  formatRewardPercent,
+} from "@/lib/constants";
 import { formatDurationMinutes, formatIstTime } from "@/lib/checkin";
-import { formatDay, greeting, isDayWithinRange, minutesSinceMidnight, relativeTime, toDayKey, weekdayShort } from "@/lib/dates";
+import {
+  endOfSundayWeek,
+  formatDay,
+  fromDayKey,
+  greeting,
+  isDayWithinRange,
+  minutesSinceMidnight,
+  relativeTime,
+  startOfSundayWeek,
+  toDayKey,
+  toDayKeyFromAny,
+  weekdayShort,
+} from "@/lib/dates";
+import { doesHolidayApplyToUser } from "@/lib/holidays";
+import { WEEKLY_LINKEDIN_TARGET } from "@/lib/linkedin";
+import { getPsSlotDisplayState, splitCourseAndLevel } from "@/lib/ps-slot";
 import { studentDashboard, visibleNotifications } from "@/lib/queries";
 import { shortYear, truncate } from "@/lib/utils";
 import { can, canOpenConsole, isAdminLike, type PermissionSubject } from "@/lib/permissions";
@@ -824,13 +845,31 @@ async function StudentDashboard({
   user: Awaited<ReturnType<typeof requireUser>>;
 }) {
   const today = toDayKey();
-  const [data, userApprovedLeaves, todayCheckIn] = await Promise.all([
+  const weekSun = startOfSundayWeek(today);
+  const weekSat = endOfSundayWeek(today);
+  const twoDaysAgo = new Date(Date.now() - 48 * 3600 * 1000);
+  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000);
+
+  const [
+    data,
+    userApprovedLeaves,
+    todayCheckIn,
+    todayHolidays,
+    approvedExtensions,
+    pendingCheckoutExt,
+    recentDeductions,
+    thisWeekLinkedinCount,
+    flaggedLinkedinCount,
+    activePassesAll,
+    recentTickets,
+  ] = await Promise.all([
     studentDashboard(user),
     prisma.leaveRequest.findMany({
       where: {
         userId: user.id,
         status: { in: ["APPROVED", "Approved", "approved"] },
       },
+      orderBy: { reviewedAt: "desc" },
       select: {
         id: true,
         leaveType: true,
@@ -839,6 +878,7 @@ async function StudentDashboard({
         status: true,
         reason: true,
         duration: true,
+        reviewedAt: true,
       },
     }),
     prisma.checkInRecord.findUnique({
@@ -850,12 +890,95 @@ async function StudentDashboard({
         checkoutOverride: true,
       },
     }),
+    prisma.scheduledHoliday.findMany({
+      where: { date: today },
+      select: {
+        date: true,
+        title: true,
+        targetType: true,
+        targetYears: true,
+        targetDomains: true,
+        targetUserIds: true,
+      },
+    }),
+    prisma.extensionRequest.findMany({
+      where: { userId: user.id, status: "APPROVED" },
+      orderBy: { reviewedAt: "desc" },
+      take: 10,
+      select: { id: true, date: true, type: true, reviewedAt: true },
+    }),
+    prisma.extensionRequest.findUnique({
+      where: { userId_date_type: { userId: user.id, date: today, type: "CHECKOUT" } },
+      select: { status: true },
+    }),
+    prisma.rewardTransaction.findMany({
+      where: {
+        userId: user.id,
+        points: { lt: 0 },
+        createdAt: { gte: sevenDaysAgo },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 3,
+      select: { id: true, category: true, points: true, reason: true, createdAt: true },
+    }),
+    prisma.linkedinPost.count({
+      where: {
+        userId: user.id,
+        postedOn: { gte: weekSun, lte: weekSat },
+        reviewStatus: { not: "FLAGGED" },
+      },
+    }),
+    prisma.linkedinPost.count({
+      where: { userId: user.id, verified: false, reviewStatus: "FLAGGED" },
+    }),
+    prisma.activityPass.findMany({
+      where: {
+        userId: user.id,
+        status: { in: ["BOOKED", "APPROVED"] },
+      },
+      orderBy: [{ date: "asc" }, { fromTime: "asc" }],
+      take: 20,
+      select: { id: true, date: true, fromTime: true, toTime: true, destination: true, status: true },
+    }),
+    prisma.supportTicket.findMany({
+      where: { userId: user.id, status: { not: "CLOSED" } },
+      orderBy: { updatedAt: "desc" },
+      take: 5,
+      select: {
+        id: true,
+        ticketNumber: true,
+        subject: true,
+        messages: {
+          where: { isInternalNote: false },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { senderId: true, senderName: true, senderRole: true, message: true, createdAt: true },
+        },
+      },
+    }),
   ]);
+
+  // Check which approved WORKLOG extension dates already have a logged worklog
+  const worklogExtDates = approvedExtensions
+    .filter((e) => (e.type || "WORKLOG") === "WORKLOG")
+    .map((e) => e.date);
+  const existingExtWorklogs =
+    worklogExtDates.length > 0
+      ? await prisma.worklog.findMany({
+          where: { userId: user.id, date: { in: worklogExtDates } },
+          select: { date: true },
+        })
+      : [];
+  const loggedExtWorklogDates = new Set(existingExtWorklogs.map((w) => w.date));
 
   const todayActiveLeave =
     userApprovedLeaves.find((l) => isDayWithinRange(today, l.fromDate, l.toDate)) || null;
+  const todayIsHolidayOrSunday =
+    fromDayKey(today).getDay() === 0 ||
+    todayHolidays.some((h) => doesHolidayApplyToUser(h, user));
 
-  const closed = minutesSinceMidnight() > ATTENDANCE_CUTOFF_MINUTES;
+  const nowMins = minutesSinceMidnight();
+  const closed = nowMins > ATTENDANCE_CUTOFF_MINUTES;
   const attendanceDelta =
     data.attendance.previousRate > 0
       ? data.attendance.rate - data.attendance.previousRate
@@ -870,8 +993,11 @@ async function StudentDashboard({
   const showRewards = isPortalModuleEnabled(user.portalNavDisabled, "/rewards");
   const showLeaderboard = isPortalModuleEnabled(user.portalNavDisabled, "/leaderboard");
   const showTasks = isPortalModuleEnabled(user.portalNavDisabled, "/tasks");
+  const showLeaves = isPortalModuleEnabled(user.portalNavDisabled, "/leaves");
   const showAnnouncements = isPortalModuleEnabled(user.portalNavDisabled, "/announcements");
   const showPasses = isPortalModuleEnabled(user.portalNavDisabled, "/passes");
+  const showLinkedin = isPortalModuleEnabled(user.portalNavDisabled, "/linkedin");
+  const showSupport = isPortalModuleEnabled(user.portalNavDisabled, "/support");
   const rewardsStatHref = showRewards ? "/rewards" : showLeaderboard ? "/leaderboard" : undefined;
 
   const checkInDone = Boolean(todayCheckIn?.checkInAt);
@@ -882,6 +1008,285 @@ async function StudentDashboard({
     : todayCheckIn?.checkoutOverride
     ? "Scan Check-Out"
     : "Tap to scan QR";
+
+  // ── Smart Action Center reminders & status updates ────────────────────────
+  const smartActionItems: SmartActionItem[] = [];
+
+  // 1. Check-In reminder (non-holiday/non-leave days)
+  if (showCheckIn && !todayIsHolidayOrSunday && !todayActiveLeave && !todayCheckIn?.checkInAt) {
+    smartActionItems.push({
+      id: "action-checkin",
+      group: "ACTION",
+      categoryLabel: "Check-In",
+      title: "Studio Check-In Pending",
+      subtitle: "Remember to scan the Check-In QR code when arriving at the studio.",
+      ctaLabel: "Scan Check-In QR",
+      href: "/checkin?scan=1",
+      tone: "amber",
+      icon: "qr",
+    });
+  }
+
+  // 2. Check-Out reminder (checked in, not checked out)
+  if (showCheckIn && todayCheckIn?.checkInAt && !todayCheckIn?.checkOutAt) {
+    const afterCutoff = nowMins > CHECKOUT_CUTOFF_MINUTES && !todayCheckIn.checkoutOverride;
+    if (!afterCutoff) {
+      smartActionItems.push({
+        id: "action-checkout",
+        group: "ACTION",
+        categoryLabel: "Check-Out",
+        title: "Studio Check-Out Pending",
+        subtitle: `Checked in at ${formatIstTime(todayCheckIn.checkInAt)}. Scan Check-Out QR before 4:45 PM IST.`,
+        ctaLabel: "Scan Check-Out QR",
+        href: "/checkin?scan=1",
+        tone: "blue",
+        icon: "qr",
+      });
+    } else if (pendingCheckoutExt?.status === "PENDING") {
+      smartActionItems.push({
+        id: "update-checkout-ext-pending",
+        group: "UPDATE",
+        categoryLabel: "Check-Out Extension",
+        title: "Check-Out Extension Pending",
+        subtitle: "Your late check-out request is waiting for admin review.",
+        ctaLabel: "View Status",
+        href: "/checkin",
+        tone: "amber",
+        icon: "clock",
+      });
+    } else {
+      smartActionItems.push({
+        id: "action-checkout-cutoff",
+        group: "ACTION",
+        categoryLabel: "Check-Out Closed",
+        title: "Missed 4:45 PM Check-Out",
+        subtitle: "QR Check-Out closed at 4:45 PM IST. Submit a Check-Out extension request.",
+        ctaLabel: "Request Extension",
+        href: "/checkin",
+        tone: "red",
+        icon: "clock",
+      });
+    }
+  }
+
+  // 3. Worklog reminder — shown ONLY after 3:00 PM IST (15 * 60 = 900 mins)
+  if (
+    showWorklog &&
+    nowMins >= 15 * 60 &&
+    !todayIsHolidayOrSunday &&
+    !todayActiveLeave &&
+    !worklogDone
+  ) {
+    smartActionItems.push({
+      id: "action-worklog-after-3pm",
+      group: "ACTION",
+      categoryLabel: "Worklog Reminder",
+      title: "You haven't logged your worklog today",
+      subtitle: "Log today's studio worklog before the 8:00 PM IST daily lock.",
+      ctaLabel: "Write Worklog",
+      href: "/worklog?write=1",
+      tone: "amber",
+      icon: "clipboard",
+      badgeText: "Due today",
+    });
+  }
+
+  // 4. PS Slot ended -> update completion status reminder
+  if (showPasses) {
+    const awaitStatusSlots = activePassesAll.filter(
+      (p) => getPsSlotDisplayState(p.status, p.date, p.toTime) === "AWAITING_STATUS"
+    );
+    if (awaitStatusSlots.length > 0) {
+      const slot = awaitStatusSlots[0];
+      const { courseName } = splitCourseAndLevel(slot.destination);
+      smartActionItems.push({
+        id: `action-ps-status-${slot.id}`,
+        group: "ACTION",
+        categoryLabel: "PS Slot Update",
+        title: "Update PS Slot Completion Status",
+        subtitle: `${courseName} (${formatDay(slot.date, "short")} · ${slot.fromTime} – ${slot.toTime}) ended — mark Completed or Not Completed.`,
+        ctaLabel: "Update Status",
+        href: "/passes",
+        tone: "amber",
+        icon: "ticket",
+        badgeText: awaitStatusSlots.length > 1 ? `${awaitStatusSlots.length} slots` : undefined,
+      });
+    }
+
+    // 5. Active / Upcoming PS Slot reminder (with fromTime -> toTime)
+    const scheduledSlots = activePassesAll.filter(
+      (p) => getPsSlotDisplayState(p.status, p.date, p.toTime) === "SCHEDULED"
+    );
+    if (scheduledSlots.length > 0) {
+      const nextSlot = scheduledSlots[0];
+      smartActionItems.push({
+        id: `action-ps-upcoming-${nextSlot.id}`,
+        group: "ACTION",
+        categoryLabel: "PS Slot",
+        title: `PS Slot ${nextSlot.date === today ? "Today" : formatDay(nextSlot.date, "medium")}`,
+        subtitle: `${nextSlot.destination} · ${nextSlot.fromTime} to ${nextSlot.toTime}`,
+        ctaLabel: "View Slot",
+        href: "/passes",
+        tone: "blue",
+        icon: "ticket",
+      });
+    }
+  }
+
+  // 6. Admin-assigned open tasks
+  if (showTasks && data.tasks.length > 0) {
+    const firstTask = data.tasks[0];
+    smartActionItems.push({
+      id: "action-assigned-tasks",
+      group: "ACTION",
+      categoryLabel: "Assigned Task",
+      title:
+        data.openTaskCount === 1
+          ? firstTask.title
+          : `${data.openTaskCount} Assigned Tasks Pending`,
+      subtitle:
+        data.openTaskCount === 1
+          ? firstTask.dueDate
+            ? `Due ${formatDay(firstTask.dueDate, "medium")} · Priority: ${firstTask.priority}`
+            : `Assigned by mentor · Priority: ${firstTask.priority}`
+          : `Latest: ${firstTask.title}${firstTask.dueDate ? ` (Due ${formatDay(firstTask.dueDate, "short")})` : ""}`,
+      ctaLabel: "Open Tasks",
+      href: "/tasks",
+      tone: firstTask.priority === "CRITICAL" ? "red" : "blue",
+      icon: "target",
+      badgeText: data.openTaskCount > 1 ? `${data.openTaskCount} open` : undefined,
+    });
+  }
+
+  // 7. LinkedIn weekly target or flagged revision reminder
+  if (showLinkedin) {
+    if (flaggedLinkedinCount > 0) {
+      smartActionItems.push({
+        id: "action-linkedin-flagged",
+        group: "ACTION",
+        categoryLabel: "LinkedIn Tracker",
+        title: `LinkedIn Post Flagged (${flaggedLinkedinCount})`,
+        subtitle: "A mentor requested revisions on your LinkedIn submission. Edit and resubmit.",
+        ctaLabel: "Fix & Resubmit",
+        href: "/linkedin",
+        tone: "red",
+        icon: "linkedin",
+        badgeText: "Revision",
+      });
+    } else if (thisWeekLinkedinCount < WEEKLY_LINKEDIN_TARGET) {
+      smartActionItems.push({
+        id: "action-linkedin-weekly",
+        group: "ACTION",
+        categoryLabel: "LinkedIn Tracker",
+        title: `LinkedIn Target (${thisWeekLinkedinCount}/${WEEKLY_LINKEDIN_TARGET} this week)`,
+        subtitle: "Submit your weekly build-in-public LinkedIn post before Saturday.",
+        ctaLabel: "Submit Post",
+        href: "/linkedin",
+        tone: "blue",
+        icon: "linkedin",
+      });
+    }
+  }
+
+  // 8. Admin Reply on Support Ticket
+  if (showSupport) {
+    const repliedTicket = recentTickets.find((t) => {
+      const latest = t.messages[0];
+      return latest && latest.senderId !== user.id && latest.senderRole !== "STUDENT";
+    });
+    if (repliedTicket) {
+      const msg = repliedTicket.messages[0];
+      smartActionItems.push({
+        id: `update-ticket-${repliedTicket.id}`,
+        group: "UPDATE",
+        categoryLabel: "Support Reply",
+        title: `Reply on Ticket #${repliedTicket.ticketNumber}`,
+        subtitle: `${msg.senderName}: "${truncate(msg.message, 80)}"`,
+        ctaLabel: "Open Ticket",
+        href: "/support",
+        tone: "blue",
+        icon: "message",
+      });
+    }
+  }
+
+  // 9. Approved Leave Update
+  if (showLeaves) {
+    const recentLeave = userApprovedLeaves.find(
+      (l) =>
+        toDayKeyFromAny(l.toDate) >= today ||
+        (l.reviewedAt && l.reviewedAt >= twoDaysAgo)
+    );
+    if (recentLeave) {
+      const fDay = toDayKeyFromAny(recentLeave.fromDate);
+      const tDay = toDayKeyFromAny(recentLeave.toDate);
+      smartActionItems.push({
+        id: `update-leave-${recentLeave.id}`,
+        group: "UPDATE",
+        categoryLabel: "Leave Approved",
+        title: `${recentLeave.leaveType} Approved`,
+        subtitle: `${formatDay(fDay, "medium")}${tDay !== fDay ? ` – ${formatDay(tDay, "medium")}` : ""} · ${recentLeave.duration || "Approved"}`,
+        ctaLabel: "View Leave",
+        href: "/leaves",
+        tone: "green",
+        icon: "check-circle",
+      });
+    }
+  }
+
+  // 10. Approved Extension Update (unlogged Worklog ext OR recent Check-Out ext)
+  const pendingUnloggedWorklogExt = showWorklog
+    ? approvedExtensions.find(
+        (e) => (e.type || "WORKLOG") === "WORKLOG" && !loggedExtWorklogDates.has(e.date)
+      )
+    : undefined;
+  if (pendingUnloggedWorklogExt) {
+    smartActionItems.push({
+      id: `update-ext-wl-${pendingUnloggedWorklogExt.id}`,
+      group: "ACTION",
+      categoryLabel: "Extension Approved",
+      title: `Worklog Reopened (${formatDay(pendingUnloggedWorklogExt.date, "medium")})`,
+      subtitle: "Your worklog extension was granted. Submit your worklog now.",
+      ctaLabel: "Submit Worklog",
+      href: `/worklog?write=1&date=${pendingUnloggedWorklogExt.date}`,
+      tone: "green",
+      icon: "clipboard",
+    });
+  } else if (showCheckIn) {
+    const recentCheckoutExt = approvedExtensions.find(
+      (e) => e.type === "CHECKOUT" && e.reviewedAt && e.reviewedAt >= twoDaysAgo
+    );
+    if (recentCheckoutExt) {
+      smartActionItems.push({
+        id: `update-ext-ci-${recentCheckoutExt.id}`,
+        group: "UPDATE",
+        categoryLabel: "Extension Approved",
+        title: "Check-Out Extension Approved",
+        subtitle: `Your studio check-out for ${formatDay(recentCheckoutExt.date, "medium")} was marked completed.`,
+        ctaLabel: "View Check-In",
+        href: "/checkin",
+        tone: "green",
+        icon: "check-circle",
+      });
+    }
+  }
+
+  // 11. Reward Points Deduction Notice
+  if (showRewards && recentDeductions.length > 0) {
+    const latestDed = recentDeductions[0];
+    smartActionItems.push({
+      id: `update-reward-${latestDed.id}`,
+      group: "UPDATE",
+      categoryLabel: "Reward Deduction",
+      title: `Reward Points Deducted (${formatRewardPercent(latestDed.points)})`,
+      subtitle: latestDed.reason,
+      ctaLabel: "View Ledger",
+      href: "/rewards",
+      tone: "red",
+      icon: "award",
+      badgeText: recentDeductions.length > 1 ? `${recentDeductions.length} recent` : undefined,
+    });
+  }
 
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
@@ -928,6 +1333,11 @@ async function StudentDashboard({
           ) : null}
         </div>
       </Card>
+
+      {/* ------------------------------------------------------------------ */}
+      {/* Smart Action Center (Google Workspace Floating Reminder Hub)       */}
+      {/* ------------------------------------------------------------------ */}
+      <SmartActionCenter items={smartActionItems} />
 
       {/* ------------------------------------------------------------------ */}
       {/* KPI row: Full StatGrid on desktop, compact metric bar on mobile      */}

@@ -19,6 +19,7 @@ import { formatDay, weekdayShort } from "@/lib/dates";
 import { cn, shortYear } from "@/lib/utils";
 import { ExportAttendanceModal } from "@/components/features/ExportAttendanceModal";
 import { BulkImportAttendanceModal } from "@/components/features/BulkImportAttendanceModal";
+import { PsDownloadModal, PsMindIcon } from "@/components/features/PsDownloadModal";
 
 export type MatrixStudent = {
   id: string;
@@ -65,6 +66,7 @@ export function AttendanceMatrix({
   const [sort, setSort] = useState<"name" | "rate" | "hours" | "role">("rate");
   const [manualEntry, setManualEntry] = useState<{ student: MatrixStudent; date?: string } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [psDownloadOpen, setPsDownloadOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [deleteRangeOpen, setDeleteRangeOpen] = useState(false);
 
@@ -195,6 +197,16 @@ export function AttendanceMatrix({
               onClick={() => setExportOpen(true)}
             >
               Export
+            </Button>
+
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setPsDownloadOpen(true)}
+              className="gap-1.5"
+            >
+              <PsMindIcon className="h-4 w-4 shrink-0" />
+              <span>PS Download</span>
             </Button>
 
             <Button
@@ -392,6 +404,13 @@ export function AttendanceMatrix({
         defaultTo={to}
         currentYear={filters.year}
         currentDomain={filters.domain}
+      />
+
+      <PsDownloadModal
+        open={psDownloadOpen}
+        onClose={() => setPsDownloadOpen(false)}
+        defaultFrom={from}
+        defaultTo={to}
       />
 
       <BulkImportAttendanceModal

@@ -17,6 +17,7 @@ export const GET = handler(async (request: Request) => {
   const to = url.searchParams.get("to") || "";
   const year = url.searchParams.get("year") || "";
   const domain = url.searchParams.get("domain") || "";
+  const role = url.searchParams.get("role") || "";
 
   const where: Record<string, any> = {};
 
@@ -34,6 +35,10 @@ export const GET = handler(async (request: Request) => {
   }
   if (domain && domain !== "ALL") {
     userWhere.domain = domain;
+  }
+  if (role && role !== "ALL") {
+    userWhere.role =
+      role === "STUDENT" ? { in: ["STUDENT", "STUDENT_ADMIN"] } : role;
   }
 
   if (Object.keys(userWhere).length > 0) {

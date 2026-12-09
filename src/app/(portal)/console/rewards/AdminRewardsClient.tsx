@@ -654,6 +654,50 @@ export function AdminRewardsClient({
     });
   }, [data.recentTransactions, txCategory, txSearch]);
 
+  const txCountByUser = useMemo(() => {
+    const map = new Map<
+      string,
+      { userId: string; name: string; rollNo: string; count: number; net: number; deducted: number }
+    >();
+    for (const t of data.recentTransactions) {
+      const cur = map.get(t.userId) ?? {
+        userId: t.userId,
+        name: t.user.name,
+        rollNo: t.user.rollNo,
+        count: 0,
+        net: 0,
+        deducted: 0,
+      };
+      cur.count += 1;
+      cur.net = roundRewardScore(cur.net + t.points);
+      if (t.points < 0) cur.deducted = roundRewardScore(cur.deducted + Math.abs(t.points));
+      map.set(t.userId, cur);
+    }
+    return map;
+  }, [data.recentTransactions]);
+
+  const filteredUserTxBreakdown = useMemo(() => {
+    const map = new Map<
+      string,
+      { userId: string; name: string; rollNo: string; count: number; net: number; deducted: number }
+    >();
+    for (const t of filteredTransactions) {
+      const cur = map.get(t.userId) ?? {
+        userId: t.userId,
+        name: t.user.name,
+        rollNo: t.user.rollNo,
+        count: 0,
+        net: 0,
+        deducted: 0,
+      };
+      cur.count += 1;
+      cur.net = roundRewardScore(cur.net + t.points);
+      if (t.points < 0) cur.deducted = roundRewardScore(cur.deducted + Math.abs(t.points));
+      map.set(t.userId, cur);
+    }
+    return Array.from(map.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [filteredTransactions]);
+
   const windowSummaryText = `${
     data.policy.startDate
       ? formatDay(data.policy.startDate, "medium")
@@ -904,9 +948,26 @@ export function AdminRewardsClient({
                               />
                             </TD>
                             <TD className="px-3 text-right whitespace-nowrap">
-                              <Badge tone={tone}>
-                                {formatRewardPercent(u.rewardPoints)}
-                              </Badge>
+                              <div className="inline-flex items-center gap-1.5">
+                                {(txCountByUser.get(u.id)?.count ?? 0) > 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTxSearch(u.rollNo || u.name);
+                                      setTxCategory("ALL");
+                                      setActiveTab("transactions");
+                                    }}
+                                    className="rounded-full border border-[var(--line-default)] bg-[var(--surface-sunken)] px-2 py-0.5 text-[11px] font-semibold text-[#1a73e8] hover:bg-[#1a73e8]/10 transition-colors cursor-pointer tabular-nums"
+                                    title="View deduction transactions for this student"
+                                  >
+                                    {txCountByUser.get(u.id)?.count} tx
+                                    {(txCountByUser.get(u.id)?.count ?? 0) === 1 ? "" : "s"}
+                                  </button>
+                                ) : null}
+                                <Badge tone={tone}>
+                                  {formatRewardPercent(u.rewardPoints)}
+                                </Badge>
+                              </div>
                             </TD>
                             <TD className="px-3 text-right whitespace-nowrap">
                               <Button
@@ -1529,6 +1590,67 @@ export function AdminRewardsClient({
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Per-User Transaction Count Breakdown */}
+            <div className="flex flex-col gap-2 border-t pt-3" style={{ borderColor: "var(--line-soft)" }}>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                <span className="font-semibold text-[var(--text-strong)] tabular-nums">
+                  {filteredTransactions.length} transaction{filteredTransactions.length === 1 ? "" : "s"} across{" "}
+                  {filteredUserTxBreakdown.length} student{filteredUserTxBreakdown.length === 1 ? "" : "s"}
+                </span>
+                {txSearch.trim() ? (
+                  <button
+                    type="button"
+                    onClick={() => setTxSearch("")}
+                    className="text-[11.5px] font-semibold text-[#1a73e8] hover:underline cursor-pointer"
+                  >
+                    Clear search
+                  </button>
+                ) : null}
+              </div>
+
+              {filteredUserTxBreakdown.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {filteredUserTxBreakdown.slice(0, 12).map((item) => {
+                    const isActive =
+                      txSearch.trim().toLowerCase() === item.rollNo.toLowerCase() ||
+                      txSearch.trim().toLowerCase() === item.name.toLowerCase();
+                    return (
+                      <button
+                        key={item.userId}
+                        type="button"
+                        onClick={() =>
+                          setTxSearch(isActive ? "" : item.rollNo || item.name)
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                          isActive
+                            ? "border-[#1a73e8] bg-[#1a73e8]/10 text-[#1a73e8]"
+                            : "border-[var(--line-default)] bg-[var(--surface-sunken)] text-[var(--text-default)] hover:bg-[var(--surface-raised)]"
+                        }`}
+                      >
+                        <span className="truncate max-w-[140px]">{item.name}</span>
+                        <span className="rounded-full bg-[var(--surface-raised)] px-1.5 py-0.2 text-[10px] font-bold text-[#1a73e8] tabular-nums">
+                          {item.count}
+                        </span>
+                        <span
+                          className={`text-[10.5px] tabular-nums ${
+                            item.net < 0
+                              ? "text-rose-600 dark:text-rose-400"
+                              : item.net > 0
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : "text-[var(--text-faint)]"
+                          }`}
+                        >
+                          {item.net > 0
+                            ? `+${formatRewardPercent(item.net)}`
+                            : formatRewardPercent(item.net)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
           </section>
 
