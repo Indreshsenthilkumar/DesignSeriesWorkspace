@@ -29,8 +29,19 @@ export type CoreRuleRow = {
   category: string;
   type: string;
   points: number;
+  gracePeriodDays: number;
   isEnabled: boolean;
   description: string;
+};
+
+export type RewardYearConfigRow = {
+  id: string;
+  policyId: string;
+  year: string;
+  baseScore: number | null;
+  startDate: string | null;
+  endDate: string | null;
+  rulesJson: string;
 };
 
 export type ScheduledHoliday = {
@@ -56,6 +67,7 @@ type Policy = {
   endDate?: string | null;
   description: string;
   rules: CoreRuleRow[];
+  yearConfigs?: RewardYearConfigRow[];
 };
 
 type UserRow = {
@@ -90,6 +102,7 @@ type TxRow = {
 
 type AdminData = {
   policy: Policy;
+  availableYears?: string[];
   scheduledHolidays: ScheduledHoliday[];
   summary: {
     totalStudents: number;
@@ -116,6 +129,7 @@ const CATEGORY_META: Record<
   LINKEDIN: { label: "LinkedIn Target", icon: "linkedin", tone: "blue" },
   WORKLOG: { label: "Daily Worklog", icon: "clipboard", tone: "amber" },
   EXTENSION: { label: "Extension Used", icon: "clock", tone: "red" },
+  LEAVE: { label: "Excess Leave", icon: "calendar", tone: "red" },
   MANUAL: { label: "Manual Adjust", icon: "award", tone: "slate" },
 };
 
@@ -144,6 +158,9 @@ export function AdminRewardsClient({
   const [txSearch, setTxSearch] = useState("");
   const [txCategory, setTxCategory] = useState<string>("ALL");
 
+  // Policy scope ("GLOBAL" or exact batch year string)
+  const [selectedYearScope, setSelectedYearScope] = useState<string>("GLOBAL");
+
   // Policy date window & base edits
   const [baseScoreInput, setBaseScoreInput] = useState<string>(
     String(initialData.policy.baseScore)
@@ -158,12 +175,16 @@ export function AdminRewardsClient({
 
   // Per-rule editable state map
   const [ruleDrafts, setRuleDrafts] = useState<
-    Record<string, { points: string; isEnabled: boolean }>
+    Record<string, { points: string; gracePeriodDays: string; isEnabled: boolean }>
   >(() =>
     Object.fromEntries(
       initialData.policy.rules.map((r) => [
         r.id,
-        { points: String(r.points), isEnabled: r.isEnabled },
+        {
+          points: String(r.points),
+          gracePeriodDays: String(r.gracePeriodDays ?? 0),
+          isEnabled: r.isEnabled,
+        },
       ])
     )
   );
@@ -182,27 +203,76 @@ export function AdminRewardsClient({
   // Scheduled holidays modal
   const [holidayModalOpen, setHolidayModalOpen] = useState(false);
 
-  const syncDraftsFromData = (next: AdminData) => {
-    setBaseScoreInput(String(next.policy.baseScore));
-    setFromDateInput(next.policy.startDate ?? "");
-    setToDateInput(next.policy.endDate ?? "");
+  const applyScopeDrafts = (next: AdminData, scope: string) => {
+    const yc =
+      scope !== "GLOBAL"
+        ? next.policy.yearConfigs?.find((c) => c.year === scope)
+        : undefined;
+    let parsedOverrides: Record<
+      string,
+      { points?: number; isEnabled?: boolean; gracePeriodDays?: number }
+    > = {};
+    if (yc?.rulesJson) {
+      try {
+        parsedOverrides = JSON.parse(yc.rulesJson) || {};
+      } catch {
+        parsedOverrides = {};
+      }
+    }
+
+    setBaseScoreInput(
+      String(yc?.baseScore !== null && yc?.baseScore !== undefined ? yc.baseScore : next.policy.baseScore)
+    );
+    setFromDateInput(
+      yc?.startDate !== null && yc?.startDate !== undefined
+        ? yc.startDate
+        : next.policy.startDate ?? ""
+    );
+    setToDateInput(
+      yc?.endDate !== null && yc?.endDate !== undefined
+        ? yc.endDate
+        : next.policy.endDate ?? ""
+    );
     setRuleDrafts(
       Object.fromEntries(
-        next.policy.rules.map((r) => [
-          r.id,
-          { points: String(r.points), isEnabled: r.isEnabled },
-        ])
+        next.policy.rules.map((r) => {
+          const ov = parsedOverrides[r.code];
+          return [
+            r.id,
+            {
+              points: String(
+                ov?.points !== undefined ? ov.points : r.points
+              ),
+              gracePeriodDays: String(
+                ov?.gracePeriodDays !== undefined
+                  ? ov.gracePeriodDays
+                  : r.gracePeriodDays ?? 0
+              ),
+              isEnabled:
+                ov?.isEnabled !== undefined ? Boolean(ov.isEnabled) : r.isEnabled,
+            },
+          ];
+        })
       )
     );
   };
 
-  const refreshData = async () => {
+  const syncDraftsFromData = (next: AdminData, scope = selectedYearScope) => {
+    applyScopeDrafts(next, scope);
+  };
+
+  const handleSelectYearScope = (scope: string) => {
+    setSelectedYearScope(scope);
+    applyScopeDrafts(data, scope);
+  };
+
+  const refreshData = async (scopeOverride?: string) => {
     try {
       const res = await fetch("/api/admin/rewards", { cache: "no-store" });
       const json = await res.json();
       if (json.ok) {
         setData(json.data);
-        syncDraftsFromData(json.data);
+        syncDraftsFromData(json.data, scopeOverride ?? selectedYearScope);
       }
     } catch {
       // Quiet fallback
@@ -232,6 +302,31 @@ export function AdminRewardsClient({
     }
   };
 
+  const buildYearRulesPayload = (
+    overrideRuleId?: string,
+    overrideVal?: { points?: string; gracePeriodDays?: string; isEnabled?: boolean }
+  ) => {
+    const out: Record<
+      string,
+      { points: number; isEnabled: boolean; gracePeriodDays: number }
+    > = {};
+    for (const r of data.policy.rules) {
+      const d =
+        overrideRuleId === r.id
+          ? { ...ruleDrafts[r.id], ...overrideVal }
+          : ruleDrafts[r.id];
+      out[r.code] = {
+        points: roundRewardScore(Number(d?.points ?? r.points) || 0),
+        isEnabled: d?.isEnabled ?? r.isEnabled,
+        gracePeriodDays: Math.max(
+          0,
+          Math.round(Number(d?.gracePeriodDays ?? r.gracePeriodDays ?? 0) || 0)
+        ),
+      };
+    }
+    return out;
+  };
+
   const handleSavePolicyWindow = async (e: React.FormEvent) => {
     e.preventDefault();
     const baseNum = Number(baseScoreInput);
@@ -245,23 +340,44 @@ export function AdminRewardsClient({
     }
     setSavingPolicy(true);
     try {
-      const res = await fetch("/api/admin/rewards/policy", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: data.policy.id,
-          baseScore: roundRewardScore(baseNum),
-          maxScore: roundRewardScore(baseNum),
-          startDate: fromDateInput || null,
-          endDate: toDateInput || null,
-        }),
-      });
-      const json = await res.json();
-      if (!json.ok) throw new Error(json.error);
-      toast.success(
-        "Policy Window Saved",
-        `Recalculated ${json.data.totalRecalculated} students.`
-      );
+      if (selectedYearScope === "GLOBAL") {
+        const res = await fetch("/api/admin/rewards/policy", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: data.policy.id,
+            baseScore: roundRewardScore(baseNum),
+            maxScore: roundRewardScore(baseNum),
+            startDate: fromDateInput || null,
+            endDate: toDateInput || null,
+          }),
+        });
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error);
+        toast.success(
+          "Global Policy Window Saved",
+          `Recalculated ${json.data.totalRecalculated} students.`
+        );
+      } else {
+        const res = await fetch("/api/admin/rewards/year-config", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            policyId: data.policy.id,
+            year: selectedYearScope,
+            baseScore: roundRewardScore(baseNum),
+            startDate: fromDateInput || null,
+            endDate: toDateInput || null,
+            rules: buildYearRulesPayload(),
+          }),
+        });
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error);
+        toast.success(
+          `Saved Settings for ${selectedYearScope}`,
+          `Recalculated ${json.data.totalRecalculated} students.`
+        );
+      }
       await refreshData();
     } catch (err: unknown) {
       toast.error(
@@ -273,9 +389,38 @@ export function AdminRewardsClient({
     }
   };
 
+  const handleResetYearScope = async () => {
+    if (selectedYearScope === "GLOBAL") return;
+    setSavingPolicy(true);
+    try {
+      const res = await fetch("/api/admin/rewards/year-config", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          policyId: data.policy.id,
+          year: selectedYearScope,
+        }),
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error);
+      toast.success(
+        `Reset ${selectedYearScope} to Global Default`,
+        `Recalculated ${json.data.totalRecalculated} students.`
+      );
+      await refreshData(selectedYearScope);
+    } catch (err: unknown) {
+      toast.error(
+        "Could not reset year settings",
+        err instanceof Error ? err.message : "Error"
+      );
+    } finally {
+      setSavingPolicy(false);
+    }
+  };
+
   const handleSaveRule = async (
     ruleId: string,
-    override?: { points?: string; isEnabled?: boolean }
+    override?: { points?: string; gracePeriodDays?: string; isEnabled?: boolean }
   ) => {
     const draft = { ...ruleDrafts[ruleId], ...override };
     const pts = Number(draft.points);
@@ -283,23 +428,49 @@ export function AdminRewardsClient({
       toast.error("Deduction % must be between 0 and 100");
       return;
     }
+    const graceDays = Math.max(0, Math.round(Number(draft.gracePeriodDays ?? 0) || 0));
     setSavingRuleId(ruleId);
     try {
-      const res = await fetch("/api/admin/rewards/rules", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: ruleId,
-          points: roundRewardScore(pts),
-          isEnabled: draft.isEnabled,
-        }),
-      });
-      const json = await res.json();
-      if (!json.ok) throw new Error(json.error);
-      toast.success(
-        "Deduction Rule Updated",
-        `Applied and recalculated ${json.data.totalRecalculated} students.`
-      );
+      if (selectedYearScope === "GLOBAL") {
+        const ruleObj = data.policy.rules.find((r) => r.id === ruleId);
+        const res = await fetch("/api/admin/rewards/rules", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: ruleId,
+            points: roundRewardScore(pts),
+            ...(ruleObj?.code === "EXCESS_LEAVE_DEDUCTION"
+              ? { gracePeriodDays: graceDays }
+              : {}),
+            isEnabled: draft.isEnabled,
+          }),
+        });
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error);
+        toast.success(
+          "Global Rule Updated",
+          `Applied and recalculated ${json.data.totalRecalculated} students.`
+        );
+      } else {
+        const res = await fetch("/api/admin/rewards/year-config", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            policyId: data.policy.id,
+            year: selectedYearScope,
+            baseScore: roundRewardScore(Number(baseScoreInput) || data.policy.baseScore),
+            startDate: fromDateInput || null,
+            endDate: toDateInput || null,
+            rules: buildYearRulesPayload(ruleId, override),
+          }),
+        });
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error);
+        toast.success(
+          `Rule Updated for ${selectedYearScope}`,
+          `Recalculated ${json.data.totalRecalculated} students.`
+        );
+      }
       await refreshData();
     } catch (err: unknown) {
       toast.error(
@@ -490,6 +661,10 @@ export function AdminRewardsClient({
   } → ${
     data.policy.endDate ? formatDay(data.policy.endDate, "medium") : "Today"
   }`;
+
+  const scopeWindowSummaryText = `${
+    fromDateInput ? formatDay(fromDateInput, "medium") : "Start of month"
+  } → ${toDateInput ? formatDay(toDateInput, "medium") : "Today"}`;
 
   const previewAdjustedScore = adjustTargetUser
     ? roundRewardScore(
@@ -809,28 +984,122 @@ export function AdminRewardsClient({
       {/* ------------------------------------------------------------------ */}
       {activeTab === "rules" ? (
         <div className="space-y-5">
+          {/* Batch Year Configuration Scope Selector */}
+          <Card className="p-4 sm:p-5 rounded-[20px]">
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[14.5px] font-bold text-[var(--text-strong)]">
+                    Configure by Batch Year
+                  </h2>
+                  <p className="text-[12px] text-[var(--text-muted)]">
+                    Choose <strong>Global Default</strong> for baseline settings across all students, or select any batch year to customize its baseline, calculation window, and deduction percentages per category.
+                  </p>
+                </div>
+                {selectedYearScope !== "GLOBAL" &&
+                data.policy.yearConfigs?.some((c) => c.year === selectedYearScope) ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    loading={savingPolicy}
+                    onClick={() => void handleResetYearScope()}
+                    className="rounded-full shrink-0"
+                  >
+                    Reset {selectedYearScope} to Global Default
+                  </Button>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleSelectYearScope("GLOBAL")}
+                  className={`rounded-full px-3.5 py-1.5 text-[12px] font-semibold border transition-colors cursor-pointer ${
+                    selectedYearScope === "GLOBAL"
+                      ? "bg-[#1a73e8] border-[#1a73e8] text-white"
+                      : "border-[var(--line-default)] bg-[var(--surface-sunken)] text-[var(--text-default)] hover:bg-[var(--surface-raised)]"
+                  }`}
+                >
+                  Global Default
+                </button>
+                {(data.availableYears ?? []).map((yr) => {
+                  const hasOverride = Boolean(
+                    data.policy.yearConfigs?.some((c) => c.year === yr)
+                  );
+                  const active = selectedYearScope === yr;
+                  return (
+                    <button
+                      key={yr}
+                      type="button"
+                      onClick={() => handleSelectYearScope(yr)}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold border transition-colors cursor-pointer ${
+                        active
+                          ? "bg-[#1a73e8] border-[#1a73e8] text-white"
+                          : "border-[var(--line-default)] bg-[var(--surface-sunken)] text-[var(--text-default)] hover:bg-[var(--surface-raised)]"
+                      }`}
+                    >
+                      <span>{yr}</span>
+                      {hasOverride ? (
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            active ? "bg-white" : "bg-emerald-500"
+                          }`}
+                          title="Custom year override active"
+                        />
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </Card>
+
           {/* Calculation Window & Base Percentage */}
           <Card thread className="p-5 sm:p-6 rounded-[20px]">
             <form onSubmit={handleSavePolicyWindow} className="space-y-4">
               <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h2 className="text-[15.5px] font-bold text-[var(--text-strong)]">
-                    Calculation Date Range &amp; Baseline
+                    {selectedYearScope === "GLOBAL"
+                      ? "Calculation Date Range & Baseline (Global)"
+                      : `${selectedYearScope} — Calculation Range & Baseline`}
                   </h2>
                   <p className="text-[12px] text-[var(--text-muted)]">
-                    Configure everyone&apos;s starting score (100%) and the From–To date window used when computing deductions.
+                    {selectedYearScope === "GLOBAL"
+                      ? "Configure everyone's starting score (100%) and default From–To calculation window."
+                      : `Customizing baseline & calculation dates specifically for ${selectedYearScope} students.`}
                   </p>
                 </div>
-                <Badge tone="blue" icon="calendar">
-                  Active: {windowSummaryText}
-                </Badge>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {selectedYearScope !== "GLOBAL" ? (
+                    <Badge
+                      tone={
+                        data.policy.yearConfigs?.some(
+                          (c) => c.year === selectedYearScope
+                        )
+                          ? "green"
+                          : "slate"
+                      }
+                    >
+                      {data.policy.yearConfigs?.some(
+                        (c) => c.year === selectedYearScope
+                      )
+                        ? `Custom: ${selectedYearScope}`
+                        : "Inherits Global"}
+                    </Badge>
+                  ) : null}
+                  <Badge tone="blue" icon="calendar">
+                    Active: {scopeWindowSummaryText}
+                  </Badge>
+                </div>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-3">
                 <Field
                   label="Base Percentage (%)"
                   htmlFor="policy-base"
-                  help="Everyone starts from this baseline (default 100%)."
+                  help="Starting score baseline for this scope (default 100%)."
                 >
                   <Input
                     id="policy-base"
@@ -888,13 +1157,15 @@ export function AdminRewardsClient({
                   loading={savingPolicy}
                   className="rounded-full"
                 >
-                  Save Window &amp; Recalculate All
+                  {selectedYearScope === "GLOBAL"
+                    ? "Save Window & Recalculate All"
+                    : `Save ${selectedYearScope} Settings`}
                 </Button>
               </div>
             </form>
           </Card>
 
-          {/* 4 Editable Deduction Criteria Cards */}
+          {/* Editable Deduction Criteria Cards */}
           <div className="grid gap-4 md:grid-cols-2">
             {data.policy.rules.map((rule) => {
               const meta =
@@ -902,9 +1173,11 @@ export function AdminRewardsClient({
                 CATEGORY_META.CHECKIN;
               const draft = ruleDrafts[rule.id] ?? {
                 points: String(rule.points),
+                gracePeriodDays: String(rule.gracePeriodDays ?? 0),
                 isEnabled: rule.isEnabled,
               };
               const isSaving = savingRuleId === rule.id;
+              const isExcessLeave = rule.code === "EXCESS_LEAVE_DEDUCTION";
 
               return (
                 <Card
@@ -923,7 +1196,9 @@ export function AdminRewardsClient({
                           </h3>
                           <Badge tone={draft.isEnabled ? "red" : "slate"}>
                             {draft.isEnabled
-                              ? `Deducts -${formatRewardPercent(Number(draft.points) || 0)}`
+                              ? isExcessLeave
+                                ? `-${formatRewardPercent(Number(draft.points) || 0)}/day after ${Math.max(0, Number(draft.gracePeriodDays) || 0)} free/mo`
+                                : `Deducts -${formatRewardPercent(Number(draft.points) || 0)}`
                               : "Paused"}
                           </Badge>
                         </div>
@@ -940,7 +1215,7 @@ export function AdminRewardsClient({
                           void handleSaveRule(rule.id, { isEnabled: nextEnabled });
                         }}
                         disabled={isSaving}
-                        className={`rounded-full px-3 py-1 text-[11.5px] font-semibold border transition-colors cursor-pointer ${
+                        className={`rounded-full px-3 py-1 text-[11.5px] font-semibold border transition-colors cursor-pointer shrink-0 ${
                           draft.isEnabled
                             ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
                             : "border-[var(--line-default)] bg-[var(--surface-sunken)] text-[var(--text-muted)]"
@@ -956,13 +1231,17 @@ export function AdminRewardsClient({
                   </div>
 
                   <div
-                    className="flex items-end gap-2.5 border-t pt-3.5"
+                    className="flex flex-wrap items-end gap-2.5 border-t pt-3.5"
                     style={{ borderColor: "var(--line-soft)" }}
                   >
                     <Field
-                      label="Deduction Percentage (%)"
+                      label={
+                        isExcessLeave
+                          ? "Deduction / Excess Day (%)"
+                          : "Deduction Percentage (%)"
+                      }
                       htmlFor={`rule-pts-${rule.id}`}
-                      className="flex-1"
+                      className="flex-1 min-w-[130px]"
                     >
                       <Input
                         id={`rule-pts-${rule.id}`}
@@ -979,6 +1258,28 @@ export function AdminRewardsClient({
                         }
                       />
                     </Field>
+                    {isExcessLeave ? (
+                      <Field
+                        label="Free Days / Month"
+                        htmlFor={`rule-grace-${rule.id}`}
+                        className="w-32"
+                      >
+                        <Input
+                          id={`rule-grace-${rule.id}`}
+                          type="number"
+                          step="1"
+                          min={0}
+                          max={31}
+                          value={draft.gracePeriodDays}
+                          onChange={(e) =>
+                            setRuleDrafts((prev) => ({
+                              ...prev,
+                              [rule.id]: { ...draft, gracePeriodDays: e.target.value },
+                            }))
+                          }
+                        />
+                      </Field>
+                    ) : null}
                     <Button
                       size="sm"
                       variant="primary"
@@ -986,13 +1287,112 @@ export function AdminRewardsClient({
                       onClick={() => void handleSaveRule(rule.id)}
                       className="mb-0.5 rounded-full px-4"
                     >
-                      Save Rule
+                      {selectedYearScope === "GLOBAL" ? "Save Rule" : `Save (${selectedYearScope})`}
                     </Button>
                   </div>
                 </Card>
               );
             })}
           </div>
+
+          {/* Year-Wise Configuration Comparison Matrix */}
+          {(data.availableYears?.length ?? 0) > 0 ? (
+            <Card className="p-4 sm:p-5 rounded-[20px] space-y-3">
+              <div>
+                <h3 className="text-[14.5px] font-bold text-[var(--text-strong)]">
+                  Year-Wise Configuration Summary
+                </h3>
+                <p className="text-[12px] text-[var(--text-muted)]">
+                  Quick comparison of effective deduction rules applied to each batch year. Click a row to edit that year&apos;s rates.
+                </p>
+              </div>
+              <TableWrap>
+                <Table>
+                  <THead>
+                    <TR>
+                      <TH className="px-2.5">Batch Year</TH>
+                      <TH className="px-2.5">Baseline</TH>
+                      {data.policy.rules.map((r) => (
+                        <TH key={r.id} className="px-2.5 text-right whitespace-nowrap">
+                          {r.code === "EXCESS_LEAVE_DEDUCTION"
+                            ? "Excess Leave"
+                            : r.code === "CHECKIN_CHECKOUT_MISSED"
+                            ? "Check-In"
+                            : r.code === "LINKEDIN_WEEKLY_TARGET_MISSED"
+                            ? "LinkedIn"
+                            : r.code === "WORKLOG_MISSED"
+                            ? "Worklog"
+                            : r.code === "WORKLOG_EXTENSION_USED"
+                            ? "Worklog Ext."
+                            : "Checkout Ext."}
+                        </TH>
+                      ))}
+                    </TR>
+                  </THead>
+                  <TBody>
+                    {(data.availableYears ?? []).map((yr) => {
+                      const yc = data.policy.yearConfigs?.find((c) => c.year === yr);
+                      let parsed: Record<
+                        string,
+                        { points?: number; isEnabled?: boolean; gracePeriodDays?: number }
+                      > = {};
+                      if (yc?.rulesJson) {
+                        try {
+                          parsed = JSON.parse(yc.rulesJson) || {};
+                        } catch {
+                          parsed = {};
+                        }
+                      }
+                      const base = yc?.baseScore ?? data.policy.baseScore;
+                      return (
+                        <TR
+                          key={yr}
+                          interactive
+                          className="hover:bg-[var(--surface-sunken)]/70"
+                        >
+                          <TD className="px-2.5 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => handleSelectYearScope(yr)}
+                              className="inline-flex items-center gap-1.5 text-left hover:underline cursor-pointer"
+                            >
+                              <span className="font-semibold text-[#1a73e8]">{yr}</span>
+                              {yc ? (
+                                <Badge tone="green">Custom</Badge>
+                              ) : (
+                                <Badge tone="slate">Global</Badge>
+                              )}
+                            </button>
+                          </TD>
+                          <TD className="px-2.5 text-[12px] tabular-nums whitespace-nowrap">
+                            {formatRewardPercent(base)}
+                          </TD>
+                          {data.policy.rules.map((r) => {
+                            const ov = parsed[r.code];
+                            const pts = ov?.points ?? r.points;
+                            const enabled = ov?.isEnabled ?? r.isEnabled;
+                            const grace = ov?.gracePeriodDays ?? r.gracePeriodDays ?? 3;
+                            return (
+                              <TD
+                                key={r.id}
+                                className="px-2.5 text-right text-[12px] tabular-nums whitespace-nowrap"
+                              >
+                                {enabled
+                                  ? r.code === "EXCESS_LEAVE_DEDUCTION"
+                                    ? `-${formatRewardPercent(pts)} (>${grace})`
+                                    : `-${formatRewardPercent(pts)}`
+                                  : "Off"}
+                              </TD>
+                            );
+                          })}
+                        </TR>
+                      );
+                    })}
+                  </TBody>
+                </Table>
+              </TableWrap>
+            </Card>
+          ) : null}
         </div>
       ) : null}
 
@@ -1111,6 +1511,7 @@ export function AdminRewardsClient({
                     { key: "LINKEDIN", label: "LinkedIn" },
                     { key: "WORKLOG", label: "Worklog" },
                     { key: "EXTENSION", label: "Extension" },
+                    { key: "LEAVE", label: "Leave" },
                     { key: "MANUAL", label: "Manual" },
                   ] as const
                 ).map((c) => (

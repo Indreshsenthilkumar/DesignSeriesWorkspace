@@ -343,14 +343,14 @@ export function StudentLinkedinSection({
       {flaggedPosts.length > 0 ? (
         <section
           aria-label="Flagged LinkedIn submissions"
-          className="rounded-2xl border border-rose-300 bg-rose-50/85 p-4 sm:px-5 sm:py-4 dark:border-rose-900/60 dark:bg-rose-950/30 space-y-3"
+          className="overflow-hidden rounded-2xl border border-rose-300 bg-rose-50/85 p-4 sm:px-5 sm:py-4 dark:border-rose-900/60 dark:bg-rose-950/30 space-y-3"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <div className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400">
                 <Icon name="alert" className="h-4.5 w-4.5" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h2 className="text-[14px] font-bold text-rose-900 dark:text-rose-200">
                   Flagged for Revision ({flaggedPosts.length})
                 </h2>
@@ -359,30 +359,33 @@ export function StudentLinkedinSection({
                 </p>
               </div>
             </div>
-            <Badge tone="red" dot>
+            <Badge tone="red" dot className="shrink-0">
               Action required
             </Badge>
           </div>
 
-          <div className="grid gap-2.5">
+          <div className="grid grid-cols-1 gap-2.5 min-w-0">
             {flaggedPosts.map((fp) => (
               <div
                 key={fp.id}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-rose-200/80 bg-[var(--surface-raised)] p-3 dark:border-rose-900/50"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0 max-w-full overflow-hidden rounded-xl border border-rose-200/80 bg-[var(--surface-raised)] p-3.5 dark:border-rose-900/50"
               >
-                <div className="min-w-0 space-y-1">
+                <div className="min-w-0 flex-1 overflow-hidden space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[12.5px] font-bold text-[var(--text-strong)]">
                       Post from {formatDay(fp.postedOn, "medium")}
                     </span>
                     <Badge tone="red">Needs revision</Badge>
                   </div>
-                  <p className="text-[12px] text-[var(--text-default)] whitespace-pre-wrap">
+                  <p className="text-[12px] text-[var(--text-default)] whitespace-pre-wrap break-words">
                     {fp.adminRemark?.trim()
                       ? `Mentor remark: ${fp.adminRemark}`
                       : "Please review your post link/caption and resubmit."}
                   </p>
-                  <p className="truncate text-[11px] text-[var(--text-faint)] max-w-full">
+                  <p
+                    className="truncate text-[11px] text-[var(--text-faint)] max-w-full"
+                    title={fp.url}
+                  >
                     {fp.url}
                   </p>
                 </div>
@@ -391,7 +394,7 @@ export function StudentLinkedinSection({
                   variant="primary"
                   icon="edit"
                   onClick={() => setEditingPost(fp)}
-                  className="shrink-0 rounded-full"
+                  className="w-full sm:w-auto shrink-0 rounded-full"
                 >
                   Edit &amp; Resubmit
                 </Button>

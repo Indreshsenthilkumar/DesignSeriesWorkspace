@@ -3,7 +3,8 @@ import { z } from "zod";
 import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiUser } from "@/lib/auth";
 import { computeDurationMinutes, extractQrTokenFromScan, formatIstTime } from "@/lib/checkin";
-import { toDayKey } from "@/lib/dates";
+import { CHECKOUT_CUTOFF_MINUTES } from "@/lib/constants";
+import { minutesSinceMidnight, toDayKey } from "@/lib/dates";
 import { isPortalModuleEnabled } from "@/lib/nav";
 import { prisma } from "@/lib/prisma";
 import { calculateUserRewardScore } from "@/lib/rewards-engine";
@@ -28,6 +29,7 @@ export const GET = handler(async () => {
       checkOutAt: true,
       totalMinutes: true,
       checkoutOverride: true,
+      checkoutViaExtension: true,
       checkoutOverrideNote: true,
       blockedCheckoutAt: true,
       rewardPenalty: true,
@@ -196,6 +198,18 @@ export const POST = handler(async (request: Request) => {
 
       return fail(
         "Check-in missing for today! Without checking in, check-out is blocked. Ask an admin to revoke this lock so you can check out.",
+        403
+      );
+    }
+
+    // Enforce 4:45 PM IST daily cutoff unless admin explicitly unlocked check-out
+    if (!hasAdminOverride && minutesSinceMidnight(now) > CHECKOUT_CUTOFF_MINUTES) {
+      await audit(user.id, "QR_CHECKOUT_AFTER_CUTOFF", "CheckInRecord", existing?.id ?? "", {
+        date: today,
+        time: now.toISOString(),
+      });
+      return fail(
+        "Check-out QR window closed at 4:45 PM IST. Raise a Check-Out Extension Request from Check-In so an admin can mark your check-out.",
         403
       );
     }

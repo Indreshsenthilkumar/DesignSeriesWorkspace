@@ -34,7 +34,7 @@ export const POST = handler(async (request: Request) => {
       select: { id: true, s1: true, s2: true, s3: true, s4: true, s5: true, status: true },
     }),
     prisma.extensionRequest.findUnique({
-      where: { userId_date: { userId: user.id, date: data.date } },
+      where: { userId_date_type: { userId: user.id, date: data.date, type: "WORKLOG" } },
       select: { status: true },
     }),
   ]);

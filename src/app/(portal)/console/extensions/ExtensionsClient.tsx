@@ -18,6 +18,7 @@ import { shortYear } from "@/lib/utils";
 export type ExtensionRow = {
   id: string;
   date: string;
+  type: string;
   reason: string;
   status: string;
   remark: string;
@@ -30,9 +31,15 @@ export function ExtensionsClient({ requests, filter }: { requests: ExtensionRow[
   const router = useRouter();
   const toast = useToast();
 
+  const [typeFilter, setTypeFilter] = useState<"ALL" | "WORKLOG" | "CHECKOUT">("ALL");
   const [rejecting, setRejecting] = useState<ExtensionRow | null>(null);
   const [remark, setRemark] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+
+  const visibleRequests =
+    typeFilter === "ALL"
+      ? requests
+      : requests.filter((r) => (r.type || "WORKLOG") === typeFilter);
 
   const decide = async (row: ExtensionRow, status: "APPROVED" | "REJECTED", note: string) => {
     setBusy(row.id);
@@ -47,10 +54,17 @@ export function ExtensionsClient({ requests, filter }: { requests: ExtensionRow[
         toast.error("Could not save the decision", payload.error);
         return false;
       }
+      const isCheckout = (row.type || "WORKLOG") === "CHECKOUT";
       toast.success(
-        status === "APPROVED" ? "Extension granted" : "Request rejected",
         status === "APPROVED"
-          ? `${row.student.name.split(" ")[0]} can now submit the worklog for ${formatDay(row.date, "medium")}.`
+          ? isCheckout
+            ? "Check-Out Extension Approved"
+            : "Extension granted"
+          : "Request rejected",
+        status === "APPROVED"
+          ? isCheckout
+            ? `${row.student.name.split(" ")[0]} has been marked checked out for ${formatDay(row.date, "medium")}.`
+            : `${row.student.name.split(" ")[0]} can now submit the worklog for ${formatDay(row.date, "medium")}.`
           : undefined
       );
       router.refresh();
@@ -66,104 +80,134 @@ export function ExtensionsClient({ requests, filter }: { requests: ExtensionRow[
   return (
     <>
       <Card className="mb-4">
-        <div className="flex items-center gap-1 rounded-[10px] border p-0.5" style={{ borderColor: "var(--line-default)", width: "fit-content" }}>
-          {["PENDING", "APPROVED", "REJECTED", "ALL"].map((key) => (
-            <button
-              key={key}
-              onClick={() => router.push(`/console/extensions?status=${key}`)}
-              className="h-8 rounded-[8px] px-3 text-[12.5px] font-semibold capitalize transition-colors"
-              style={{
-                background: filter === key ? "var(--accent-soft)" : "transparent",
-                color: filter === key ? "var(--accent)" : "var(--text-muted)",
-              }}
-            >
-              {key.toLowerCase()}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1 rounded-[10px] border p-0.5" style={{ borderColor: "var(--line-default)", width: "fit-content" }}>
+            {["PENDING", "APPROVED", "REJECTED", "ALL"].map((key) => (
+              <button
+                key={key}
+                onClick={() => router.push(`/console/extensions?status=${key}`)}
+                className="h-8 rounded-[8px] px-3 text-[12.5px] font-semibold capitalize transition-colors cursor-pointer"
+                style={{
+                  background: filter === key ? "var(--accent-soft)" : "transparent",
+                  color: filter === key ? "var(--accent)" : "var(--text-muted)",
+                }}
+              >
+                {key.toLowerCase()}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1 rounded-[10px] border p-0.5" style={{ borderColor: "var(--line-default)", width: "fit-content" }}>
+            {(
+              [
+                { key: "ALL", label: "All types" },
+                { key: "CHECKOUT", label: "Check-Out" },
+                { key: "WORKLOG", label: "Worklog" },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setTypeFilter(t.key)}
+                className="h-8 rounded-[8px] px-3 text-[12px] font-semibold transition-colors cursor-pointer"
+                style={{
+                  background: typeFilter === t.key ? "var(--accent-soft)" : "transparent",
+                  color: typeFilter === t.key ? "var(--accent)" : "var(--text-muted)",
+                }}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
         </div>
       </Card>
 
-      {requests.length === 0 ? (
+      {visibleRequests.length === 0 ? (
         <EmptyState
           tone="green"
           icon="check-circle"
           title={filter === "PENDING" ? "Nothing waiting" : "No requests here"}
           description={
             filter === "PENDING"
-              ? "No student is asking for a locked worklog date to be reopened."
-              : "Try a different status filter."
+              ? "No student is waiting on an extension decision right now."
+              : "Try a different filter."
           }
         />
       ) : (
         <ul className="grid gap-2.5 xl:grid-cols-2">
-          {requests.map((row) => (
-            <li
-              key={row.id}
-              data-accent={row.status === "APPROVED" ? "green" : row.status === "PENDING" ? "amber" : "red"}
-              className="surface-flat overflow-hidden"
-            >
-              <div className="flex items-stretch">
-                <span className="w-[3px] shrink-0" style={{ background: "var(--tone)" }} />
-                <div className="min-w-0 flex-1 p-3.5">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <Link href={`/console/people/${row.student.id}`} className="min-w-0">
-                      <PersonCell
-                        name={row.student.name}
-                        seed={row.student.id}
-                        meta={`${row.student.rollNo} · ${shortYear(row.student.year)}`}
-                      />
-                    </Link>
-                    <StatusBadge status={row.status} />
-                  </div>
-
-                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                    <Badge tone="blue" icon="calendar">
-                      Reopen {formatDay(row.date, "long")}
-                    </Badge>
-                    <span className="text-[11px]" style={{ color: "var(--text-faint)" }}>
-                      asked {relativeTime(row.createdAt)}
-                    </span>
-                  </div>
-
-                  <p className="mt-2 text-[12.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
-                    {row.reason}
-                  </p>
-
-                  {row.remark ? (
-                    <p className="mt-2 rounded-[8px] px-2.5 py-1.5 text-[11.5px]" style={{ background: "var(--tone-soft)", color: "var(--tone)" }}>
-                      <span className="font-semibold">{row.reviewerName ?? "Reviewer"}:</span> {row.remark}
-                    </p>
-                  ) : null}
-
-                  {row.status === "PENDING" ? (
-                    <div className="mt-3 flex items-center justify-end gap-1.5">
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        icon="close"
-                        disabled={busy === row.id}
-                        onClick={() => {
-                          setRemark("");
-                          setRejecting(row);
-                        }}
-                      >
-                        Reject
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="success"
-                        icon="check"
-                        loading={busy === row.id}
-                        onClick={() => decide(row, "APPROVED", "")}
-                      >
-                        Grant extension
-                      </Button>
+          {visibleRequests.map((row) => {
+            const isCheckout = (row.type || "WORKLOG") === "CHECKOUT";
+            return (
+              <li
+                key={row.id}
+                data-accent={row.status === "APPROVED" ? "green" : row.status === "PENDING" ? "amber" : "red"}
+                className="surface-flat overflow-hidden"
+              >
+                <div className="flex items-stretch">
+                  <span className="w-[3px] shrink-0" style={{ background: "var(--tone)" }} />
+                  <div className="min-w-0 flex-1 p-3.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <Link href={`/console/people/${row.student.id}`} className="min-w-0">
+                        <PersonCell
+                          name={row.student.name}
+                          seed={row.student.id}
+                          meta={`${row.student.rollNo} · ${shortYear(row.student.year)}`}
+                        />
+                      </Link>
+                      <StatusBadge status={row.status} />
                     </div>
-                  ) : null}
+
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                      <Badge tone={isCheckout ? "amber" : "blue"} icon={isCheckout ? "qr" : "calendar"}>
+                        {isCheckout
+                          ? `Check-Out ${formatDay(row.date, "long")}`
+                          : `Worklog ${formatDay(row.date, "long")}`}
+                      </Badge>
+                      <span className="text-[11px]" style={{ color: "var(--text-faint)" }}>
+                        asked {relativeTime(row.createdAt)}
+                      </span>
+                    </div>
+
+                    <p className="mt-2 text-[12.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                      {row.reason}
+                    </p>
+
+                    {row.remark ? (
+                      <p className="mt-2 rounded-[8px] px-2.5 py-1.5 text-[11.5px]" style={{ background: "var(--tone-soft)", color: "var(--tone)" }}>
+                        <span className="font-semibold">{row.reviewerName ?? "Reviewer"}:</span> {row.remark}
+                      </p>
+                    ) : null}
+
+                    {row.status === "PENDING" ? (
+                      <div className="mt-3 flex items-center justify-end gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          icon="close"
+                          disabled={busy === row.id}
+                          onClick={() => {
+                            setRemark("");
+                            setRejecting(row);
+                          }}
+                        >
+                          Reject
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="success"
+                          icon="check"
+                          loading={busy === row.id}
+                          onClick={() => decide(row, "APPROVED", "")}
+                        >
+                          {isCheckout ? "Approve & Check Out" : "Grant extension"}
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       )}
 

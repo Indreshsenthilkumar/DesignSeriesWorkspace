@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { getLeavesCoveringDate } from "@/lib/attendance-leave";
 import {
+  DEFAULT_EXCESS_LEAVE_DEDUCTION,
+  DEFAULT_MONTHLY_FREE_LEAVE_ALLOWANCE,
   DEFAULT_REWARD_DEDUCTION,
   roundRewardScore,
 } from "@/lib/constants";
@@ -13,6 +15,7 @@ import {
   toDayKey,
 } from "@/lib/dates";
 import { doesHolidayApplyToUser } from "@/lib/holidays";
+import { getAllowanceDaysByMonth } from "@/lib/leave-allowance";
 import { WEEKLY_LINKEDIN_TARGET } from "@/lib/linkedin";
 
 export type RewardCategory =
@@ -20,6 +23,7 @@ export type RewardCategory =
   | "LINKEDIN"
   | "WORKLOG"
   | "EXTENSION"
+  | "LEAVE"
   | "MANUAL";
 
 export const CORE_REWARD_RULES = {
@@ -28,8 +32,9 @@ export const CORE_REWARD_RULES = {
     name: "Missed Check-In or Check-Out",
     category: "CHECKIN" as RewardCategory,
     description:
-      "Deducted on Mon–Sat working days (excluding Scheduled Holidays and active approved Leave/OD) if Check-In or Check-Out is incomplete.",
+      "Deducted on Mon–Sat working days (excluding Scheduled Holidays and any active approved leave type) if Check-In or Check-Out is incomplete.",
     defaultPoints: DEFAULT_REWARD_DEDUCTION,
+    defaultGracePeriodDays: 0,
   },
   LINKEDIN_WEEKLY_TARGET_MISSED: {
     code: "LINKEDIN_WEEKLY_TARGET_MISSED",
@@ -37,14 +42,16 @@ export const CORE_REWARD_RULES = {
     category: "LINKEDIN" as RewardCategory,
     description: `Deducted for completed Sun–Sat weeks inside the calculation window when fewer than ${WEEKLY_LINKEDIN_TARGET} LinkedIn posts are submitted.`,
     defaultPoints: DEFAULT_REWARD_DEDUCTION,
+    defaultGracePeriodDays: 0,
   },
   WORKLOG_MISSED: {
     code: "WORKLOG_MISSED",
     name: "Missed Daily Worklog",
     category: "WORKLOG" as RewardCategory,
     description:
-      "Deducted on Mon–Sat working days (excluding Scheduled Holidays and active approved Leave/OD) when no daily worklog is submitted.",
+      "Deducted on Mon–Sat working days (excluding Scheduled Holidays and any active approved leave type) when no daily worklog is submitted.",
     defaultPoints: DEFAULT_REWARD_DEDUCTION,
+    defaultGracePeriodDays: 0,
   },
   WORKLOG_EXTENSION_USED: {
     code: "WORKLOG_EXTENSION_USED",
@@ -53,6 +60,25 @@ export const CORE_REWARD_RULES = {
     description:
       "Deducted whenever a worklog inside the calculation window is submitted using an approved extension request (excluding Scheduled Holidays).",
     defaultPoints: DEFAULT_REWARD_DEDUCTION,
+    defaultGracePeriodDays: 0,
+  },
+  CHECKOUT_EXTENSION_USED: {
+    code: "CHECKOUT_EXTENSION_USED",
+    name: "Check-Out via Extension",
+    category: "EXTENSION" as RewardCategory,
+    description:
+      "Deducted when Check-Out after 4:45 PM is completed through an approved Check-Out extension request (excluding Scheduled Holidays).",
+    defaultPoints: DEFAULT_REWARD_DEDUCTION,
+    defaultGracePeriodDays: 0,
+  },
+  EXCESS_LEAVE_DEDUCTION: {
+    code: "EXCESS_LEAVE_DEDUCTION",
+    name: "Excess Monthly Leave (> 3 Free Days)",
+    category: "LEAVE" as RewardCategory,
+    description:
+      "Personal Leave, Sick Leave & Emergency Leave include 3 free working days per month (excluding Scheduled Holidays & Sundays). Days beyond this limit deduct per excess day.",
+    defaultPoints: DEFAULT_EXCESS_LEAVE_DEDUCTION,
+    defaultGracePeriodDays: DEFAULT_MONTHLY_FREE_LEAVE_ALLOWANCE,
   },
 } as const;
 
@@ -63,15 +89,38 @@ const CORE_CODE_LIST: CoreRuleCode[] = [
   "LINKEDIN_WEEKLY_TARGET_MISSED",
   "WORKLOG_MISSED",
   "WORKLOG_EXTENSION_USED",
+  "CHECKOUT_EXTENSION_USED",
+  "EXCESS_LEAVE_DEDUCTION",
 ];
+
+export type YearRuleOverride = {
+  points?: number;
+  isEnabled?: boolean;
+  gracePeriodDays?: number;
+};
+
+export function parseYearRulesJson(
+  raw?: string | null
+): Partial<Record<CoreRuleCode, YearRuleOverride>> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Partial<Record<CoreRuleCode, YearRuleOverride>>;
+    }
+  } catch {
+    /* ignore malformed json */
+  }
+  return {};
+}
 
 function isSunday(dayKey: string): boolean {
   return fromDayKey(dayKey).getDay() === 0;
 }
 
 /**
- * Ensures one active RewardPolicy and the 4 core deduction rules exist cleanly.
- * Removes any legacy custom/bonus rules from previous schema iterations.
+ * Ensures one active RewardPolicy and the 6 core deduction rules exist cleanly,
+ * along with per-year overrides. Removes obsolete legacy rules.
  */
 export async function ensureDefaultPolicyAndRules() {
   const today = toDayKey();
@@ -79,7 +128,7 @@ export async function ensureDefaultPolicyAndRules() {
 
   let policy = await prisma.rewardPolicy.findFirst({
     where: { isActive: true },
-    include: { rules: true },
+    include: { rules: true, yearConfigs: true },
   });
 
   if (!policy) {
@@ -94,9 +143,9 @@ export async function ensureDefaultPolicyAndRules() {
         startDate: defaultStart,
         endDate: null,
         description:
-          "All students start at 100%. Configurable deductions apply for missed Check-In/Out, missed weekly LinkedIn targets, missed daily worklogs, and extension-submitted worklogs, exempting active approved leaves and scheduled holidays.",
+          "All students start at 100%. Configurable deductions apply for missed Check-In/Out, missed weekly LinkedIn targets, missed daily worklogs, extension worklog/check-out usage, and personal leaves above the monthly free allowance, exempting Scheduled Holidays and active approved leaves.",
       },
-      include: { rules: true },
+      include: { rules: true, yearConfigs: true },
     });
   } else if (!policy.startDate) {
     policy = await prisma.rewardPolicy.update({
@@ -107,11 +156,11 @@ export async function ensureDefaultPolicyAndRules() {
         maxScore: 100,
         minScore: 0,
       },
-      include: { rules: true },
+      include: { rules: true, yearConfigs: true },
     });
   }
 
-  // Clean out legacy/obsolete automated rules outside our 4 canonical criteria
+  // Clean out legacy/obsolete automated rules outside our canonical criteria
   const obsoleteRuleIds = policy.rules
     .filter((r) => !CORE_CODE_LIST.includes(r.code as CoreRuleCode))
     .map((r) => r.id);
@@ -140,6 +189,9 @@ export async function ensureDefaultPolicyAndRules() {
           category: def.category,
           type: "DEDUCTION",
           description: def.description,
+          ...(code === "EXCESS_LEAVE_DEDUCTION"
+            ? { gracePeriodDays: def.defaultGracePeriodDays }
+            : {}),
         },
         create: {
           policyId: policy.id,
@@ -149,6 +201,7 @@ export async function ensureDefaultPolicyAndRules() {
           subCategory: def.code,
           type: "DEDUCTION",
           points: def.defaultPoints,
+          gracePeriodDays: def.defaultGracePeriodDays,
           isPercentage: true,
           isEnabled: true,
           description: def.description,
@@ -164,10 +217,12 @@ export async function ensureDefaultPolicyAndRules() {
         where: { code: { in: CORE_CODE_LIST } },
         orderBy: { createdAt: "asc" },
       },
+      yearConfigs: {
+        orderBy: { year: "asc" },
+      },
     },
   });
 
-  // Order rules consistently
   const orderedRules = [...refreshed.rules].sort(
     (a, b) =>
       CORE_CODE_LIST.indexOf(a.code as CoreRuleCode) -
@@ -177,7 +232,60 @@ export async function ensureDefaultPolicyAndRules() {
   return { ...refreshed, rules: orderedRules };
 }
 
-type PolicyWithRules = Awaited<ReturnType<typeof ensureDefaultPolicyAndRules>>;
+export type PolicyWithRules = Awaited<ReturnType<typeof ensureDefaultPolicyAndRules>>;
+
+/**
+ * Resolves effective baseline, date window, and rule parameters for a specific batch `year`,
+ * merging global defaults with any matching `RewardYearConfig` row.
+ */
+export function resolvePolicyForYear(
+  policy: PolicyWithRules,
+  year?: string | null
+) {
+  const cleanYear = (year || "").trim();
+  const yc = cleanYear
+    ? policy.yearConfigs.find((item) => item.year === cleanYear)
+    : undefined;
+  const overrides = parseYearRulesJson(yc?.rulesJson);
+
+  const rules = policy.rules.map((r) => {
+    const ov = overrides[r.code as CoreRuleCode];
+    return {
+      ...r,
+      points:
+        ov?.points !== undefined && Number.isFinite(ov.points)
+          ? roundRewardScore(ov.points)
+          : r.points,
+      isEnabled:
+        ov?.isEnabled !== undefined ? Boolean(ov.isEnabled) : r.isEnabled,
+      gracePeriodDays:
+        ov?.gracePeriodDays !== undefined && Number.isFinite(ov.gracePeriodDays)
+          ? Math.max(0, Math.round(ov.gracePeriodDays))
+          : r.gracePeriodDays,
+    };
+  });
+
+  return {
+    id: policy.id,
+    name: policy.name,
+    year: cleanYear || null,
+    isYearOverridden: Boolean(yc),
+    baseScore:
+      yc?.baseScore !== null && yc?.baseScore !== undefined
+        ? roundRewardScore(yc.baseScore)
+        : policy.baseScore,
+    maxScore: policy.maxScore,
+    minScore: policy.minScore,
+    startDate: yc?.startDate !== undefined && yc?.startDate !== null
+      ? yc.startDate
+      : policy.startDate,
+    endDate: yc?.endDate !== undefined && yc?.endDate !== null
+      ? yc.endDate
+      : policy.endDate,
+    description: policy.description,
+    rules,
+  };
+}
 
 type EvaluationUser = {
   id: string;
@@ -190,6 +298,7 @@ type EvaluationUser = {
     date: string;
     checkInAt: Date | null;
     checkOutAt: Date | null;
+    checkoutViaExtension: boolean;
     rewardPenalty: number | null;
   }>;
   leaveRequests: Array<{
@@ -208,6 +317,7 @@ type EvaluationUser = {
   }>;
   extensions: Array<{
     date: string;
+    type: string;
   }>;
   linkedinPosts: Array<{
     postedOn: string;
@@ -241,6 +351,8 @@ function evaluateUserCompliance(
   scheduledHolidays: EvaluationHoliday[],
   today: string
 ) {
+  const effectivePolicy = resolvePolicyForYear(policy, user.year);
+
   const emptyBreakdown: Record<
     RewardCategory,
     { additions: number; deductions: number; net: number; count: number }
@@ -249,6 +361,7 @@ function evaluateUserCompliance(
     LINKEDIN: { additions: 0, deductions: 0, net: 0, count: 0 },
     WORKLOG: { additions: 0, deductions: 0, net: 0, count: 0 },
     EXTENSION: { additions: 0, deductions: 0, net: 0, count: 0 },
+    LEAVE: { additions: 0, deductions: 0, net: 0, count: 0 },
     MANUAL: { additions: 0, deductions: 0, net: 0, count: 0 },
   };
 
@@ -256,9 +369,9 @@ function evaluateUserCompliance(
     return {
       userId: user.id,
       score: roundRewardScore(user.rewardPoints),
-      baseScore: policy.baseScore,
-      maxScore: policy.maxScore,
-      minScore: policy.minScore,
+      baseScore: effectivePolicy.baseScore,
+      maxScore: effectivePolicy.maxScore,
+      minScore: effectivePolicy.minScore,
       enabled: false,
       breakdown: emptyBreakdown,
       finalTransactions: [] as Array<{
@@ -282,9 +395,11 @@ function evaluateUserCompliance(
     };
   }
 
-  const windowStart = policy.startDate || startOfMonth(today);
+  const windowStart = effectivePolicy.startDate || startOfMonth(today);
   const windowEnd =
-    policy.endDate && policy.endDate < today ? policy.endDate : today;
+    effectivePolicy.endDate && effectivePolicy.endDate < today
+      ? effectivePolicy.endDate
+      : today;
 
   // User-specific Scheduled Holidays where NO deductions may ever be applied
   const userApplicableHolidays = scheduledHolidays.filter((h) =>
@@ -295,15 +410,25 @@ function evaluateUserCompliance(
   const isHolidayOrSunday = (dayKey: string) =>
     isSunday(dayKey) || holidayDateSet.has(dayKey);
 
+  // Considers ALL approved leave types (Leave, Sick Leave, Emergency Leave, OD, GP, etc.)
   const hasApprovedLeaveOnDate = (dayKey: string) =>
     getLeavesCoveringDate(dayKey, user.leaveRequests).length > 0;
 
-  // Index check-ins, worklogs, and approved extensions
+  // Index check-ins, worklogs, and approved extensions by type
   const checkInByDate = new Map(user.checkInRecords.map((c) => [c.date, c]));
   const worklogByDate = new Map(user.worklogs.map((w) => [w.date, w]));
-  const approvedExtensionDates = new Set(user.extensions.map((e) => e.date));
+  const approvedWorklogExtDates = new Set(
+    user.extensions
+      .filter((e) => (e.type || "WORKLOG") === "WORKLOG")
+      .map((e) => e.date)
+  );
+  const approvedCheckoutExtDates = new Set(
+    user.extensions.filter((e) => e.type === "CHECKOUT").map((e) => e.date)
+  );
 
-  const ruleMap = new Map(policy.rules.map((r) => [r.code as CoreRuleCode, r]));
+  const ruleMap = new Map(
+    effectivePolicy.rules.map((r) => [r.code as CoreRuleCode, r])
+  );
 
   type CandidateTx = {
     ruleId?: string;
@@ -334,7 +459,9 @@ function evaluateUserCompliance(
     const checkinRule = ruleMap.get("CHECKIN_CHECKOUT_MISSED");
     const worklogRule = ruleMap.get("WORKLOG_MISSED");
     const extensionRule = ruleMap.get("WORKLOG_EXTENSION_USED");
+    const checkoutExtRule = ruleMap.get("CHECKOUT_EXTENSION_USED");
     const linkedinRule = ruleMap.get("LINKEDIN_WEEKLY_TARGET_MISSED");
+    const excessLeaveRule = ruleMap.get("EXCESS_LEAVE_DEDUCTION");
 
     // 1 & 3. Daily evaluation across [windowStart .. windowEnd]
     let cursor = windowStart;
@@ -346,11 +473,7 @@ function evaluateUserCompliance(
       const exemptByLeave = !exemptByHolidayOrSunday && hasApprovedLeaveOnDate(cursor);
 
       if (!exemptByHolidayOrSunday && !exemptByLeave) {
-        // Check-In / Check-Out Rule:
-        // Deduct when any of:
-        // - Neither Check-In nor Check-Out on a closed day
-        // - Checked In without Check-Out on a closed day
-        // - Checked Out via Admin unlock without Check-In (even today once checked out)
+        // Check-In / Check-Out Rule
         if (checkinRule && checkinRule.isEnabled && checkinRule.points > 0) {
           const rec = checkInByDate.get(cursor);
           const hasCompletedBoth = Boolean(rec?.checkInAt && rec?.checkOutAt);
@@ -382,7 +505,7 @@ function evaluateUserCompliance(
           }
         }
 
-        // Worklog Missed Rule (closed working days < today):
+        // Worklog Missed Rule (closed working days < today)
         if (isClosedDay && worklogRule && worklogRule.isEnabled && worklogRule.points > 0) {
           if (!worklogByDate.has(cursor)) {
             const pts = roundRewardScore(worklogRule.points);
@@ -406,12 +529,12 @@ function evaluateUserCompliance(
       cursor = addDays(cursor, 1);
     }
 
-    // 4. Worklog Submitted via Extension Rule:
+    // 4a. Worklog Submitted via Extension Rule
     if (extensionRule && extensionRule.isEnabled && extensionRule.points > 0) {
       for (const wl of user.worklogs) {
         if (wl.date < windowStart || wl.date > windowEnd) continue;
-        if (holidayDateSet.has(wl.date)) continue; // Exempt scheduled holidays
-        if (!approvedExtensionDates.has(wl.date)) continue;
+        if (holidayDateSet.has(wl.date)) continue;
+        if (!approvedWorklogExtDates.has(wl.date)) continue;
 
         const pts = roundRewardScore(extensionRule.points);
         candidates.push({
@@ -430,7 +553,76 @@ function evaluateUserCompliance(
       }
     }
 
-    // 2. Weekly LinkedIn Target Missed Rule (Sun–Sat completed weeks overlapping window):
+    // 4b. Check-Out Completed via Extension Rule (after 4:45 PM cutoff)
+    if (checkoutExtRule && checkoutExtRule.isEnabled && checkoutExtRule.points > 0) {
+      for (const rec of user.checkInRecords) {
+        if (rec.date < windowStart || rec.date > windowEnd) continue;
+        if (holidayDateSet.has(rec.date)) continue;
+        const usedExtCheckout =
+          rec.checkoutViaExtension ||
+          (approvedCheckoutExtDates.has(rec.date) && Boolean(rec.checkOutAt));
+        if (!usedExtCheckout) continue;
+
+        const pts = roundRewardScore(checkoutExtRule.points);
+        candidates.push({
+          ruleId: checkoutExtRule.id,
+          ruleCode: checkoutExtRule.code,
+          category: "EXTENSION",
+          type: "DEDUCTION",
+          points: -Math.abs(pts),
+          entityType: "ExtensionRequest",
+          entityId: `extension_checkout_${rec.date}`,
+          reason: `Check-out on ${rec.date} completed via approved extension request`,
+          meta: JSON.stringify({ date: rec.date, checkInRecordId: rec.id }),
+          sortMs: dateToSortMs(rec.date, 20),
+          createdAt: rec.checkOutAt ?? new Date(dateToSortMs(rec.date, 20)),
+        });
+      }
+    }
+
+    // 5. Excess Monthly Leave Rule (Leave / Sick Leave / Emergency Leave > 3 free days/mo excluding Scheduled Holidays & Sundays)
+    if (excessLeaveRule && excessLeaveRule.isEnabled && excessLeaveRule.points > 0) {
+      const freeLimit = Math.max(
+        0,
+        Math.round(excessLeaveRule.gracePeriodDays ?? DEFAULT_MONTHLY_FREE_LEAVE_ALLOWANCE)
+      );
+      const allowanceByMonth = getAllowanceDaysByMonth({
+        user,
+        leaves: user.leaveRequests,
+        scheduledHolidays,
+        statuses: ["APPROVED"],
+      });
+
+      const pts = roundRewardScore(excessLeaveRule.points);
+      for (const [monthKey, sortedDates] of allowanceByMonth.entries()) {
+        if (sortedDates.length <= freeLimit) continue;
+        const excessDates = sortedDates.slice(freeLimit);
+        excessDates.forEach((excessDate, idx) => {
+          if (excessDate < windowStart || excessDate > windowEnd) return;
+          const ordinalInMonth = freeLimit + idx + 1;
+          candidates.push({
+            ruleId: excessLeaveRule.id,
+            ruleCode: excessLeaveRule.code,
+            category: "LEAVE",
+            type: "DEDUCTION",
+            points: -Math.abs(pts),
+            entityType: "LeaveRequest",
+            entityId: `excess_leave_${excessDate}`,
+            reason: `Excess personal/sick/emergency leave on ${excessDate} (day ${ordinalInMonth} of ${monthKey}; monthly free allowance: ${freeLimit})`,
+            meta: JSON.stringify({
+              date: excessDate,
+              month: monthKey,
+              ordinalInMonth,
+              freeAllowance: freeLimit,
+            }),
+            sortMs: dateToSortMs(excessDate, 19),
+            createdAt: new Date(dateToSortMs(excessDate, 19)),
+          });
+        });
+      }
+    }
+
+    // 2. Weekly LinkedIn Target Missed Rule (Sun–Sat completed weeks overlapping window)
     if (linkedinRule && linkedinRule.isEnabled && linkedinRule.points > 0) {
       let weekSun = startOfSundayWeek(windowStart);
       let weekGuard = 0;
@@ -439,10 +631,11 @@ function evaluateUserCompliance(
         weekGuard++;
         const weekSat = endOfSundayWeek(weekSun);
 
-        // Evaluate only once the week has ended (saturday < today, or policy endDate <= today reached)
         const weekEnded =
           weekSat < today ||
-          (Boolean(policy.endDate) && weekSat <= (policy.endDate ?? "") && weekSat <= today);
+          (Boolean(effectivePolicy.endDate) &&
+            weekSat <= (effectivePolicy.endDate ?? "") &&
+            weekSat <= today);
 
         if (weekEnded) {
           // Verify at least 1 non-holiday working day (Mon–Sat) in this week falls in [windowStart..windowEnd]
@@ -512,10 +705,10 @@ function evaluateUserCompliance(
     });
   }
 
-  // Chronological computation starting from baseScore (100)
+  // Chronological computation starting from year-resolved baseScore (default 100%)
   candidates.sort((a, b) => a.sortMs - b.sortMs);
 
-  let currentScore = roundRewardScore(policy.baseScore);
+  let currentScore = roundRewardScore(effectivePolicy.baseScore);
   const finalTransactions: Array<
     CandidateTx & { previousScore: number; newScore: number }
   > = [];
@@ -526,7 +719,7 @@ function evaluateUserCompliance(
     const prev = currentScore;
     const rawNext = prev + cand.points;
     const next = roundRewardScore(
-      Math.max(policy.minScore, Math.min(policy.maxScore, rawNext))
+      Math.max(effectivePolicy.minScore, Math.min(effectivePolicy.maxScore, rawNext))
     );
     currentScore = next;
 
@@ -553,9 +746,9 @@ function evaluateUserCompliance(
   return {
     userId: user.id,
     score: currentScore,
-    baseScore: policy.baseScore,
-    maxScore: policy.maxScore,
-    minScore: policy.minScore,
+    baseScore: effectivePolicy.baseScore,
+    maxScore: effectivePolicy.maxScore,
+    minScore: effectivePolicy.minScore,
     enabled: true,
     breakdown,
     finalTransactions,
@@ -1012,11 +1205,14 @@ export async function getUserRewardSummary(userId: string) {
       name: true,
       rollNo: true,
       department: true,
+      year: true,
       role: true,
       rewardPoints: true,
       rewardPointsEnabled: true,
     },
   });
+
+  const effectivePolicy = resolvePolicyForYear(policy, user.year);
 
   const transactions = await prisma.rewardTransaction.findMany({
     where: { userId },
@@ -1051,6 +1247,7 @@ export async function getUserRewardSummary(userId: string) {
     LINKEDIN: { additions: 0, deductions: 0, net: 0, count: 0 },
     WORKLOG: { additions: 0, deductions: 0, net: 0, count: 0 },
     EXTENSION: { additions: 0, deductions: 0, net: 0, count: 0 },
+    LEAVE: { additions: 0, deductions: 0, net: 0, count: 0 },
     MANUAL: { additions: 0, deductions: 0, net: 0, count: 0 },
   };
 
@@ -1072,17 +1269,17 @@ export async function getUserRewardSummary(userId: string) {
   }
 
   const pct =
-    policy.maxScore > 0
-      ? roundRewardScore((score / policy.maxScore) * 100)
+    effectivePolicy.maxScore > 0
+      ? roundRewardScore((score / effectivePolicy.maxScore) * 100)
       : score;
 
   return {
     user,
-    policy,
+    policy: effectivePolicy,
     score,
-    maxScore: policy.maxScore,
-    baseScore: policy.baseScore,
-    minScore: policy.minScore,
+    maxScore: effectivePolicy.maxScore,
+    baseScore: effectivePolicy.baseScore,
+    minScore: effectivePolicy.minScore,
     percentage: pct,
     tier,
     tierLabel,
@@ -1097,7 +1294,7 @@ export async function getUserRewardSummary(userId: string) {
 export async function getAdminRewardAnalytics() {
   const policy = await ensureDefaultPolicyAndRules();
 
-  const [users, allTransactions, scheduledHolidays] = await Promise.all([
+  const [users, allTransactions, scheduledHolidays, rosterYears] = await Promise.all([
     prisma.user.findMany({
       where: {
         role: { in: ["STUDENT", "STUDENT_ADMIN"] },
@@ -1129,7 +1326,24 @@ export async function getAdminRewardAnalytics() {
     prisma.scheduledHoliday.findMany({
       orderBy: { date: "asc" },
     }),
+    prisma.rosterOption.findMany({
+      where: { category: "YEAR" },
+      orderBy: { order: "asc" },
+      select: { value: true },
+    }),
   ]);
+
+  const yearSet = new Set<string>();
+  for (const r of rosterYears) {
+    if (r.value.trim()) yearSet.add(r.value.trim());
+  }
+  for (const u of users) {
+    if (u.year && u.year.trim()) yearSet.add(u.year.trim());
+  }
+  for (const yc of policy.yearConfigs) {
+    if (yc.year.trim()) yearSet.add(yc.year.trim());
+  }
+  const availableYears = Array.from(yearSet).sort();
 
   const totalUsers = users.length;
   const scores = users.map((u) => roundRewardScore(u.rewardPoints));
@@ -1152,6 +1366,7 @@ export async function getAdminRewardAnalytics() {
 
   return {
     policy,
+    availableYears,
     scheduledHolidays,
     summary: {
       totalStudents: totalUsers,

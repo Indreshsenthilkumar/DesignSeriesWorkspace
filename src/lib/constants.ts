@@ -123,6 +123,9 @@ export type AttendanceStatus = (typeof ATTENDANCE_STATUS)[number];
 /** Missed OTP Attendance closes at 4:00 PM (16:00) IST on the same day. */
 export const ATTENDANCE_CUTOFF_MINUTES = 16 * 60;
 
+/** Studio QR Check-Out closes at 4:45 PM (16:45) IST on the same day; after this, students request a Check-Out extension. */
+export const CHECKOUT_CUTOFF_MINUTES = 16 * 60 + 45;
+
 /** Worklogs close at 8:00 PM (20:00) IST on the same day. */
 export const WORKLOG_CUTOFF_MINUTES = 20 * 60;
 
@@ -209,6 +212,8 @@ export type NoteColor = (typeof NOTE_COLORS)[number];
 // ---------------------------------------------------------------------------
 
 export const DEFAULT_REWARD_DEDUCTION = 0.15;
+export const DEFAULT_MONTHLY_FREE_LEAVE_ALLOWANCE = 3;
+export const DEFAULT_EXCESS_LEAVE_DEDUCTION = 3;
 
 export function roundRewardScore(val: number): number {
   return Math.round(val * 100) / 100;

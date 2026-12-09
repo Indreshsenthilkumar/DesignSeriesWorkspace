@@ -23,11 +23,14 @@ type UserSummary = {
     name: string;
     rollNo: string;
     department: string;
+    year?: string | null;
     role?: string | null;
   };
   policy: {
     id: string;
     name: string;
+    year?: string | null;
+    isYearOverridden?: boolean;
     baseScore: number;
     maxScore: number;
     minScore: number;
@@ -41,6 +44,7 @@ type UserSummary = {
       category: string;
       type: string;
       points: number;
+      gracePeriodDays?: number;
       isEnabled: boolean;
       description: string;
     }>;
@@ -98,6 +102,12 @@ const CATEGORY_META: Record<
     label: "Extension Used",
     shortLabel: "Extension",
     icon: "clock",
+    tone: "red",
+  },
+  LEAVE: {
+    label: "Excess Leave",
+    shortLabel: "Leave",
+    icon: "calendar",
     tone: "red",
   },
   MANUAL: {
@@ -242,7 +252,7 @@ export function RewardsClient({
             </div>
 
             <p className="max-w-xl text-[12.5px] text-[var(--text-muted)]">
-              Approved Leave / On-Duty requests and Scheduled Holidays never trigger deductions.
+              Approved Leaves (all leave types) and Scheduled Holidays never trigger missing Check-In / Worklog deductions. Personal, Sick &amp; Emergency leaves have a monthly free allowance before excess deductions apply.
             </p>
           </div>
 
@@ -297,9 +307,9 @@ export function RewardsClient({
           ) : null}
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
           {(
-            ["CHECKIN", "LINKEDIN", "WORKLOG", "EXTENSION", "MANUAL"] as RewardCategory[]
+            ["CHECKIN", "LINKEDIN", "WORKLOG", "EXTENSION", "LEAVE", "MANUAL"] as RewardCategory[]
           ).map((cat) => {
             const meta = CATEGORY_META[cat];
             const catData = summary.breakdown[cat] || {
@@ -557,14 +567,19 @@ export function RewardsClient({
                 <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
                   {r.description}
                 </p>
+                {r.code === "EXCESS_LEAVE_DEDUCTION" ? (
+                  <p className="mt-1 text-[11px] font-semibold text-[#1a73e8]">
+                    Monthly Free Allowance: {r.gracePeriodDays ?? 3} day{(r.gracePeriodDays ?? 3) === 1 ? "" : "s"}/month
+                  </p>
+                ) : null}
               </div>
-              <Badge tone={r.isEnabled ? "red" : "slate"}>
+              <Badge tone={r.isEnabled ? "red" : "slate"} className="shrink-0">
                 {r.isEnabled ? `-${formatRewardPercent(r.points)}` : "Paused"}
               </Badge>
             </div>
           ))}
           <p className="text-[11.5px] text-[var(--text-faint)] pt-1">
-            Scheduled holidays applicable to your account and active approved Leave / On-Duty dates are automatically exempted.
+            Scheduled holidays applicable to your account and all active approved Leave / On-Duty types exempt daily Check-In &amp; Worklog penalties{summary.policy.year ? ` (Configured for ${summary.policy.year})` : ""}.
           </p>
         </div>
       </Modal>

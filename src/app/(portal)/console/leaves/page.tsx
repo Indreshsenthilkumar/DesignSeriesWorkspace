@@ -4,9 +4,13 @@ import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { requireUser } from "@/lib/auth";
+import { DEFAULT_MONTHLY_FREE_LEAVE_ALLOWANCE } from "@/lib/constants";
+import { toDayKey, toDayKeyFromAny } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { isAdminLike, type PermissionSubject } from "@/lib/permissions";
+import { getAllowanceDaysByMonth, getMonthAllowanceSummary } from "@/lib/leave-allowance";
 import { matchesMentor } from "@/lib/leaves";
+import { ensureDefaultPolicyAndRules, resolvePolicyForYear } from "@/lib/rewards-engine";
 import { markSectionViewed } from "@/lib/badge-tracking";
 import { ConsoleLeavesClient } from "./ConsoleLeavesClient";
 
@@ -32,24 +36,85 @@ export default async function ConsoleLeavesPage() {
 
   const isGlobalAdmin = isAdminLike(user as PermissionSubject);
 
-  const rawLeaves = await prisma.leaveRequest.findMany({
-    orderBy: { createdAt: "desc" },
-    include: {
-      user: {
-        select: { id: true, name: true, rollNo: true, department: true, year: true, mentorName: true, mobile: true },
+  const [rawLeaves, scheduledHolidays, rewardPolicy] = await Promise.all([
+    prisma.leaveRequest.findMany({
+      orderBy: { createdAt: "desc" },
+      include: {
+        user: {
+          select: { id: true, name: true, rollNo: true, department: true, year: true, domain: true, mentorName: true, mobile: true },
+        },
+        reviewer: {
+          select: { id: true, name: true, role: true },
+        },
       },
-      reviewer: {
-        select: { id: true, name: true, role: true },
+      take: 500,
+    }),
+    prisma.scheduledHoliday.findMany({
+      select: {
+        date: true,
+        targetType: true,
+        targetYears: true,
+        targetDomains: true,
+        targetUserIds: true,
       },
-    },
-    take: 500,
-  });
+    }),
+    ensureDefaultPolicyAndRules(),
+  ]);
 
   // If the user is a mentor (not a Super Admin / Admin / Student+ Admin),
   // they only see leave requests for students whose assigned mentor matches them.
   const leaves = isGlobalAdmin
     ? rawLeaves
     : rawLeaves.filter((l) => matchesMentor(l.user?.mentorName, user.name));
+
+  // Build per-user approved allowance maps (using Leave / Sick Leave / Emergency Leave excluding Scheduled Holidays)
+  const leavesByUser = new Map<string, typeof rawLeaves>();
+  for (const l of rawLeaves) {
+    const arr = leavesByUser.get(l.userId) ?? [];
+    arr.push(l);
+    leavesByUser.set(l.userId, arr);
+  }
+  const allowanceByUser = new Map<
+    string,
+    { byMonth: Map<string, string[]>; limit: number }
+  >();
+  const currentMonth = toDayKey().slice(0, 7);
+  const allowanceByLeaveId: Record<
+    string,
+    { used: number; limit: number; excess: number; monthKey: string }
+  > = {};
+
+  for (const l of leaves) {
+    let cached = allowanceByUser.get(l.userId);
+    if (!cached) {
+      const effectivePolicy = resolvePolicyForYear(rewardPolicy, l.user?.year || l.year);
+      const excessRule = effectivePolicy.rules.find(
+        (r) => r.code === "EXCESS_LEAVE_DEDUCTION"
+      );
+      const limit =
+        excessRule?.gracePeriodDays ?? DEFAULT_MONTHLY_FREE_LEAVE_ALLOWANCE;
+      const byMonth = getAllowanceDaysByMonth({
+        user: {
+          id: l.userId,
+          year: l.user?.year || l.year,
+          domain: l.user?.domain || "",
+        },
+        leaves: leavesByUser.get(l.userId) ?? [],
+        scheduledHolidays,
+        statuses: ["APPROVED"],
+      });
+      cached = { byMonth, limit };
+      allowanceByUser.set(l.userId, cached);
+    }
+    const reqMonth = toDayKeyFromAny(l.fromDate).slice(0, 7) || currentMonth;
+    const summary = getMonthAllowanceSummary(reqMonth, cached.byMonth, cached.limit);
+    allowanceByLeaveId[l.id] = {
+      used: summary.used,
+      limit: summary.limit,
+      excess: summary.excess,
+      monthKey: summary.monthKey,
+    };
+  }
 
   const formatted = leaves.map((l) => ({
     id: l.id,
@@ -127,6 +192,7 @@ export default async function ConsoleLeavesPage() {
 
       <ConsoleLeavesClient
         initialLeaves={formatted}
+        allowanceByLeaveId={allowanceByLeaveId}
         isStaff={isStaff}
         isGlobalAdmin={isGlobalAdmin}
         canApprove={isGlobalAdmin}

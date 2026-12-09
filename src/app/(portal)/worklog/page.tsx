@@ -42,7 +42,7 @@ export default async function WorklogPage({
     }),
     prisma.worklog.count({ where: { userId: user.id, status: "REVIEWED" } }),
     prisma.extensionRequest.findMany({
-      where: { userId: user.id },
+      where: { userId: user.id, type: "WORKLOG" },
       orderBy: { date: "desc" },
       select: { date: true, status: true, reason: true, remark: true },
     }),

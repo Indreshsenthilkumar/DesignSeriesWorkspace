@@ -24,7 +24,7 @@ export default async function ExtensionsPage({
       orderBy: status === "PENDING" ? { createdAt: "asc" } : { createdAt: "desc" },
       take: 120,
       select: {
-        id: true, date: true, reason: true, status: true, remark: true, createdAt: true,
+        id: true, date: true, type: true, reason: true, status: true, remark: true, createdAt: true,
         reviewer: { select: { name: true } },
         user: { select: { id: true, name: true, rollNo: true, domain: true, year: true } },
       },
@@ -41,6 +41,7 @@ export default async function ExtensionsPage({
   const requests: ExtensionRow[] = rows.map((row) => ({
     id: row.id,
     date: row.date,
+    type: row.type || "WORKLOG",
     reason: row.reason,
     status: row.status,
     remark: row.remark,
@@ -53,7 +54,7 @@ export default async function ExtensionsPage({
     <div>
       <PageHeader
         title="Extension requests"
-        description="Worklogs lock one day after their date. This is the escape hatch: a student asks for one specific day to be reopened, and granting it lets them submit that single late worklog."
+        description="Review worklog reopen requests (closed after 8:00 PM) and late check-out requests (closed after 4:45 PM IST). Approving a Check-Out extension marks the student checked out automatically."
       />
 
       <StatGrid className="sm:grid-cols-3 lg:grid-cols-3">

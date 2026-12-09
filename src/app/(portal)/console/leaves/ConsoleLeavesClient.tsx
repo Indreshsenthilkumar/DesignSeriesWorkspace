@@ -1,24 +1,35 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
 import { formatLeaveDateTime, isLeaveTypeOnDuty } from "@/lib/leaves";
 import { LeaveDetailsModal, type LeaveRecord } from "@/components/leaves/LeaveDetailsModal";
 import { MobileFAB } from "@/components/ui/MobileFAB";
 
+export type LeaveAllowanceInfo = {
+  used: number;
+  limit: number;
+  excess: number;
+  monthKey: string;
+};
+
 export function ConsoleLeavesClient({
   initialLeaves,
+  allowanceByLeaveId = {},
   isStaff,
   isGlobalAdmin = false,
   canApprove = false,
   mentorName = "",
 }: {
   initialLeaves: LeaveRecord[];
+  allowanceByLeaveId?: Record<string, LeaveAllowanceInfo>;
   isStaff: boolean;
   isGlobalAdmin?: boolean;
   canApprove?: boolean;
   mentorName?: string;
 }) {
+  const router = useRouter();
   const [leaves, setLeaves] = useState<LeaveRecord[]>(initialLeaves);
   const [filter, setFilter] = useState<string>("ALL");
   const [selectedMentor, setSelectedMentor] = useState<string>("ALL");
@@ -191,12 +202,26 @@ export function ConsoleLeavesClient({
                   <th className="px-4 py-3.5">Leave Type</th>
                   <th className="px-4 py-3.5">From & To</th>
                   <th className="px-4 py-3.5">Duration</th>
+                  <th className="px-4 py-3.5 whitespace-nowrap">Free Allowance</th>
                   <th className="px-4 py-3.5">Status</th>
                   <th className="px-4 py-3.5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--line-soft)]">
-                {filteredLeaves.map((item) => (
+                {filteredLeaves.map((item) => {
+                  const allow = allowanceByLeaveId[item.id] ?? {
+                    used: 0,
+                    limit: 3,
+                    excess: 0,
+                    monthKey: "",
+                  };
+                  const pillClass =
+                    allow.excess > 0
+                      ? "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900"
+                      : allow.used >= allow.limit
+                      ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900"
+                      : "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900";
+                  return (
                   <tr
                     key={item.id}
                     className="hover:bg-[var(--surface-sunken)]/60 transition-colors cursor-pointer"
@@ -222,6 +247,20 @@ export function ConsoleLeavesClient({
                     <td className="px-4 py-4 font-semibold text-[var(--text-strong)]">
                       {item.duration || "1 day"}
                     </td>
+                    <td className="px-4 py-4 whitespace-nowrap">
+                      <div className="inline-flex flex-col gap-0.5">
+                        <span
+                          className={`inline-flex items-center justify-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold tabular-nums w-fit ${pillClass}`}
+                        >
+                          {allow.used}/{allow.limit}
+                        </span>
+                        {allow.excess > 0 ? (
+                          <span className="text-[10px] font-semibold text-rose-600 dark:text-rose-400">
+                            +{allow.excess} excess
+                          </span>
+                        ) : null}
+                      </div>
+                    </td>
                     <td className="px-4 py-4">{getStatusBadge(item.status)}</td>
                     <td className="px-4 py-4 text-right">
                       <button
@@ -236,7 +275,8 @@ export function ConsoleLeavesClient({
                       </button>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -253,6 +293,7 @@ export function ConsoleLeavesClient({
           onReviewed={(updated) => {
             setLeaves((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
             setSelectedLeave(updated);
+            router.refresh();
           }}
         />
       )}

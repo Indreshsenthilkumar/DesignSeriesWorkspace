@@ -119,6 +119,7 @@ export function WorklogMonthlyGrid({
   const filteredRows = useMemo(() => {
     return rows.filter((r) => {
       // Role filter
+      if (roleFilter === "STUDENT_ONLY" && r.role !== "STUDENT") return false;
       if (roleFilter === "STUDENT" && r.role !== "STUDENT" && r.role !== "STUDENT_ADMIN") return false;
       if (
         roleFilter === "STUDENT_ADMIN" &&
@@ -136,6 +137,8 @@ export function WorklogMonthlyGrid({
 
       // Submission status filter
       const logCount = Object.keys(r.logs).length;
+      if (statusFilter === "TODAY_SUBMITTED" && !r.logs[today]) return false;
+      if (statusFilter === "TODAY_NOT_SUBMITTED" && Boolean(r.logs[today])) return false;
       if (statusFilter === "WITH_LOGS" && logCount === 0) return false;
       if (statusFilter === "NO_LOGS" && logCount > 0) return false;
 
@@ -148,7 +151,7 @@ export function WorklogMonthlyGrid({
 
       return true;
     });
-  }, [rows, query, roleFilter, domainFilter, yearFilter, statusFilter]);
+  }, [rows, query, roleFilter, domainFilter, yearFilter, statusFilter, today]);
 
   // ── Export CSV handler ──────────────────────────────────────────────────
   const exportGridCSV = () => {
@@ -286,6 +289,7 @@ export function WorklogMonthlyGrid({
           aria-label="Filter by role"
         >
           <option value="ALL">All Roles</option>
+          <option value="STUDENT_ONLY">Student</option>
           <option value="STUDENT">Students (incl. Student+ Admin)</option>
           <option value="STUDENT_ADMIN">Student + Admin Only</option>
         </select>
@@ -343,6 +347,8 @@ export function WorklogMonthlyGrid({
           aria-label="Filter by submissions"
         >
           <option value="ALL">All Submissions</option>
+          <option value="TODAY_SUBMITTED">Today Submitted</option>
+          <option value="TODAY_NOT_SUBMITTED">Today Not Submitted</option>
           <option value="WITH_LOGS">Has Logs this Month</option>
           <option value="NO_LOGS">No Logs this Month</option>
         </select>

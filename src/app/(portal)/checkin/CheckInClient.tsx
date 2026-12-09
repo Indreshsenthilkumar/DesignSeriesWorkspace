@@ -7,14 +7,14 @@ import jsQR from "jsqr";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { Field, Input } from "@/components/ui/Field";
+import { Field, Input, Textarea } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { TBody, TD, TH, THead, TR, Table, TableWrap } from "@/components/ui/Table";
 import { useToast } from "@/components/ui/Toast";
 import { formatDurationMinutes, formatIstTime } from "@/lib/checkin";
-import { formatRewardPercent } from "@/lib/constants";
-import { formatDay } from "@/lib/dates";
+import { CHECKOUT_CUTOFF_MINUTES, formatRewardPercent } from "@/lib/constants";
+import { formatDay, minutesSinceMidnight } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
 export type CheckInRow = {
@@ -24,10 +24,16 @@ export type CheckInRow = {
   checkOutAt: string | null;
   totalMinutes: number | null;
   checkoutOverride: boolean;
+  checkoutViaExtension?: boolean;
   checkoutOverrideNote: string;
   blockedCheckoutAt: string | null;
   rewardPenalty: number | null;
   status: string;
+};
+
+type CheckoutExtInfo = {
+  status: string;
+  remark: string;
 };
 
 const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"] as const;
@@ -37,16 +43,25 @@ export function CheckInClient({
   initialRecords,
   initialQrToken,
   openScannerInitially = false,
+  initialAfterCutoff = false,
+  initialCheckoutExtensions = {},
 }: {
   today: string;
   initialRecords: CheckInRow[];
   initialQrToken: string | null;
   openScannerInitially?: boolean;
+  initialAfterCutoff?: boolean;
+  initialCheckoutExtensions?: Record<string, CheckoutExtInfo>;
 }) {
   const router = useRouter();
   const toast = useToast();
 
   const [records, setRecords] = useState<CheckInRow[]>(initialRecords);
+  const [checkoutExts, setCheckoutExts] = useState<Record<string, CheckoutExtInfo>>(
+    initialCheckoutExtensions
+  );
+  const [afterCutoff, setAfterCutoff] = useState<boolean>(initialAfterCutoff);
+  const [extDialogDate, setExtDialogDate] = useState<string | null>(null);
   const [calMonth, setCalMonth] = useState(() => today.slice(0, 7));
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [logFilter, setLogFilter] = useState<"ALL" | "COMPLETED" | "ACTIVE" | "ALERT">("ALL");
@@ -71,7 +86,16 @@ export function CheckInClient({
 
   const todayRecord = recordByDate.get(today) ?? null;
 
-  // Live studio timer while actively checked in and before check-out
+  // Live studio timer + 4:45 PM IST check-out cutoff watch
+  useEffect(() => {
+    const syncCutoff = () => {
+      setAfterCutoff(minutesSinceMidnight() > CHECKOUT_CUTOFF_MINUTES);
+    };
+    syncCutoff();
+    const id = window.setInterval(syncCutoff, 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   useEffect(() => {
     if (!todayRecord?.checkInAt || todayRecord.checkOutAt) {
       setLiveElapsedMins(null);
@@ -297,19 +321,41 @@ export function CheckInClient({
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
-              <Button
-                variant="primary"
-                icon="qr"
-                onClick={() => setScannerOpen(true)}
-                disabled={Boolean(todayRecord?.checkOutAt)}
-                className="rounded-full px-5"
-              >
-                {todayRecord?.checkOutAt
-                  ? "Checked Out for Today"
-                  : todayRecord?.checkInAt || todayRecord?.checkoutOverride
-                  ? "Scan Check-Out QR"
-                  : "Scan Check-In QR"}
-              </Button>
+              {Boolean(todayRecord?.checkInAt) &&
+              !todayRecord?.checkOutAt &&
+              !todayRecord?.checkoutOverride &&
+              afterCutoff ? (
+                checkoutExts[today]?.status === "PENDING" ? (
+                  <Badge tone="amber" icon="clock" dot>
+                    Check-Out Extension Pending
+                  </Badge>
+                ) : (
+                  <Button
+                    variant="primary"
+                    icon="clock"
+                    onClick={() => setExtDialogDate(today)}
+                    className="rounded-full px-5"
+                  >
+                    {checkoutExts[today]?.status === "REJECTED"
+                      ? "Resubmit Check-Out Extension"
+                      : "Request Check-Out Extension"}
+                  </Button>
+                )
+              ) : (
+                <Button
+                  variant="primary"
+                  icon="qr"
+                  onClick={() => setScannerOpen(true)}
+                  disabled={Boolean(todayRecord?.checkOutAt)}
+                  className="rounded-full px-5"
+                >
+                  {todayRecord?.checkOutAt
+                    ? "Checked Out for Today"
+                    : todayRecord?.checkInAt || todayRecord?.checkoutOverride
+                    ? "Scan Check-Out QR"
+                    : "Scan Check-In QR"}
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="ghost"
@@ -322,6 +368,41 @@ export function CheckInClient({
               </Button>
             </div>
           </div>
+
+          {Boolean(todayRecord?.checkInAt) &&
+          !todayRecord?.checkOutAt &&
+          !todayRecord?.checkoutOverride &&
+          afterCutoff ? (
+            <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-3.5 text-[12.5px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="space-y-0.5">
+                <p className="font-bold">
+                  {checkoutExts[today]?.status === "PENDING"
+                    ? "Check-out QR closed at 4:45 PM IST — your extension request is under review"
+                    : checkoutExts[today]?.status === "REJECTED"
+                    ? "Previous check-out extension was rejected — you can resubmit below"
+                    : "Missed the 4:45 PM IST Check-Out cutoff"}
+                </p>
+                <p className="text-[11.5px] opacity-85">
+                  {checkoutExts[today]?.status === "PENDING"
+                    ? "Once an admin approves it in Extensions Console, your check-out for today will be marked automatically."
+                    : checkoutExts[today]?.remark
+                    ? `Admin remark: ${checkoutExts[today].remark}`
+                    : "Direct Check-Out QR scanning closes at 4:45 PM IST. Submit an extension request so an admin can mark you checked out."}
+                </p>
+              </div>
+              {checkoutExts[today]?.status !== "PENDING" ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon="clock"
+                  onClick={() => setExtDialogDate(today)}
+                  className="shrink-0 rounded-full"
+                >
+                  Request Extension
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
 
           {/* 2-Step Check-In / Check-Out Stepper (Heuristic #1 & #6) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-2xl border border-[var(--line-soft)] bg-[var(--surface-sunken)]/60 p-2 sm:p-2.5">
@@ -388,7 +469,8 @@ export function CheckInClient({
               <p className="font-bold text-[var(--text-strong)]">Daily QR Check-In Guide</p>
               <ul className="list-disc pl-4 space-y-1 text-[var(--text-muted)]">
                 <li>Scan the live <strong>Check-In QR</strong> or enter its <strong>6-digit code</strong> when arriving.</li>
-                <li>Before leaving, scan the live <strong>Check-Out QR</strong> to log departure time and total hours.</li>
+                <li>Before <strong>4:45 PM IST</strong>, scan the live <strong>Check-Out QR</strong> to log departure time and total hours.</li>
+                <li>If you miss 4:45 PM, direct Check-Out QR closes — submit a <strong>Check-Out Extension Request</strong> so an admin can approve &amp; mark your Check-Out.</li>
                 <li>If you forgot to Check In in the morning, Check-Out stays locked until an admin clicks <strong>Allow Check-Out</strong> in the console.</li>
                 <li>This log is separate from Missed OTP Attendance.</li>
               </ul>
@@ -689,7 +771,9 @@ export function CheckInClient({
                                   )}
                                 >
                                   {isCompleted
-                                    ? "Completed"
+                                    ? row.checkoutViaExtension
+                                      ? "Completed · Ext."
+                                      : "Completed"
                                     : isActive
                                     ? "Checked In"
                                     : isUnlocked
@@ -702,7 +786,23 @@ export function CheckInClient({
                               {formatIstTime(row.checkInAt)}
                             </TD>
                             <TD className="px-3 text-[12.5px] font-semibold text-[var(--text-strong)] whitespace-nowrap tabular-nums">
-                              {formatIstTime(row.checkOutAt)}
+                              {row.checkOutAt ? (
+                                formatIstTime(row.checkOutAt)
+                              ) : isActive && (row.date < today || afterCutoff) ? (
+                                checkoutExts[row.date]?.status === "PENDING" ? (
+                                  <Badge tone="amber">Ext. Pending</Badge>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setExtDialogDate(row.date)}
+                                    className="text-[11.5px] font-semibold text-[#1a73e8] hover:underline cursor-pointer"
+                                  >
+                                    Request Ext.
+                                  </button>
+                                )
+                              ) : (
+                                "—"
+                              )}
                             </TD>
                             <TD className="px-3 whitespace-nowrap">
                               {row.totalMinutes !== null && row.totalMinutes !== undefined ? (
@@ -791,6 +891,23 @@ export function CheckInClient({
                             : "—"}
                         </span>
                       </div>
+                      {isActive && (row.date < today || afterCutoff) ? (
+                        <div className="pt-1 flex justify-end">
+                          {checkoutExts[row.date]?.status === "PENDING" ? (
+                            <Badge tone="amber">Extension Pending</Badge>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              icon="clock"
+                              onClick={() => setExtDialogDate(row.date)}
+                              className="w-full rounded-full"
+                            >
+                              Request Check-Out Extension
+                            </Button>
+                          )}
+                        </div>
+                      ) : null}
                     </div>
                   );
                 })}
@@ -811,7 +928,103 @@ export function CheckInClient({
         onClose={() => setScannerOpen(false)}
         onDetected={submitScanToken}
       />
+
+      {/* Check-Out Extension Request Modal (After 4:45 PM cutoff) */}
+      {extDialogDate ? (
+        <CheckOutExtensionModal
+          date={extDialogDate}
+          onClose={() => setExtDialogDate(null)}
+          onSubmitted={(date, status) => {
+            setCheckoutExts((prev) => ({
+              ...prev,
+              [date]: { status, remark: "" },
+            }));
+          }}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function CheckOutExtensionModal({
+  date,
+  onClose,
+  onSubmitted,
+}: {
+  date: string;
+  onClose: () => void;
+  onSubmitted: (date: string, status: string) => void;
+}) {
+  const router = useRouter();
+  const toast = useToast();
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch("/api/extensions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ date, type: "CHECKOUT", reason: reason.trim() }),
+      });
+      const json = await res.json();
+      if (!json.ok) {
+        toast.error("Could not send request", json.error);
+        return;
+      }
+      toast.success(
+        "Check-Out Extension Requested",
+        "Once approved by an admin, your Check-Out will be marked automatically."
+      );
+      onSubmitted(date, json.data.status || "PENDING");
+      onClose();
+      router.refresh();
+    } catch {
+      toast.error("Network error while sending request");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="sm"
+      title={`Check-Out Extension — ${formatDay(date, "medium")}`}
+      description="Studio QR Check-Out closes at 4:45 PM IST. Explain why you missed checking out on time — an admin will mark you checked out upon approval."
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            loading={saving}
+            disabled={reason.trim().length < 15}
+            onClick={() => void submit()}
+          >
+            Submit Request
+          </Button>
+        </>
+      }
+    >
+      <Field
+        label="Reason for Late Check-Out"
+        htmlFor="checkout-ext-reason"
+        required
+        help="Minimum 15 characters."
+      >
+        <Textarea
+          id="checkout-ext-reason"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          rows={4}
+          placeholder="e.g. Stayed late in design critique session after 4:45 PM and missed the live QR."
+        />
+      </Field>
+    </Modal>
   );
 }
 
