@@ -197,7 +197,7 @@ export function RewardsClient({
         description="Starts at 100% with deductions only for missed Check-In/Out, missed weekly LinkedIn targets, missed daily worklogs, or extension submissions. Scheduled holidays and approved leaves are exempt."
         actions={
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <Link href="/leaderboard" className="flex-1 sm:flex-initial">
+            <Link href="/leaderboard" prefetch={false} className="flex-1 sm:flex-initial">
               <Button size="sm" variant="primary" icon="trophy" className="w-full justify-center rounded-full">
                 Leaderboard
               </Button>

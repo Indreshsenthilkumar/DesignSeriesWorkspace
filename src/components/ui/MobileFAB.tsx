@@ -40,7 +40,7 @@ export function MobileFAB({
 
   if (href) {
     return (
-      <Link href={href} aria-label={label} className={baseClasses}>
+      <Link href={href} prefetch={false} aria-label={label} className={baseClasses}>
         {content}
       </Link>
     );

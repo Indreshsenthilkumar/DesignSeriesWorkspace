@@ -99,6 +99,7 @@ export function LinkButton({
   icon,
   iconRight,
   block = false,
+  prefetch = false,
   className,
   children,
   ...rest
@@ -108,6 +109,7 @@ export function LinkButton({
   return (
     <Link
       href={href}
+      prefetch={prefetch}
       className={cn(BASE, SIZES[size], VARIANTS[variant], block && "w-full", className)}
       {...rest}
     >

@@ -688,7 +688,7 @@ export function PeopleClient({
                 {filtered.map((person) => (
                   <TR key={person.id} interactive>
                     <TD>
-                      <Link href={`/console/people/${person.id}`}>
+                      <Link href={`/console/people/${person.id}`} prefetch={false}>
                         <PersonCell name={person.name} seed={person.id} meta={person.rollNo} />
                       </Link>
                     </TD>
@@ -745,7 +745,7 @@ export function PeopleClient({
             {filtered.map((person) => (
               <li key={person.id} className="surface-flat min-w-0 overflow-hidden p-3.5">
                 <div className="flex min-w-0 items-start justify-between gap-2">
-                  <Link href={`/console/people/${person.id}`} className="min-w-0 flex-1">
+                  <Link href={`/console/people/${person.id}`} prefetch={false} className="min-w-0 flex-1">
                     <PersonCell name={person.name} seed={person.id} meta={`${person.rollNo} · ${person.domain}`} />
                   </Link>
                   <StatusBadge status={person.role} label={ROLE_LABEL[person.role as Role]} className="shrink-0" />

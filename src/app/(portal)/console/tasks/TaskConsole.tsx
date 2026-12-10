@@ -292,7 +292,7 @@ export function TaskConsole({
                       </TD>
                       <TD className="px-2.5 max-w-[190px]">
                         {task.assignee ? (
-                          <Link href={`/console/people/${task.assignee.id}`} className="block min-w-0">
+                          <Link href={`/console/people/${task.assignee.id}`} prefetch={false} className="block min-w-0">
                             <PersonCell
                               name={task.assignee.name}
                               seed={task.assignee.id}
@@ -386,7 +386,7 @@ export function TaskConsole({
                   ) : null}
                   {task.assignee ? (
                     <div className="mt-2.5" onClick={(e) => e.stopPropagation()}>
-                      <Link href={`/console/people/${task.assignee.id}`}>
+                      <Link href={`/console/people/${task.assignee.id}`} prefetch={false}>
                         <PersonCell name={task.assignee.name} seed={task.assignee.id} meta={task.assignee.domain} size={28} />
                       </Link>
                     </div>
@@ -554,7 +554,7 @@ function AdminTaskDetailModal({
             </dt>
             <dd>
               {task.assignee ? (
-                <Link href={`/console/people/${task.assignee.id}`} className="inline-block hover:opacity-80">
+                <Link href={`/console/people/${task.assignee.id}`} prefetch={false} className="inline-block hover:opacity-80">
                   <PersonCell
                     name={task.assignee.name}
                     seed={task.assignee.id}

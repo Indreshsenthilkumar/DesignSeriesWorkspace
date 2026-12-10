@@ -177,7 +177,7 @@ export default async function ConsolePage() {
                 <ul className="flex flex-col gap-2">
                   {pendingPasses.map((pass) => (
                     <li key={pass.id}>
-                      <Link href="/console/passes" className="inset-panel flex items-center gap-3 p-3 transition-colors hover:border-[var(--accent)]">
+                      <Link href="/console/passes" prefetch={false} className="inset-panel flex items-center gap-3 p-3 transition-colors hover:border-[var(--accent)]">
                         <PersonCell name={pass.user.name} seed={pass.user.id} meta={pass.user.rollNo} size={32} className="flex-1" />
                         <span className="hidden text-right sm:block">
                           <span className="block text-[12.5px] font-semibold" style={{ color: "var(--text-strong)" }}>
@@ -214,7 +214,7 @@ export default async function ConsolePage() {
                 <ul className="flex flex-col gap-2">
                   {flaggedWorklogs.map((log) => (
                     <li key={log.id}>
-                      <Link href="/console/worklogs" className="inset-panel flex items-start gap-3 p-3 transition-colors hover:border-[var(--accent)]">
+                      <Link href="/console/worklogs" prefetch={false} className="inset-panel flex items-start gap-3 p-3 transition-colors hover:border-[var(--accent)]">
                         <PersonCell name={log.user.name} seed={log.user.id} meta={log.user.domain} size={32} />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[12px]" style={{ color: "var(--text-muted)" }}>
@@ -242,6 +242,7 @@ export default async function ConsolePage() {
                 <li key={item.href}>
                   <Link
                     href={item.href}
+                    prefetch={false}
                     className="inset-panel flex h-full flex-col gap-2 p-3 transition-colors hover:border-[var(--accent)]"
                   >
                     <Icon name={item.icon} className="h-[17px] w-[17px]" style={{ color: "var(--accent)" }} />
@@ -271,6 +272,7 @@ export default async function ConsolePage() {
                   <li key={student.id}>
                     <Link
                       href={`/console/people/${student.id}`}
+                      prefetch={false}
                       className="flex items-center gap-3 rounded-[10px] p-2 transition-colors hover:bg-[var(--surface-inset)]"
                     >
                       <PersonCell name={student.name} seed={student.id} meta={student.domain} size={30} className="flex-1" />

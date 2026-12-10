@@ -727,7 +727,7 @@ export function LinkedinConsole({
                     {/* Top Row: Student + Date + Weekly Target + Status + Quick Actions */}
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
                       <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-                        <Link href={`/console/people/${post.author.id}`} className="min-w-0 hover:underline">
+                        <Link href={`/console/people/${post.author.id}`} prefetch={false} className="min-w-0 hover:underline">
                           <PersonCell
                             name={post.author.name}
                             seed={post.author.id}
@@ -848,7 +848,7 @@ export function LinkedinConsole({
               >
                 {/* 1. User Name & Details */}
                 <div className="flex flex-wrap items-start justify-between gap-2.5 border-b pb-3" style={{ borderColor: "var(--line-soft)" }}>
-                  <Link href={`/console/people/${post.author.id}`} className="min-w-0 hover:underline">
+                  <Link href={`/console/people/${post.author.id}`} prefetch={false} className="min-w-0 hover:underline">
                     <PersonCell
                       name={post.author.name}
                       seed={post.author.id}

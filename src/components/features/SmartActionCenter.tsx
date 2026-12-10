@@ -172,6 +172,7 @@ export function SmartActionCenter({ items }: { items: SmartActionItem[] }) {
               <Link
                 key={item.id}
                 href={item.href}
+                prefetch={false}
                 style={{ backgroundColor: swatch.bg, color: "#ffffff" }}
                 className={cn(
                   "group relative flex-none flex w-[174px] max-w-[174px] snap-start sm:flex-initial sm:w-auto sm:max-w-none min-h-[112px] sm:min-h-[118px] flex-col justify-between gap-2 rounded-[16px] p-3 text-white shadow-sm transition-transform hover:-translate-y-0.5",

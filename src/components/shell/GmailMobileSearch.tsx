@@ -237,6 +237,7 @@ export function GmailMobileSearch({
           {isPortalModuleEnabled(user.portalNavDisabled, "/announcements") ? (
             <Link
               href="/announcements"
+              prefetch={false}
               aria-label="Announcements"
               className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-inset)]"
             >
@@ -253,6 +254,7 @@ export function GmailMobileSearch({
           {isPortalModuleEnabled(user.portalNavDisabled, "/profile") ? (
             <Link
               href="/profile"
+              prefetch={false}
               aria-label="My Profile"
               className="shrink-0 flex items-center justify-center transition-transform active:scale-90 hover:opacity-90 cursor-pointer"
             >

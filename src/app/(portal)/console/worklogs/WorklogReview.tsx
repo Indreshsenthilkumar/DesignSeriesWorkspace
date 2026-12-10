@@ -186,7 +186,7 @@ export function WorklogReview({
           {filtered.map((log) => (
             <li key={log.id} className="surface-flat overflow-hidden">
               <div className="flex flex-wrap items-start gap-3 p-3.5">
-                <Link href={`/console/people/${log.student.id}`} className="min-w-0">
+                <Link href={`/console/people/${log.student.id}`} prefetch={false} className="min-w-0">
                   <PersonCell
                     name={log.student.name}
                     seed={log.student.id}

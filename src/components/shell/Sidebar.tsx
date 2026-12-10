@@ -27,6 +27,7 @@ function NavLink({
   return (
     <Link
       href={item.href}
+      prefetch={false}
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
       title={item.description}
@@ -190,7 +191,7 @@ export function Sidebar({
     >
       {/* Brand Header */}
       <div className="shrink-0 px-5 pb-3 pt-5">
-        <Link href="/dashboard" className="inline-block rounded-[12px] p-1 -ml-1 transition-opacity hover:opacity-85">
+        <Link href="/dashboard" prefetch={false} className="inline-block rounded-[12px] p-1 -ml-1 transition-opacity hover:opacity-85">
           <LogoLockup height={26} />
         </Link>
       </div>

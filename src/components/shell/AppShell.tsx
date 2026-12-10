@@ -222,6 +222,7 @@ function TopBar({
             {isPortalModuleEnabled(user.portalNavDisabled, "/notes") ? (
               <Link
                 href="/notes"
+                prefetch={false}
                 title="My Notes"
                 className="grid h-10 w-10 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)]"
               >
@@ -232,6 +233,7 @@ function TopBar({
             {isPortalModuleEnabled(user.portalNavDisabled, "/announcements") ? (
               <Link
                 href="/announcements"
+                prefetch={false}
                 aria-label={unread ? `Announcements, ${unread} unread` : "Announcements"}
                 className="relative grid h-10 w-10 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)]"
               >
@@ -366,6 +368,7 @@ function MenuLink({ href, icon, label }: { href: string; icon: "user" | "lock" |
     <Link
       role="menuitem"
       href={href}
+      prefetch={false}
       className="flex items-center gap-2.5 rounded-[9px] px-2.5 py-2 text-[13px] font-medium transition-colors hover:bg-[var(--surface-inset)]"
       style={{ color: "var(--text-default)" }}
     >
@@ -380,6 +383,7 @@ function UserCard({ user }: { user: ShellUser }) {
   return (
     <Link
       href="/profile"
+      prefetch={false}
       className="flex items-center gap-2.5 rounded-[11px] p-2 transition-colors hover:bg-[var(--surface-inset)]"
     >
       <Avatar name={user.name} seed={user.id} size={34} />
@@ -547,6 +551,7 @@ function MobileDrawer({
           {isPortalModuleEnabled(user.portalNavDisabled, "/profile") ? (
             <Link
               href="/profile"
+              prefetch={false}
               onClick={onClose}
               className="group flex items-center gap-3 rounded-2xl border border-[var(--line-soft)] bg-[var(--surface-raised)] p-3 transition-all hover:border-[var(--color-brand-blue)] hover:shadow-xs active:scale-98"
             >

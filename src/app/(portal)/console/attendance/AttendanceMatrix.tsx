@@ -289,7 +289,7 @@ export function AttendanceMatrix({
                         style={{ background: "var(--surface-raised)" }}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <Link href={`/console/people/${student.id}`} className="min-w-0 flex-1">
+                          <Link href={`/console/people/${student.id}`} prefetch={false} className="min-w-0 flex-1">
                             <PersonCell
                               name={student.name}
                               seed={student.id}

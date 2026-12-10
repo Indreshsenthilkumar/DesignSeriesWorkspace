@@ -273,6 +273,7 @@ export function AdminCheckInConsole({
   };
 
   // Auto-rotate timer while viewing an active QR with autoRotateSec > 0
+  // Pauses API calls while tab is hidden so minimized kiosk tabs don't consume serverless invocations.
   useEffect(() => {
     if (!activeSession?.isActive || !activeSession.autoRotateSec) {
       setCountdown(0);
@@ -281,6 +282,9 @@ export function AdminCheckInConsole({
     let remaining = activeSession.autoRotateSec;
     setCountdown(remaining);
     const id = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
       remaining -= 1;
       if (remaining <= 0) {
         remaining = activeSession.autoRotateSec;

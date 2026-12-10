@@ -144,6 +144,7 @@ export function FlipkartMobileNavBar({
             <Link
               key={tab.id}
               href={tab.href!}
+              prefetch={false}
               aria-current={isActive ? "page" : undefined}
               className="flex h-full flex-1 flex-col items-center justify-center select-none active:opacity-75 focus:outline-none"
             >

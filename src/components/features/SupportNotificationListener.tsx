@@ -109,9 +109,18 @@ export function SupportNotificationListener({
     if (isStaff) return;
 
     let mounted = true;
+    let lastAttemptMs = Date.now();
+    // Keep Vercel serverless invocations minimal: poll only while the tab is visible,
+    // and never faster than once every 5 minutes (plus a 60s debounced check on tab focus).
+    const POLL_INTERVAL_MS = 5 * 60 * 1000;
+    const MIN_FOCUS_GAP_MS = 60 * 1000;
 
     // Check for new replies from mentors
     const checkLiveReplies = async () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      lastAttemptMs = Date.now();
       try {
         const sinceParam = encodeURIComponent(lastCheckedRef.current);
         const res = await fetch(`/api/support/live-check?since=${sinceParam}`, {
@@ -174,11 +183,18 @@ export function SupportNotificationListener({
       }
     };
 
-    // Poll every 12 seconds
-    const interval = setInterval(checkLiveReplies, 12000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible" && Date.now() - lastAttemptMs >= MIN_FOCUS_GAP_MS) {
+        void checkLiveReplies();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    const interval = setInterval(checkLiveReplies, POLL_INTERVAL_MS);
 
     return () => {
       mounted = false;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       clearInterval(interval);
       if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
     };

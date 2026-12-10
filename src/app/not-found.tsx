@@ -32,6 +32,7 @@ export default function NotFound() {
 
             <Link
               href="/dashboard"
+              prefetch={false}
               className="mt-6 inline-flex h-11 items-center gap-2 rounded-[10px] px-5 text-[14px] font-semibold text-white"
               style={{ background: "var(--color-brand-blue)" }}
             >

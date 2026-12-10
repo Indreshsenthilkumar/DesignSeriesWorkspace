@@ -400,21 +400,21 @@ async function MentorDashboard({
       {/* Mobile-Only Compact Glance Bar for Mentors */}
       <div className="md:hidden grid grid-cols-3 gap-1 rounded-2xl bg-[var(--surface-raised)] border border-[var(--line-default)] p-2.5 shadow-xs">
         {hasLeaveRequests ? (
-          <Link href="/console/leaves" className="flex flex-col items-center justify-center text-center">
+          <Link href="/console/leaves" prefetch={false} className="flex flex-col items-center justify-center text-center">
             <span className="text-[10px] font-bold uppercase tracking-wider text-amber-500 truncate w-full">Leaves</span>
             <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{pendingLeaves.length}</span>
             <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">Pending</span>
           </Link>
         ) : null}
         {hasTasks ? (
-          <Link href="/console/tasks" className="flex flex-col items-center justify-center text-center border-l border-[var(--line-soft)]">
+          <Link href="/console/tasks" prefetch={false} className="flex flex-col items-center justify-center text-center border-l border-[var(--line-soft)]">
             <span className="text-[10px] font-bold uppercase tracking-wider text-blue-500 truncate w-full">Tasks</span>
             <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{openTasksCount}</span>
             <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">{submittedTasksCount} to sign</span>
           </Link>
         ) : null}
         {hasWorklogs ? (
-          <Link href="/console/worklogs" className="flex flex-col items-center justify-center text-center border-l border-[var(--line-soft)]">
+          <Link href="/console/worklogs" prefetch={false} className="flex flex-col items-center justify-center text-center border-l border-[var(--line-soft)]">
             <span className="text-[10px] font-bold uppercase tracking-wider text-green-500 truncate w-full">Worklogs</span>
             <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{submittedWorklogsCount}</span>
             <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">Review</span>
@@ -459,6 +459,7 @@ async function MentorDashboard({
                     <li key={leave.id}>
                       <Link
                         href="/console/leaves"
+                        prefetch={false}
                         className="inset-panel flex flex-col gap-2 p-3 transition-colors hover:border-[var(--accent)]"
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -523,6 +524,7 @@ async function MentorDashboard({
                     <li key={task.id}>
                       <Link
                         href="/console/tasks"
+                        prefetch={false}
                         className="inset-panel flex items-center gap-3 p-3 transition-colors hover:border-[var(--accent)]"
                       >
                         <span
@@ -577,6 +579,7 @@ async function MentorDashboard({
                     <li key={log.id}>
                       <Link
                         href="/console/worklogs"
+                        prefetch={false}
                         className="inset-panel flex items-center justify-between gap-3 p-3 transition-colors hover:border-[var(--accent)]"
                       >
                         <PersonCell
@@ -624,6 +627,7 @@ async function MentorDashboard({
                     <li key={pass.id}>
                       <Link
                         href="/console/passes"
+                        prefetch={false}
                         className="inset-panel flex items-center justify-between gap-3 p-3 transition-colors hover:border-[var(--accent)]"
                       >
                         <PersonCell
@@ -684,6 +688,7 @@ async function MentorDashboard({
                   <Link
                     key={item.href}
                     href={item.href}
+                    prefetch={false}
                     className="inset-panel flex items-center justify-between gap-3 p-3 transition-colors hover:border-[var(--accent)]"
                   >
                     <div className="flex items-center gap-3 min-w-0">
@@ -727,7 +732,7 @@ async function MentorDashboard({
               <ul className="flex flex-col gap-2.5">
                 {notifications.slice(0, 4).map((item) => (
                   <li key={item.id}>
-                    <Link href="/announcements" className="block rounded-[10px] p-2 -m-2 transition-colors hover:bg-[var(--surface-inset)]">
+                    <Link href="/announcements" prefetch={false} className="block rounded-[10px] p-2 -m-2 transition-colors hover:bg-[var(--surface-inset)]">
                       <span className="flex items-center gap-2">
                         {!item.read ? (
                           <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: "var(--color-brand-blue)" }} />
@@ -776,6 +781,7 @@ function OverviewChip({
   return (
     <Link
       href={href}
+      prefetch={false}
       data-accent={done ? "green" : "amber"}
       className="flex flex-col items-center gap-1.5 rounded-[13px] border px-4 py-3 transition-transform hover:-translate-y-0.5"
       style={{ borderColor: "var(--tone)", background: "var(--tone-soft)" }}
@@ -815,6 +821,7 @@ function MentorQuickLinks({ enabledModules }: { enabledModules: NavItem[] }) {
             <Link
               key={mod.href}
               href={mod.href}
+              prefetch={false}
               data-accent={tone}
               className="inset-panel flex flex-col gap-2 p-3 transition-colors hover:border-[var(--tone)]"
             >
@@ -1400,28 +1407,28 @@ async function StudentDashboard({
           }}
         >
           {showAttendance ? (
-            <Link href="/attendance" className="flex flex-col items-center justify-center text-center">
+            <Link href="/attendance" prefetch={false} className="flex flex-col items-center justify-center text-center">
               <span className="text-[10px] font-bold uppercase tracking-wider text-green-500 truncate w-full">Attendance</span>
               <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{data.attendance.rate}%</span>
               <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">30 days</span>
             </Link>
           ) : null}
           {showWorklog ? (
-            <Link href="/worklog" className="flex flex-col items-center justify-center text-center border-l first:border-l-0 border-[var(--line-soft)]">
+            <Link href="/worklog" prefetch={false} className="flex flex-col items-center justify-center text-center border-l first:border-l-0 border-[var(--line-soft)]">
               <span className="text-[10px] font-bold uppercase tracking-wider text-blue-500 truncate w-full">Worklog</span>
               <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{data.worklog.thisWeek}<span className="text-[10px] font-semibold text-[var(--text-muted)] ml-0.5">/6</span></span>
               <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">This week</span>
             </Link>
           ) : null}
           {rewardsStatHref ? (
-            <Link href={rewardsStatHref} className="flex flex-col items-center justify-center text-center border-l first:border-l-0 border-[var(--line-soft)]">
+            <Link href={rewardsStatHref} prefetch={false} className="flex flex-col items-center justify-center text-center border-l first:border-l-0 border-[var(--line-soft)]">
               <span className="text-[10px] font-bold uppercase tracking-wider text-amber-500 truncate w-full">Rewards</span>
               <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{formatRewardPercent(user.rewardPoints)}</span>
               <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">{data.rank ? `#${data.rank.position}` : "Rank"}</span>
             </Link>
           ) : null}
           {showTasks ? (
-            <Link href="/tasks" className="flex flex-col items-center justify-center text-center border-l first:border-l-0 border-[var(--line-soft)]">
+            <Link href="/tasks" prefetch={false} className="flex flex-col items-center justify-center text-center border-l first:border-l-0 border-[var(--line-soft)]">
               <span className="text-[10px] font-bold uppercase tracking-wider text-rose-500 truncate w-full">Tasks</span>
               <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{data.openTaskCount}</span>
               <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">Pending</span>
@@ -1522,6 +1529,7 @@ async function StudentDashboard({
                     <li key={task.id}>
                       <Link
                         href="/tasks"
+                        prefetch={false}
                         className="inset-panel flex items-center gap-3 p-3 transition-colors hover:border-[var(--accent)]"
                       >
                         <span
@@ -1571,7 +1579,7 @@ async function StudentDashboard({
                 <ul className="flex flex-col gap-2.5">
                   {data.notifications.map((item) => (
                     <li key={item.id}>
-                      <Link href="/announcements" className="block rounded-[10px] p-2 -m-2 transition-colors hover:bg-[var(--surface-inset)]">
+                      <Link href="/announcements" prefetch={false} className="block rounded-[10px] p-2 -m-2 transition-colors hover:bg-[var(--surface-inset)]">
                         <span className="flex items-center gap-2">
                           {!item.read ? (
                             <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: "var(--color-brand-blue)" }} />
@@ -1674,6 +1682,7 @@ function TodayChip({
   return (
     <Link
       href={href}
+      prefetch={false}
       data-accent={done ? "green" : "amber"}
       className="flex flex-col items-center gap-1.5 rounded-[13px] border px-4 py-3 transition-transform hover:-translate-y-0.5"
       style={{ borderColor: "var(--tone)", background: "var(--tone-soft)" }}
@@ -1750,6 +1759,7 @@ function StudentQuickLink({
   return (
     <Link
       href={href}
+      prefetch={false}
       data-accent={tone}
       className="inset-panel flex flex-col gap-2 p-3 transition-colors hover:border-[var(--tone)]"
     >

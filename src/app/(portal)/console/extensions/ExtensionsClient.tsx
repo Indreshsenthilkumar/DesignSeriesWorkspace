@@ -147,7 +147,7 @@ export function ExtensionsClient({ requests, filter }: { requests: ExtensionRow[
                   <span className="w-[3px] shrink-0" style={{ background: "var(--tone)" }} />
                   <div className="min-w-0 flex-1 p-3.5">
                     <div className="flex flex-wrap items-start justify-between gap-2">
-                      <Link href={`/console/people/${row.student.id}`} className="min-w-0">
+                      <Link href={`/console/people/${row.student.id}`} prefetch={false} className="min-w-0">
                         <PersonCell
                           name={row.student.name}
                           seed={row.student.id}

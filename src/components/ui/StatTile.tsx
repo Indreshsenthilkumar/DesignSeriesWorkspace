@@ -147,7 +147,7 @@ export function StatTile({
 
   if (href) {
     return (
-      <Link href={href} data-accent={tone} className={classes}>
+      <Link href={href} prefetch={false} data-accent={tone} className={classes}>
         {body}
       </Link>
     );
