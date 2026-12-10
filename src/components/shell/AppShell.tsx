@@ -40,6 +40,7 @@ export function AppShell({
   consoleNav,
   badges,
   today,
+  hasOpenSupportTickets = true,
   children,
 }: {
   user: ShellUser;
@@ -47,6 +48,7 @@ export function AppShell({
   consoleNav: NavItem[];
   badges: NavBadges;
   today: string;
+  hasOpenSupportTickets?: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -130,7 +132,7 @@ export function AppShell({
         </main>
       </div>
 
-      <SupportNotificationListener userRole={user.role} />
+      <SupportNotificationListener userRole={user.role} hasOpenTickets={hasOpenSupportTickets} />
 
       <FlipkartMobileNavBar
         badges={activeBadges}

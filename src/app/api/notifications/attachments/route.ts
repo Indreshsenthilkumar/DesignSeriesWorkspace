@@ -1,3 +1,4 @@
+import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 
 import { audit, fail, handler, ok } from "@/lib/api";
@@ -72,6 +73,7 @@ export const POST = handler(async (request: Request) => {
     sizeBytes: created.sizeBytes,
   });
 
+  revalidateTag("notifications", { expire: 0 });
   return ok(created, 201);
 });
 

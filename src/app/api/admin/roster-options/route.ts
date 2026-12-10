@@ -1,3 +1,4 @@
+import { revalidateTag } from "next/cache";
 import { z } from "zod";
 import { handler, ok, fail, audit } from "@/lib/api";
 import { requireApiPermission } from "@/lib/auth";
@@ -143,7 +144,7 @@ export const POST = handler(async (request: Request) => {
   });
 
   await audit(admin.id, "ROSTER_OPTION_CREATE", "RosterOption", created.id, { category, value });
-
+  revalidateTag("roster-options", { expire: 0 });
   return ok(created);
 });
 
@@ -192,6 +193,7 @@ export const PUT = handler(async (request: Request) => {
     propagated: propagateToUsers,
   });
 
+  revalidateTag("roster-options", { expire: 0 });
   return ok(updated);
 });
 
@@ -218,5 +220,6 @@ export const DELETE = handler(async (request: Request) => {
     value: current.value,
   });
 
+  revalidateTag("roster-options", { expire: 0 });
   return ok({ id, deleted: true });
 });

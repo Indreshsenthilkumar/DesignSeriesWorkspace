@@ -60,6 +60,12 @@ export function CheckInClient({
   const [checkoutExts, setCheckoutExts] = useState<Record<string, CheckoutExtInfo>>(
     initialCheckoutExtensions
   );
+  useEffect(() => {
+    setRecords(initialRecords);
+  }, [initialRecords]);
+  useEffect(() => {
+    setCheckoutExts(initialCheckoutExtensions);
+  }, [initialCheckoutExtensions]);
   const [afterCutoff, setAfterCutoff] = useState<boolean>(initialAfterCutoff);
   const [extDialogDate, setExtDialogDate] = useState<string | null>(null);
   const [calMonth, setCalMonth] = useState(() => today.slice(0, 7));

@@ -1,3 +1,4 @@
+import { revalidateTag } from "next/cache";
 import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
@@ -197,6 +198,7 @@ export const POST = handler(async (request: Request) => {
     targets,
   });
 
+  revalidateTag("notifications", { expire: 0 });
   return ok(notification, 201);
 });
 
@@ -249,6 +251,7 @@ export const PUT = handler(async (request: Request) => {
     targets,
   });
 
+  revalidateTag("notifications", { expire: 0 });
   return ok(updated);
 });
 
@@ -295,5 +298,6 @@ export const DELETE = handler(async (request: Request) => {
   await prisma.notification.delete({ where: { id } });
   await audit(author.id, "NOTIFICATION_DELETE", "Notification", id);
 
+  revalidateTag("notifications", { expire: 0 });
   return ok({ deleted: id });
 });

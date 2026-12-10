@@ -12,8 +12,9 @@ export async function GET(request: Request) {
   }
 
   const url = new URL(request.url);
-  const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || url.host;
-  const proto = request.headers.get("x-forwarded-proto") || (host.includes("localhost") || host.includes("127.0.0.1") ? "http" : "https");
+  const rawHost = request.headers.get("x-forwarded-host") || request.headers.get("host") || url.host;
+  const host = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : url.host;
+  const proto = request.headers.get("x-forwarded-proto") === "http" || host.includes("localhost") || host.includes("127.0.0.1") ? "http" : "https";
   const origin = `${proto}://${host}`;
   const redirectUri = `${origin}/api/auth/callback/google`;
 

@@ -3,13 +3,11 @@ import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
 
-const DEFAULT_PASSWORD = process.env.SEED_DEFAULT_PASSWORD ?? "designseries@2026";
-
 async function main() {
   console.log("🌱 Initializing clean production database on Neon...");
 
-  const adminPasswordHash = await bcrypt.hash(DEFAULT_PASSWORD, 10);
-  const superAdminRollHash = await bcrypt.hash("20354", 10);
+  const superAdminPasswordHash = await bcrypt.hash("20354", 10);
+  const adminPasswordHash = await bcrypt.hash("ADMIN01", 10);
 
   // 1. Super Admin Account
   const superAdminEmail = "do20354@bitsathy.ac.in";
@@ -25,7 +23,7 @@ async function main() {
       mentorName: "Director",
       role: "SUPER_ADMIN",
       systemStatus: "ACTIVE",
-      passwordHash: adminPasswordHash,
+      passwordHash: superAdminPasswordHash,
       mustChangePassword: false,
       permUserManagement: true,
       permScanStudentQr: true,
@@ -50,7 +48,7 @@ async function main() {
       mentorName: "Director",
       role: "SUPER_ADMIN",
       systemStatus: "ACTIVE",
-      passwordHash: adminPasswordHash,
+      passwordHash: superAdminPasswordHash,
       mustChangePassword: false,
       permUserManagement: true,
       permScanStudentQr: true,
@@ -120,8 +118,8 @@ async function main() {
   });
 
   console.log("✅ Clean seed complete. Admin accounts configured:");
-  console.log("   • Super Admin: do20354@bitsathy.ac.in (Roll: 20354 / Pwd: designseries@2026 or 20354)");
-  console.log("   • Admin:       admin@bitsathy.ac.in   (Roll: ADMIN01 / Pwd: designseries@2026 or ADMIN01)");
+  console.log("   • Super Admin: do20354@bitsathy.ac.in (Initial password: reg no 20354)");
+  console.log("   • Admin:       admin@bitsathy.ac.in   (Initial password: reg no ADMIN01)");
 }
 
 main()

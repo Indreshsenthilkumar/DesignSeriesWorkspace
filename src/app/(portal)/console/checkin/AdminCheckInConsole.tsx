@@ -82,6 +82,12 @@ export function AdminCheckInConsole({
   // Roster state (People-page UI pattern)
   const [rosterDate, setRosterDate] = useState(today);
   const [rows, setRows] = useState<AdminCheckInRosterRow[]>(initialRows);
+  useEffect(() => {
+    setSessions(initialSessions);
+  }, [initialSessions]);
+  useEffect(() => {
+    setRows(initialRows);
+  }, [initialRows]);
   const [loadingRoster, setLoadingRoster] = useState(false);
   const [search, setSearch] = useState("");
   const [domainFilter, setDomainFilter] = useState("ALL");

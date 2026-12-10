@@ -1,3 +1,4 @@
+import { revalidateTag } from "next/cache";
 import { z } from "zod";
 import { audit, fail, handler, ok } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
@@ -89,6 +90,7 @@ export const PUT = handler(async (request: Request) => {
     },
   });
 
+  revalidateTag("reward-policy", { expire: 0 });
   const recalc = await recalculateAllRewardScores(admin.id);
 
   await audit(admin.id, "REWARD_YEAR_CONFIG_UPDATE", "RewardYearConfig", config.id, {
@@ -123,6 +125,7 @@ export const DELETE = handler(async (request: Request) => {
     where: { policyId, year },
   });
 
+  revalidateTag("reward-policy", { expire: 0 });
   const recalc = await recalculateAllRewardScores(admin.id);
 
   await audit(admin.id, "REWARD_YEAR_CONFIG_RESET", "RewardYearConfig", year, {

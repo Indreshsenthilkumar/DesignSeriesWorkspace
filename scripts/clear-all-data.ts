@@ -71,8 +71,9 @@ async function main() {
     },
   });
 
-  // 3. Ensure Super Admin and Admin accounts exist with valid password hashes
-  const adminPasswordHash = await bcrypt.hash("designseries@2026", 10);
+  // 3. Ensure Super Admin and Admin accounts exist with reg-number password hashes
+  const superAdminPasswordHash = await bcrypt.hash("20354", 10);
+  const adminPasswordHash = await bcrypt.hash("ADMIN01", 10);
 
   const superAdminEmail = "do20354@bitsathy.ac.in";
   await prisma.user.upsert({
@@ -87,7 +88,7 @@ async function main() {
       mentorName: "Director",
       role: "SUPER_ADMIN",
       systemStatus: "ACTIVE",
-      passwordHash: adminPasswordHash,
+      passwordHash: superAdminPasswordHash,
       mustChangePassword: false,
       permUserManagement: true,
       permScanStudentQr: true,
@@ -112,7 +113,7 @@ async function main() {
       mentorName: "Director",
       role: "SUPER_ADMIN",
       systemStatus: "ACTIVE",
-      passwordHash: adminPasswordHash,
+      passwordHash: superAdminPasswordHash,
       mustChangePassword: false,
       permUserManagement: true,
       permScanStudentQr: true,
@@ -179,41 +180,6 @@ async function main() {
       permActivityApproval: true,
     },
   });
-
-  // Optional: clear Google Sheets if credentials are present
-  if (process.env.GOOGLE_SPREADSHEET_ID) {
-    try {
-      const { getSheetsClient } = await import("../src/lib/google-sheets");
-      const sheets = getSheetsClient();
-      const sheetTabs = [
-        "Attendance",
-        "Worklogs",
-        "Tasks",
-        "ActivityPasses",
-        "Notifications",
-        "NotificationReads",
-        "Notes",
-        "LinkedinPosts",
-        "RewardEntries",
-        "ExtensionRequests",
-        "AuditLogs",
-        "LeaveRequests",
-      ];
-      for (const tab of sheetTabs) {
-        try {
-          await sheets.spreadsheets.values.clear({
-            spreadsheetId: process.env.GOOGLE_SPREADSHEET_ID,
-            range: `${tab}!A2:Z`,
-          });
-        } catch (e) {
-          // ignore if tab doesn't exist
-        }
-      }
-      console.log("Cleared Google Sheets transaction tabs.");
-    } catch (e) {
-      console.log("Skipping Google Sheets cleanup (not configured or offline).");
-    }
-  }
 
   const remainingUsers = await prisma.user.count();
   const remainingAttendance = await prisma.attendance.count();

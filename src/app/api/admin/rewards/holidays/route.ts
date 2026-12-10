@@ -1,3 +1,4 @@
+import { revalidateTag } from "next/cache";
 import { z } from "zod";
 import { audit, fail, handler, ok } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
@@ -124,6 +125,7 @@ export const POST = handler(async (request: Request) => {
     targetUserCount: cleanUsers.length,
   });
 
+  revalidateTag("holidays", { expire: 0 });
   await recalculateAllRewardScores(admin.id).catch(() => {});
 
   return ok({ holiday: createdOrUpdated[0], holidays: createdOrUpdated });
@@ -153,6 +155,7 @@ export const DELETE = handler(async (request: Request) => {
     title: deleted.title,
   });
 
+  revalidateTag("holidays", { expire: 0 });
   await recalculateAllRewardScores(admin.id).catch(() => {});
 
   return ok({ deleted });

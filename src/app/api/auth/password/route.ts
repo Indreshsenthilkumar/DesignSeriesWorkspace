@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
-import { hashPassword, requireApiUser, verifyPassword } from "@/lib/auth";
+import { createSession, hashPassword, requireApiUser, verifyPassword } from "@/lib/auth";
 import { parseUserAgent } from "@/lib/device";
 import { prisma } from "@/lib/prisma";
 
@@ -27,10 +27,18 @@ export const POST = handler(async (request: Request) => {
 
   const record = await prisma.user.findUniqueOrThrow({
     where: { id: user.id },
-    select: { passwordHash: true },
+    select: { passwordHash: true, role: true, rollNo: true, mustChangePassword: true },
   });
 
-  if (!(await verifyPassword(currentPassword, record.passwordHash))) {
+  const matchesHash = await verifyPassword(currentPassword, record.passwordHash);
+  const matchesOnboardingRoll =
+    !matchesHash &&
+    record.role === "STUDENT" &&
+    record.mustChangePassword === true &&
+    Boolean(record.rollNo) &&
+    currentPassword.trim().toUpperCase() === record.rollNo.trim().toUpperCase();
+
+  if (!matchesHash && !matchesOnboardingRoll) {
     return fail("Your current password is not right.", 401);
   }
 
@@ -38,9 +46,23 @@ export const POST = handler(async (request: Request) => {
     return fail("Choose a password you have not used before.", 422);
   }
 
-  await prisma.user.update({
+  const updated = await prisma.user.update({
     where: { id: user.id },
-    data: { passwordHash: await hashPassword(newPassword), mustChangePassword: false },
+    data: {
+      passwordHash: await hashPassword(newPassword),
+      mustChangePassword: false,
+      tokenVersion: { increment: 1 },
+    },
+    select: { tokenVersion: true },
+  });
+
+  // Keep the current browser signed in with the new tokenVersion while invalidating all prior sessions
+  await createSession({
+    sub: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    tv: updated.tokenVersion,
   });
 
   await audit(user.id, "PASSWORD_CHANGE", "User", user.id, {

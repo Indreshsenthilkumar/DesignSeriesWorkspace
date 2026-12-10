@@ -34,18 +34,16 @@ export const POST = handler(async (request: Request) => {
       data: updateData,
     });
 
-    for (const ticketId of data.ticketIds) {
-      await prisma.ticketActivity.create({
-        data: {
-          ticketId,
-          actorId: user.id,
-          actorName: user.name,
-          action: "STATUS_CHANGE",
-          toStatus: data.status,
-          meta: `Bulk status update to ${data.status} by ${user.name}`,
-        },
-      });
-    }
+    await prisma.ticketActivity.createMany({
+      data: data.ticketIds.map((ticketId) => ({
+        ticketId,
+        actorId: user.id,
+        actorName: user.name,
+        action: "STATUS_CHANGE",
+        toStatus: data.status!,
+        meta: `Bulk status update to ${data.status} by ${user.name}`,
+      })),
+    });
 
     return ok({ updated: data.ticketIds.length });
   }
@@ -65,17 +63,15 @@ export const POST = handler(async (request: Request) => {
       },
     });
 
-    for (const ticketId of data.ticketIds) {
-      await prisma.ticketActivity.create({
-        data: {
-          ticketId,
-          actorId: user.id,
-          actorName: user.name,
-          action: "ASSIGNED",
-          meta: `Bulk assigned to ${assigneeName} by ${user.name}`,
-        },
-      });
-    }
+    await prisma.ticketActivity.createMany({
+      data: data.ticketIds.map((ticketId) => ({
+        ticketId,
+        actorId: user.id,
+        actorName: user.name,
+        action: "ASSIGNED",
+        meta: `Bulk assigned to ${assigneeName} by ${user.name}`,
+      })),
+    });
 
     return ok({ updated: data.ticketIds.length });
   }

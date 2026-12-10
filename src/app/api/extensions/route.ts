@@ -6,7 +6,7 @@ import { computeDurationMinutes } from "@/lib/checkin";
 import { CHECKOUT_CUTOFF_MINUTES, WORKLOG_CUTOFF_MINUTES } from "@/lib/constants";
 import { minutesSinceMidnight, toDayKey } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
-import { calculateUserRewardScore } from "@/lib/rewards-engine";
+import { markUserRewardDirtyOp } from "@/lib/rewards-engine";
 
 /**
  * Extension requests — the escape hatch for locked worklogs (after 8:00 PM IST)
@@ -128,11 +128,6 @@ export const PATCH = handler(async (request: Request) => {
   }
 
   const now = new Date();
-  await prisma.extensionRequest.update({
-    where: { id },
-    data: { status, remark, reviewerId: reviewer.id, reviewedAt: now },
-  });
-
   let markedCheckedOut = false;
 
   if (status === "APPROVED" && found.type === "CHECKOUT") {
@@ -140,27 +135,61 @@ export const PATCH = handler(async (request: Request) => {
       where: { userId_date: { userId: found.userId, date: found.date } },
     });
 
-    if (existingCheckIn && !existingCheckIn.checkOutAt) {
-      const today = toDayKey();
-      const checkOutAt =
-        found.date === today ? now : new Date(`${found.date}T16:45:00+05:30`);
-      const totalMinutes = existingCheckIn.checkInAt
-        ? computeDurationMinutes(existingCheckIn.checkInAt, checkOutAt)
-        : null;
+    const canMarkCheckOut = Boolean(existingCheckIn && !existingCheckIn.checkOutAt);
+    const today = toDayKey();
+    const checkOutAt =
+      found.date === today ? now : new Date(`${found.date}T16:45:00+05:30`);
+    const totalMinutes = existingCheckIn?.checkInAt
+      ? computeDurationMinutes(existingCheckIn.checkInAt, checkOutAt)
+      : null;
 
-      await prisma.checkInRecord.update({
-        where: { id: existingCheckIn.id },
-        data: {
-          checkOutAt,
-          totalMinutes,
-          status: "CHECKED_OUT",
-          checkoutViaExtension: true,
-          checkoutOverrideNote: `Checked out via approved extension (${reviewer.name})`,
-        },
-      });
-      markedCheckedOut = true;
+    const results = await prisma.$transaction([
+      prisma.extensionRequest.updateMany({
+        where: { id, status: "PENDING" },
+        data: { status, remark, reviewerId: reviewer.id, reviewedAt: now },
+      }),
+      ...(canMarkCheckOut && existingCheckIn
+        ? [
+            prisma.checkInRecord.updateMany({
+              where: { id: existingCheckIn.id, checkOutAt: null },
+              data: {
+                checkOutAt,
+                totalMinutes,
+                status: "CHECKED_OUT",
+                checkoutViaExtension: true,
+                checkoutOverrideNote: `Checked out via approved extension (${reviewer.name})`,
+              },
+            }),
+          ]
+        : []),
+      markUserRewardDirtyOp(found.userId),
+    ]);
+    if (results[0].count === 0) {
+      return fail("This request was already reviewed.", 409);
     }
+    markedCheckedOut = canMarkCheckOut && Number((results[1] as { count?: number } | undefined)?.count ?? 0) > 0;
+  } else if (status === "APPROVED") {
+    const [updated] = await prisma.$transaction([
+      prisma.extensionRequest.updateMany({
+        where: { id, status: "PENDING" },
+        data: { status, remark, reviewerId: reviewer.id, reviewedAt: now },
+      }),
+      markUserRewardDirtyOp(found.userId),
+    ]);
+    if (updated.count === 0) {
+      return fail("This request was already reviewed.", 409);
+    }
+  } else {
+    const updated = await prisma.extensionRequest.updateMany({
+      where: { id, status: "PENDING" },
+      data: { status, remark, reviewerId: reviewer.id, reviewedAt: now },
+    });
+    if (updated.count === 0) {
+      return fail("This request was already reviewed.", 409);
+    }
+  }
 
+  if (status === "APPROVED" && found.type === "CHECKOUT") {
     try {
       await prisma.notification.create({
         data: {
@@ -176,8 +205,6 @@ export const PATCH = handler(async (request: Request) => {
     } catch {
       /* do not block extension decision on notification error */
     }
-
-    await calculateUserRewardScore(found.userId, { persist: true }).catch(() => {});
   }
 
   await audit(reviewer.id, `EXTENSION_${status}`, "ExtensionRequest", id, {

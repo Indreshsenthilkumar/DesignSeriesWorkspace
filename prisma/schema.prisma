@@ -26,6 +26,7 @@ model User {
   systemStatus         String             @default("ACTIVE")
   passwordHash         String
   mustChangePassword   Boolean            @default(true)
+  tokenVersion         Int                @default(1)
   lastLoginAt          DateTime?
   permOverview         Boolean            @default(false)
   permLeaveRequests    Boolean            @default(false)
@@ -44,6 +45,9 @@ model User {
   portalNavDisabled    String             @default("")
   rewardPoints         Float              @default(100)
   rewardPointsEnabled  Boolean            @default(true)
+  rewardDirty          Boolean            @default(false)
+  rewardVersion        Int                @default(0)
+  rewardSyncedVersion  Int                @default(0)
   avatarSeed           Int                @default(0)
   createdAt            DateTime           @default(now())
   updatedAt            DateTime           @updatedAt
@@ -83,6 +87,8 @@ model User {
   @@index([year])
   @@index([domain])
   @@index([mentorName])
+  @@index([systemStatus, role, rewardPoints])
+  @@index([rewardDirty])
 }
 
 model Attendance {
@@ -241,6 +247,7 @@ model NotificationRead {
   notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
 
   @@unique([notificationId, userId])
+  @@index([userId])
 }
 
 model Note {
@@ -367,6 +374,8 @@ model AuditLog {
 
   @@index([createdAt])
   @@index([entity])
+  @@index([actorId])
+  @@index([entityId])
 }
 
 model LeaveRequest {
@@ -663,6 +672,7 @@ model RewardTransaction {
 
   @@unique([userId, ruleCode, entityId])
   @@index([userId, createdAt])
+  @@index([userId, isManual])
   @@index([category])
   @@index([ruleCode])
   @@index([createdAt])

@@ -38,7 +38,8 @@ import {
 import { doesHolidayApplyToUser } from "@/lib/holidays";
 import { WEEKLY_LINKEDIN_TARGET } from "@/lib/linkedin";
 import { getPsSlotDisplayState, splitCourseAndLevel } from "@/lib/ps-slot";
-import { studentDashboard, visibleNotifications } from "@/lib/queries";
+import { getCachedTodayHolidays, studentDashboard, visibleNotifications } from "@/lib/queries";
+import { getPortalBadgeSnapshot } from "@/lib/badge-tracking";
 import { shortYear, truncate } from "@/lib/utils";
 import { can, canOpenConsole, isAdminLike, type PermissionSubject } from "@/lib/permissions";
 import { consoleNavFor, firstEnabledPortalHref, isPortalModuleEnabled, type NavItem } from "@/lib/nav";
@@ -113,86 +114,86 @@ async function MentorDashboard({
   ] = await Promise.all([
     hasLeaveRequests
       ? prisma.leaveRequest.findMany({
-          orderBy: { createdAt: "desc" },
-          include: {
-            user: {
-              select: { id: true, name: true, rollNo: true, department: true, year: true, mentorName: true, mobile: true },
-            },
-            reviewer: { select: { id: true, name: true, role: true } },
+        orderBy: { createdAt: "desc" },
+        include: {
+          user: {
+            select: { id: true, name: true, rollNo: true, department: true, year: true, mentorName: true, mobile: true },
           },
-          take: 50,
-        })
+          reviewer: { select: { id: true, name: true, role: true } },
+        },
+        take: 50,
+      })
       : Promise.resolve([]),
     hasTasks
       ? Promise.all([
-          prisma.task.findMany({
-            where: {
-              OR: [{ authorId: user.id }, { assignee: { domain: user.domain } }],
-            },
-            orderBy: [{ status: "asc" }, { dueDate: "asc" }, { createdAt: "desc" }],
-            take: 6,
-            select: {
-              id: true,
-              title: true,
-              description: true,
-              status: true,
-              priority: true,
-              dueDate: true,
-              points: true,
-              assignee: { select: { id: true, name: true, rollNo: true, domain: true } },
-              author: { select: { name: true } },
-            },
-          }),
-          prisma.task.count({
-            where: {
-              OR: [{ authorId: user.id }, { assignee: { domain: user.domain } }],
-              status: { notIn: ["DONE"] },
-            },
-          }),
-          prisma.task.count({
-            where: {
-              OR: [{ authorId: user.id }, { assignee: { domain: user.domain } }],
-              status: "SUBMITTED",
-            },
-          }),
-        ])
+        prisma.task.findMany({
+          where: {
+            OR: [{ authorId: user.id }, { assignee: { domain: user.domain } }],
+          },
+          orderBy: [{ status: "asc" }, { dueDate: "asc" }, { createdAt: "desc" }],
+          take: 6,
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            status: true,
+            priority: true,
+            dueDate: true,
+            points: true,
+            assignee: { select: { id: true, name: true, rollNo: true, domain: true } },
+            author: { select: { name: true } },
+          },
+        }),
+        prisma.task.count({
+          where: {
+            OR: [{ authorId: user.id }, { assignee: { domain: user.domain } }],
+            status: { notIn: ["DONE"] },
+          },
+        }),
+        prisma.task.count({
+          where: {
+            OR: [{ authorId: user.id }, { assignee: { domain: user.domain } }],
+            status: "SUBMITTED",
+          },
+        }),
+      ])
       : Promise.resolve([[], 0, 0] as const),
     hasWorklogs
       ? Promise.all([
-          prisma.worklog.findMany({
-            where: { status: "SUBMITTED" },
-            orderBy: { date: "desc" },
-            take: 5,
-            select: {
-              id: true,
-              date: true,
-              s1: true,
-              user: { select: { id: true, name: true, rollNo: true, domain: true } },
-            },
-          }),
-          prisma.worklog.count({ where: { status: "SUBMITTED" } }),
-          prisma.worklog.count({ where: { status: "FLAGGED" } }),
-        ])
+        prisma.worklog.findMany({
+          where: { status: "SUBMITTED" },
+          orderBy: { date: "desc" },
+          take: 5,
+          select: {
+            id: true,
+            date: true,
+            s1: true,
+            user: { select: { id: true, name: true, rollNo: true, domain: true } },
+          },
+        }),
+        prisma.worklog.count({ where: { status: "SUBMITTED" } }),
+        prisma.worklog.count({ where: { status: "FLAGGED" } }),
+      ])
       : Promise.resolve([[], 0, 0] as const),
     hasPasses
       ? Promise.all([
-          prisma.activityPass.findMany({
-            where: { status: { not: "CANCELLED" } },
-            orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-            take: 5,
-            select: {
-              id: true,
-              date: true,
-              fromTime: true,
-              toTime: true,
-              destination: true,
-              status: true,
-              createdAt: true,
-              user: { select: { id: true, name: true, rollNo: true } },
-            },
-          }),
-          prisma.activityPass.count({ where: { status: { not: "CANCELLED" } } }),
-        ])
+        prisma.activityPass.findMany({
+          where: { status: { not: "CANCELLED" } },
+          orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+          take: 5,
+          select: {
+            id: true,
+            date: true,
+            fromTime: true,
+            toTime: true,
+            destination: true,
+            status: true,
+            createdAt: true,
+            user: { select: { id: true, name: true, rollNo: true } },
+          },
+        }),
+        prisma.activityPass.count({ where: { status: { not: "CANCELLED" } } }),
+      ])
       : Promise.resolve([[], 0] as const),
     visibleNotifications(user),
     hasAttendance
@@ -200,8 +201,8 @@ async function MentorDashboard({
       : Promise.resolve(0),
     hasUsers
       ? prisma.user.count({
-          where: { role: { in: ["STUDENT", "STUDENT_ADMIN"] }, systemStatus: "ACTIVE" },
-        })
+        where: { role: { in: ["STUDENT", "STUDENT_ADMIN"] }, systemStatus: "ACTIVE" },
+      })
       : Promise.resolve(0),
   ]);
 
@@ -856,17 +857,17 @@ async function StudentDashboard({
   const weekSat = endOfSundayWeek(today);
   const twoDaysAgo = new Date(Date.now() - 48 * 3600 * 1000);
   const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000);
+  const defaultThreshold = user.lastLoginAt ? new Date(user.lastLoginAt) : user.createdAt;
 
   const [
     data,
     userApprovedLeaves,
     todayCheckIn,
     todayHolidays,
-    approvedExtensions,
-    pendingCheckoutExt,
+    extensionRows,
     recentDeductions,
     thisWeekLinkedinCount,
-    flaggedLinkedinCount,
+    badgeSnap,
     activePassesAll,
     recentTickets,
   ] = await Promise.all([
@@ -897,26 +898,15 @@ async function StudentDashboard({
         checkoutOverride: true,
       },
     }),
-    prisma.scheduledHoliday.findMany({
-      where: { date: today },
-      select: {
-        date: true,
-        title: true,
-        targetType: true,
-        targetYears: true,
-        targetDomains: true,
-        targetUserIds: true,
-      },
-    }),
+    getCachedTodayHolidays(today),
     prisma.extensionRequest.findMany({
-      where: { userId: user.id, status: "APPROVED" },
+      where: {
+        userId: user.id,
+        OR: [{ status: "APPROVED" }, { date: today, type: "CHECKOUT" }],
+      },
       orderBy: { reviewedAt: "desc" },
-      take: 10,
-      select: { id: true, date: true, type: true, reviewedAt: true },
-    }),
-    prisma.extensionRequest.findUnique({
-      where: { userId_date_type: { userId: user.id, date: today, type: "CHECKOUT" } },
-      select: { status: true },
+      take: 15,
+      select: { id: true, date: true, type: true, status: true, reviewedAt: true },
     }),
     prisma.rewardTransaction.findMany({
       where: {
@@ -935,16 +925,14 @@ async function StudentDashboard({
         reviewStatus: { not: "FLAGGED" },
       },
     }),
-    prisma.linkedinPost.count({
-      where: { userId: user.id, verified: false, reviewStatus: "FLAGGED" },
-    }),
+    getPortalBadgeSnapshot(user.id, defaultThreshold.getTime()),
     prisma.activityPass.findMany({
       where: {
         userId: user.id,
         status: { in: ["BOOKED", "APPROVED"] },
       },
-      orderBy: [{ date: "asc" }, { fromTime: "asc" }],
-      take: 20,
+      orderBy: [{ date: "desc" }, { fromTime: "desc" }],
+      take: 40,
       select: { id: true, date: true, fromTime: true, toTime: true, destination: true, status: true },
     }),
     prisma.supportTicket.findMany({
@@ -964,6 +952,12 @@ async function StudentDashboard({
       },
     }),
   ]);
+  const approvedExtensions = extensionRows
+    .filter((e) => e.status === "APPROVED")
+    .slice(0, 10);
+  const pendingCheckoutExt =
+    extensionRows.find((e) => e.date === today && e.type === "CHECKOUT") ?? null;
+  const flaggedLinkedinCount = badgeSnap.flaggedLinkedinPosts;
 
   // Check which approved WORKLOG extension dates already have a logged worklog
   const worklogExtDates = approvedExtensions
@@ -972,9 +966,9 @@ async function StudentDashboard({
   const existingExtWorklogs =
     worklogExtDates.length > 0
       ? await prisma.worklog.findMany({
-          where: { userId: user.id, date: { in: worklogExtDates } },
-          select: { date: true },
-        })
+        where: { userId: user.id, date: { in: worklogExtDates } },
+        select: { date: true },
+      })
       : [];
   const loggedExtWorklogDates = new Set(existingExtWorklogs.map((w) => w.date));
 
@@ -1011,10 +1005,10 @@ async function StudentDashboard({
   const checkInDetail = todayCheckIn?.checkOutAt
     ? `${formatDurationMinutes(todayCheckIn.totalMinutes)} · Out`
     : todayCheckIn?.checkInAt
-    ? `In ${formatIstTime(todayCheckIn.checkInAt)}`
-    : todayCheckIn?.checkoutOverride
-    ? "Scan Check-Out"
-    : "Tap to scan QR";
+      ? `In ${formatIstTime(todayCheckIn.checkInAt)}`
+      : todayCheckIn?.checkoutOverride
+        ? "Scan Check-Out"
+        : "Tap to scan QR";
 
   // ── Smart Action Center reminders & status updates ────────────────────────
   const smartActionItems: SmartActionItem[] = [];
@@ -1244,8 +1238,8 @@ async function StudentDashboard({
   // 10. Approved Extension Update (unlogged Worklog ext OR recent Check-Out ext)
   const pendingUnloggedWorklogExt = showWorklog
     ? approvedExtensions.find(
-        (e) => (e.type || "WORKLOG") === "WORKLOG" && !loggedExtWorklogDates.has(e.date)
-      )
+      (e) => (e.type || "WORKLOG") === "WORKLOG" && !loggedExtWorklogDates.has(e.date)
+    )
     : undefined;
   if (pendingUnloggedWorklogExt) {
     smartActionItems.push({
@@ -1721,8 +1715,8 @@ function StudentQuickLinks({
     isStaff
       ? { href: "/console", icon: "chart" as const, label: "Admin console", tone: "red" as const }
       : isPortalModuleEnabled(portalNavDisabled, "/leaderboard")
-      ? { href: "/leaderboard", icon: "trophy" as const, label: "Leaderboard", tone: "red" as const }
-      : null,
+        ? { href: "/leaderboard", icon: "trophy" as const, label: "Leaderboard", tone: "red" as const }
+        : null,
   ].filter((x): x is NonNullable<typeof x> => Boolean(x));
 
   if (links.length === 0) return null;

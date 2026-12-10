@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 
 import { PageHeader } from "@/components/shell/PageHeader";
@@ -127,6 +127,9 @@ export function RewardsClient({
 }) {
   const toast = useToast();
   const [summary, setSummary] = useState<UserSummary>(initialSummary);
+  useEffect(() => {
+    setSummary(initialSummary);
+  }, [initialSummary]);
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [typeFilter, setTypeFilter] = useState<"ALL" | "DEDUCTIONS" | "MANUAL">("ALL");
   const [searchQuery, setSearchQuery] = useState("");

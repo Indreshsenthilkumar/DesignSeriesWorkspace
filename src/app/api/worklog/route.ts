@@ -5,7 +5,7 @@ import { requireApiPermission, requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { WORKLOG_CUTOFF_MINUTES } from "@/lib/constants";
 import { minutesSinceMidnight, toDayKey } from "@/lib/dates";
-import { calculateUserRewardScore } from "@/lib/rewards-engine";
+import { markUserRewardDirtyOp } from "@/lib/rewards-engine";
 
 const slot = z.string().trim().max(1200);
 
@@ -84,45 +84,55 @@ export const POST = handler(async (request: Request) => {
     linkedTask = task;
   }
 
-  const worklog = await prisma.worklog.upsert({
-    where: { userId_date: { userId: user.id, date: data.date } },
-    create: {
-      userId: user.id,
-      rollNo: user.rollNo || "",
-      email: user.email || user.id,
-      name: user.name || "",
-      department: user.department || "",
-      year: user.year || "",
-      date: data.date,
-      s1: data.s1,
-      s2: data.s2,
-      s3: data.s3,
-      s4: data.s4,
-      s5: data.s5,
-      taskId,
-      status: "SUBMITTED",
-    },
-    update: {
-      s1: data.s1,
-      s2: data.s2,
-      s3: data.s3,
-      s4: data.s4,
-      s5: data.s5,
-      taskId,
-      // Editing a reviewed log sends it back for review.
-      status: "SUBMITTED",
-      mentorRemark: "",
-      reviewedBy: null,
-      reviewedAt: null,
-    },
-  });
+  const shouldSubmitTask = Boolean(
+    linkedTask && linkedTask.status !== "DONE" && linkedTask.status !== "SUBMITTED"
+  );
 
-  // Automatically move the linked task to SUBMITTED when a worklog is submitted with it.
+  const [worklog] = await prisma.$transaction([
+    prisma.worklog.upsert({
+      where: { userId_date: { userId: user.id, date: data.date } },
+      create: {
+        userId: user.id,
+        rollNo: user.rollNo || "",
+        email: user.email || user.id,
+        name: user.name || "",
+        department: user.department || "",
+        year: user.year || "",
+        date: data.date,
+        s1: data.s1,
+        s2: data.s2,
+        s3: data.s3,
+        s4: data.s4,
+        s5: data.s5,
+        taskId,
+        status: "SUBMITTED",
+      },
+      update: {
+        s1: data.s1,
+        s2: data.s2,
+        s3: data.s3,
+        s4: data.s4,
+        s5: data.s5,
+        taskId,
+        // Editing a reviewed log sends it back for review.
+        status: "SUBMITTED",
+        mentorRemark: "",
+        reviewedBy: null,
+        reviewedAt: null,
+      },
+    }),
+    ...(shouldSubmitTask && linkedTask
+      ? [
+          prisma.task.update({
+            where: { id: linkedTask.id },
+            data: { status: "SUBMITTED" },
+          }),
+        ]
+      : []),
+    markUserRewardDirtyOp(user.id),
+  ]);
+
   if (linkedTask && linkedTask.status !== "DONE" && linkedTask.status !== "SUBMITTED") {
-    await prisma.task.update({
-      where: { id: linkedTask.id },
-      data: { status: "SUBMITTED" },
-    });
     await audit(user.id, "TASK_STATUS", "Task", linkedTask.id, {
       assigneeId: user.id,
       title: linkedTask.title,
@@ -131,9 +141,6 @@ export const POST = handler(async (request: Request) => {
       viaWorklogId: worklog.id,
     });
   }
-
-  // Recalculate reward compliance score (handles cleared missed worklog or extension penalty)
-  await calculateUserRewardScore(user.id, { persist: true }).catch(() => {});
 
   await audit(user.id, existing ? "WORKLOG_UPDATE" : "WORKLOG_CREATE", "Worklog", worklog.id, {
     date: data.date,

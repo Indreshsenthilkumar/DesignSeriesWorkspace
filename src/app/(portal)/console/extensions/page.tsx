@@ -22,7 +22,7 @@ export default async function ExtensionsPage({
     prisma.extensionRequest.findMany({
       where: status === "ALL" ? {} : { status },
       orderBy: status === "PENDING" ? { createdAt: "asc" } : { createdAt: "desc" },
-      take: 120,
+      take: 500,
       select: {
         id: true, date: true, type: true, reason: true, status: true, remark: true, createdAt: true,
         reviewer: { select: { name: true } },

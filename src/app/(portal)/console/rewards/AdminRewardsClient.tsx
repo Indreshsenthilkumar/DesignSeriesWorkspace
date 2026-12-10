@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { PageHeader } from "@/components/shell/PageHeader";
 import { ScheduleHolidaysModal } from "@/components/features/ScheduleHolidaysModal";
@@ -143,6 +143,9 @@ export function AdminRewardsClient({
   void _admin;
   const toast = useToast();
   const [data, setData] = useState<AdminData>(initialData);
+  useEffect(() => {
+    setData(initialData);
+  }, [initialData]);
   const [activeTab, setActiveTab] = useState<
     "students" | "rules" | "holidays" | "transactions"
   >("students");

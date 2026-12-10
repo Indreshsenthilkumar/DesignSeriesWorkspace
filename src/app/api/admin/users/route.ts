@@ -1,3 +1,4 @@
+import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -6,7 +7,7 @@ import { ApiError, hashPassword, requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { PERMISSIONS, ROLES } from "@/lib/constants";
 import { toDayKey } from "@/lib/dates";
-import { can, type PermissionSubject } from "@/lib/permissions";
+import { can, canManageAccountRole, type PermissionSubject } from "@/lib/permissions";
 import { ALL_CATEGORY_KEYS, buildUserDataExport } from "@/lib/user-export";
 import { serializeExportPackage } from "@/lib/user-export-formatters";
 
@@ -66,6 +67,9 @@ export const GET = handler(async (request: Request) => {
   if (!target) {
     return fail("That account does not exist.", 404);
   }
+  if (!canManageAccountRole(admin.role, target.role)) {
+    return fail(`You do not have permission to export ${target.role} accounts.`, 403);
+  }
 
   const pkg = await buildUserDataExport(exportUserId, {
     categories: ALL_CATEGORY_KEYS,
@@ -95,6 +99,13 @@ export const POST = handler(async (request: Request) => {
   const admin = await requireCanManageUsers();
   const { password, ...data } = createSchema.parse(await request.json());
 
+  if (!canManageAccountRole(admin.role, data.role)) {
+    return fail(`Only authorized administrators can create ${data.role} accounts.`, 403);
+  }
+  if (data.permAdminDatabase && admin.role !== "SUPER_ADMIN") {
+    return fail("Only a Super Admin can grant Database permission.", 403);
+  }
+
   const normalizedEmail = data.email.toLowerCase().trim();
   const normalizedRollNo = data.rollNo.toUpperCase().trim();
 
@@ -109,7 +120,7 @@ export const POST = handler(async (request: Request) => {
     return fail("An account already exists with that roll number.", 409);
   }
 
-  const initialPassword = password?.trim() || normalizedRollNo || "designseries@2026";
+  const initialPassword = password?.trim() || normalizedRollNo;
   const user = await prisma.user.create({
     data: {
       ...data,
@@ -142,6 +153,7 @@ export const POST = handler(async (request: Request) => {
   });
 
   await audit(admin.id, "USER_CREATE", "User", user.id, { role: user.role, email: user.email });
+  revalidateTag("roster-options", { expire: 0 });
 
   return ok(user, 201);
 });
@@ -185,6 +197,15 @@ export const PATCH = handler(async (request: Request) => {
     },
   });
   if (!target) return fail("That account no longer exists.", 404);
+  if (!canManageAccountRole(admin.role, target.role)) {
+    return fail(`You do not have permission to modify ${target.role} accounts.`, 403);
+  }
+  if (changes.role !== undefined && !canManageAccountRole(admin.role, changes.role)) {
+    return fail(`You do not have permission to assign the ${changes.role} role.`, 403);
+  }
+  if (changes.permAdminDatabase === true && admin.role !== "SUPER_ADMIN") {
+    return fail("Only a Super Admin can grant Database permission.", 403);
+  }
 
   const data: Record<string, unknown> = { ...changes };
   if (rollNo !== undefined) {
@@ -236,10 +257,12 @@ export const PATCH = handler(async (request: Request) => {
   if (resetPassword) {
     data.passwordHash = await hashPassword(resetPassword);
     data.mustChangePassword = true;
+    data.tokenVersion = { increment: 1 };
     changedFields.push("password");
   }
 
   await prisma.user.update({ where: { id }, data });
+  revalidateTag("roster-options", { expire: 0 });
   await audit(admin.id, "USER_UPDATE", "User", id, {
     initiatedBy: admin.id === id ? "SELF_ADMIN" : "ADMIN",
     actorRole: admin.role,
@@ -278,9 +301,16 @@ export const DELETE = handler(async (request: Request) => {
     select: { id: true, name: true, email: true, rollNo: true, role: true },
   });
   if (!target) return fail("That account no longer exists.", 404);
+  if (!canManageAccountRole(admin.role, target.role)) {
+    return fail(`You do not have permission to suspend or delete ${target.role} accounts.`, 403);
+  }
 
   if (!permanent) {
-    await prisma.user.update({ where: { id }, data: { systemStatus: "SUSPENDED" } });
+    await prisma.user.update({
+      where: { id },
+      data: { systemStatus: "SUSPENDED", tokenVersion: { increment: 1 } },
+    });
+    revalidateTag("roster-options", { expire: 0 });
     await audit(admin.id, "USER_SUSPEND", "User", id);
     return ok({ id, systemStatus: "SUSPENDED" });
   }
@@ -310,6 +340,7 @@ export const DELETE = handler(async (request: Request) => {
     { maxWait: 10000, timeout: 30000 }
   );
 
+  revalidateTag("roster-options", { expire: 0 });
   await audit(admin.id, "USER_DELETE_PERMANENT", "User", id, {
     deletedName: target.name,
     deletedEmail: target.email,

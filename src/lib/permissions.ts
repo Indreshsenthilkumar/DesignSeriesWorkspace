@@ -50,3 +50,19 @@ export function outranks(actor: PermissionSubject, targetRole: string): boolean 
 export function grantedPermissions(user: PermissionSubject): Permission[] {
   return PERMISSIONS.filter((p) => can(user, p));
 }
+
+/**
+ * Enforces strict role hierarchy for user-management mutations and backups:
+ * - SUPER_ADMIN can manage all roles (including SUPER_ADMIN & ADMIN).
+ * - ADMIN can manage STUDENT, MENTOR, STUDENT_ADMIN, ADMIN (never SUPER_ADMIN).
+ * - STUDENT_ADMIN can manage STUDENT & MENTOR (never ADMIN or SUPER_ADMIN).
+ * - MENTOR / delegated permUserManagement can manage STUDENT accounts only.
+ */
+export function canManageAccountRole(actorRole: string, targetRole: string): boolean {
+  if (actorRole === "SUPER_ADMIN") return true;
+  if (targetRole === "SUPER_ADMIN") return false;
+  if (actorRole === "ADMIN") return true;
+  if (targetRole === "ADMIN") return false;
+  if (actorRole === "STUDENT_ADMIN") return targetRole === "STUDENT" || targetRole === "MENTOR" || targetRole === "STUDENT_ADMIN";
+  return targetRole === "STUDENT";
+}

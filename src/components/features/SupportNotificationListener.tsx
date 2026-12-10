@@ -51,8 +51,10 @@ function playNotificationChime() {
 
 export function SupportNotificationListener({
   userRole,
+  hasOpenTickets = true,
 }: {
   userRole: string;
+  hasOpenTickets?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -106,7 +108,7 @@ export function SupportNotificationListener({
   };
 
   useEffect(() => {
-    if (isStaff) return;
+    if (isStaff || !hasOpenTickets) return;
 
     let mounted = true;
     let lastAttemptMs = Date.now();
@@ -198,7 +200,7 @@ export function SupportNotificationListener({
       clearInterval(interval);
       if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
     };
-  }, [isStaff, router]);
+  }, [isStaff, hasOpenTickets, router]);
 
   return (
     <>

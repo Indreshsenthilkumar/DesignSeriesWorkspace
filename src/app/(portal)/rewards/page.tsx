@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { requirePortalModule } from "@/lib/auth";
-import { calculateUserRewardScore, getUserRewardSummary } from "@/lib/rewards-engine";
+import { getUserRewardSummary, syncUserRewardsIfDirty } from "@/lib/rewards-engine";
 import { RewardsClient } from "./RewardsClient";
 
 export const metadata: Metadata = { title: "Reward Points" };
@@ -30,8 +30,13 @@ export default async function RewardsPage() {
     );
   }
 
-  await calculateUserRewardScore(user.id, { persist: true });
-  const initialSummary = await getUserRewardSummary(user.id);
+  let initialSummary;
+  if (user.rewardDirty) {
+    await syncUserRewardsIfDirty(user.id);
+    initialSummary = await getUserRewardSummary(user.id);
+  } else {
+    initialSummary = await getUserRewardSummary(user.id, user);
+  }
 
   return <RewardsClient user={user} initialSummary={initialSummary} />;
 }

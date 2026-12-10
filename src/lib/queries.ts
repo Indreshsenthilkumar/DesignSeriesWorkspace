@@ -1,4 +1,6 @@
 import "server-only";
+import { cache } from "react";
+import { unstable_cache } from "next/cache";
 
 import { prisma } from "./prisma";
 import { ATTENDANCE_HOURS } from "./constants";
@@ -6,6 +8,7 @@ import { doesUserMatchTargets, parseAudienceTargets } from "./notifications";
 import {
   addDays,
   endOfMonth,
+  fromDayKey,
   lastNDays,
   rangeOfDays,
   startOfMonth,
@@ -33,9 +36,32 @@ const NOTIFICATION_SELECT = {
   },
 } as const;
 
+const getCachedRecentNotifications = unstable_cache(
+  async () => {
+    return prisma.notification.findMany({
+      select: NOTIFICATION_SELECT,
+      orderBy: [{ pinned: "desc" }, { createdAt: "desc" }],
+      take: 150,
+    });
+  },
+  ["recent-notifications"],
+  { revalidate: 60, tags: ["notifications"] }
+);
+
+const getUserReadNotificationIds = cache(async (userId: string, key: string) => {
+  const ids = key ? key.split(",") : [];
+  if (ids.length === 0) return new Set<string>();
+  const reads = await prisma.notificationRead.findMany({
+    where: { userId, notificationId: { in: ids } },
+    select: { notificationId: true },
+  });
+  return new Set(reads.map((r) => r.notificationId));
+});
+
 /**
  * Announcements this user is allowed to see: everything addressed to ALL, plus
  * anything matching their year, domain, role, or direct user targeting (including multi-category targets).
+ * Memoized per request via React cache() and shared notifications cached for 60s.
  */
 export async function visibleNotifications(user: {
   id: string;
@@ -43,21 +69,17 @@ export async function visibleNotifications(user: {
   domain: string;
   role: string;
 }) {
-  const candidates = await prisma.notification.findMany({
-    select: NOTIFICATION_SELECT,
-    orderBy: [{ pinned: "desc" }, { createdAt: "desc" }],
-    take: 150,
-  });
+  const candidates = await getCachedRecentNotifications();
 
   const notifications = candidates
+    .map((n) => ({ ...n, createdAt: new Date(n.createdAt) }))
     .filter((n) => doesUserMatchTargets(user, parseAudienceTargets(n)))
     .slice(0, 60);
 
-  const reads = await prisma.notificationRead.findMany({
-    where: { userId: user.id, notificationId: { in: notifications.map((n) => n.id) } },
-    select: { notificationId: true },
-  });
-  const readIds = new Set(reads.map((r) => r.notificationId));
+  const readIds = await getUserReadNotificationIds(
+    user.id,
+    notifications.map((n) => n.id).join(",")
+  );
 
   return notifications.map((n) => ({ ...n, read: readIds.has(n.id) }));
 }
@@ -210,15 +232,11 @@ export async function worklogSummary(userId: string) {
   const weekStart = startOfWeek(today);
   const monthStart = startOfMonth(today);
 
-  const [thisWeek, thisMonth, todayLog, flagged, recent, flaggedRows] = await Promise.all([
-    prisma.worklog.count({ where: { userId, date: { gte: weekStart, lte: today } } }),
-    prisma.worklog.count({ where: { userId, date: { gte: monthStart, lte: today } } }),
-    prisma.worklog.findUnique({ where: { userId_date: { userId, date: today } } }),
-    prisma.worklog.count({ where: { userId, status: "FLAGGED" } }),
+  const [recentUpToToday, flaggedRows] = await Promise.all([
     prisma.worklog.findMany({
-      where: { userId },
+      where: { userId, date: { lte: today } },
       orderBy: { date: "desc" },
-      take: 30,
+      take: 40,
       include: { task: { select: { id: true, title: true } } },
     }),
     prisma.worklog.findMany({
@@ -228,6 +246,16 @@ export async function worklogSummary(userId: string) {
     }),
   ]);
 
+  let thisWeek = 0;
+  let thisMonth = 0;
+  let todayLog: (typeof recentUpToToday)[number] | null = null;
+  for (const row of recentUpToToday) {
+    if (row.date === today) todayLog = row;
+    if (row.date >= weekStart) thisWeek += 1;
+    if (row.date >= monthStart) thisMonth += 1;
+  }
+
+  const recent = recentUpToToday.slice(0, 30);
   const seenIds = new Set(recent.map((r) => r.id));
   const mergedRecent = [...recent];
   for (const row of flaggedRows) {
@@ -235,8 +263,32 @@ export async function worklogSummary(userId: string) {
   }
   mergedRecent.sort((a, b) => b.date.localeCompare(a.date));
 
-  return { thisWeek, thisMonth, todayLog, flagged, recent: mergedRecent };
+  return {
+    thisWeek,
+    thisMonth,
+    todayLog,
+    flagged: flaggedRows.length,
+    recent: mergedRecent,
+  };
 }
+
+export const getCachedTodayHolidays = unstable_cache(
+  async (today: string) => {
+    return prisma.scheduledHoliday.findMany({
+      where: { date: today },
+      select: {
+        date: true,
+        title: true,
+        targetType: true,
+        targetYears: true,
+        targetDomains: true,
+        targetUserIds: true,
+      },
+    });
+  },
+  ["today-holidays"],
+  { revalidate: 60, tags: ["holidays"] }
+);
 
 // ---------------------------------------------------------------------------
 // Dashboard
@@ -247,17 +299,17 @@ export async function studentDashboard(user: {
   year: string;
   domain: string;
   role: string;
+  rewardPoints?: number;
   createdAt: Date;
 }) {
   const today = toDayKey();
 
-  const [attendance, worklog, tasks, passes, notifications, rank] = await Promise.all([
+  const [attendance, worklog, allOpenTasks, passes, notifications, rank] = await Promise.all([
     attendanceSummary(user.id, { days: 30, joinedAt: user.createdAt }),
     worklogSummary(user.id),
     prisma.task.findMany({
       where: { assigneeId: user.id, status: { not: "DONE" } },
       orderBy: [{ status: "asc" }, { dueDate: "asc" }],
-      take: 6,
       select: { id: true, title: true, status: true, priority: true, dueDate: true, points: true },
     }),
     prisma.activityPass.findMany({
@@ -267,12 +319,16 @@ export async function studentDashboard(user: {
       select: { id: true, date: true, fromTime: true, toTime: true, destination: true, status: true, remark: true, passCode: true },
     }),
     visibleNotifications(user),
-    leaderboardRank(user.id),
+    leaderboardRank(
+      user.id,
+      typeof user.rewardPoints === "number"
+        ? { rewardPoints: user.rewardPoints, role: user.role, year: user.year }
+        : undefined
+    ),
   ]);
 
-  const openTaskCount = await prisma.task.count({
-    where: { assigneeId: user.id, status: { notIn: ["DONE"] } },
-  });
+  const tasks = allOpenTasks.slice(0, 6);
+  const openTaskCount = allOpenTasks.length;
 
   return {
     attendance,
@@ -304,33 +360,41 @@ export async function leaderboard(limit = 50, year?: string | null) {
   });
 }
 
-export async function leaderboardRank(userId: string) {
-  const me = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { rewardPoints: true, role: true, year: true },
-  });
+export async function leaderboardRank(
+  userId: string,
+  knownUser?: { rewardPoints: number; role: string; year: string }
+) {
+  const me =
+    knownUser ??
+    (await prisma.user.findUnique({
+      where: { id: userId },
+      select: { rewardPoints: true, role: true, year: true },
+    }));
   if (!me || (me.role !== "STUDENT" && me.role !== "STUDENT_ADMIN")) return null;
 
-  const yearFilter = me.year && me.year.trim() && me.year.trim().toLowerCase() !== "staff" ? { year: me.year.trim() } : {};
+  const yearTrimmed = me.year && me.year.trim() && me.year.trim().toLowerCase() !== "staff" ? me.year.trim() : null;
 
-  const [ahead, total] = await Promise.all([
-    prisma.user.count({
-      where: {
-        role: { in: ["STUDENT", "STUDENT_ADMIN"] },
-        systemStatus: "ACTIVE",
-        ...yearFilter,
-        rewardPoints: { gt: me.rewardPoints },
-      },
-    }),
-    prisma.user.count({
-      where: {
-        role: { in: ["STUDENT", "STUDENT_ADMIN"] },
-        systemStatus: "ACTIVE",
-        ...yearFilter,
-      },
-    }),
-  ]);
+  const rows = yearTrimmed
+    ? await prisma.$queryRaw<Array<{ ahead: number; total: number }>>`
+        SELECT
+          COUNT(*) FILTER (WHERE "rewardPoints" > ${me.rewardPoints})::int AS ahead,
+          COUNT(*)::int AS total
+        FROM "User"
+        WHERE role IN ('STUDENT', 'STUDENT_ADMIN')
+          AND "systemStatus" = 'ACTIVE'
+          AND year = ${yearTrimmed}
+      `
+    : await prisma.$queryRaw<Array<{ ahead: number; total: number }>>`
+        SELECT
+          COUNT(*) FILTER (WHERE "rewardPoints" > ${me.rewardPoints})::int AS ahead,
+          COUNT(*)::int AS total
+        FROM "User"
+        WHERE role IN ('STUDENT', 'STUDENT_ADMIN')
+          AND "systemStatus" = 'ACTIVE'
+      `;
 
+  const ahead = Number(rows[0]?.ahead ?? 0);
+  const total = Number(rows[0]?.total ?? 0);
   return { position: ahead + 1, total, points: me.rewardPoints };
 }
 
@@ -436,7 +500,7 @@ export async function cohortAttendance(
     select: { userId: true, date: true, hour: true, reason: true, status: true },
   });
 
-  const trackedDays = rangeOfDays(from, to).filter((key) => new Date(key).getDay() !== 0);
+  const trackedDays = rangeOfDays(from, to).filter((key) => fromDayKey(key).getDay() !== 0);
   const possible = trackedDays.length * ATTENDANCE_HOURS.length;
 
   const byUser = new Map<string, Map<string, { hours: Set<number>; reason: string; status: string }>>();
@@ -473,8 +537,9 @@ export async function cohortAttendance(
   };
 }
 
-/** Distinct filter values, derived from dynamic RosterOptions and the user database. */
-export async function filterOptions() {
+/** Distinct filter values, derived from dynamic RosterOptions and the user database (cached 120s). */
+export const filterOptions = unstable_cache(
+  async () => {
   const [rosterOptions, userYears, userDomains, userMentors, userRoles, userDepts, staffUsers] = await Promise.all([
     (prisma as any).rosterOption?.findMany
       ? (prisma as any).rosterOption.findMany({ orderBy: [{ order: "asc" }, { value: "asc" }] })
@@ -543,4 +608,7 @@ export async function filterOptions() {
     mentors: mentors.length > 0 ? mentors : ["Dr. Sarah Jenkins - Lead Architect", "Prof. Alex Rivera - Systems & UI", "Elena Rostova - Full Stack Specialist", "Karthik Raman - AI/ML Lead"],
     roles,
   };
-}
+  },
+  ["filter-options"],
+  { revalidate: 120, tags: ["roster-options"] }
+);

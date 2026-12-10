@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
@@ -7,9 +8,20 @@ import { CHECKOUT_CUTOFF_MINUTES } from "@/lib/constants";
 import { minutesSinceMidnight, toDayKey } from "@/lib/dates";
 import { isPortalModuleEnabled } from "@/lib/nav";
 import { prisma } from "@/lib/prisma";
-import { calculateUserRewardScore } from "@/lib/rewards-engine";
+import { markUserRewardDirtyOp } from "@/lib/rewards-engine";
 
 const GRACE_WINDOW_MS = 12_000;
+
+const getCachedActiveQrSessions = unstable_cache(
+  async () => {
+    return prisma.checkInQrSession.findMany({
+      where: { isActive: true },
+      orderBy: { updatedAt: "desc" },
+    });
+  },
+  ["active-checkin-qr"],
+  { revalidate: 5, tags: ["checkin-qr"] }
+);
 
 export const GET = handler(async () => {
   const user = await requireApiUser();
@@ -67,15 +79,30 @@ export const POST = handler(async (request: Request) => {
   const today = toDayKey();
   const now = new Date();
 
-  // Match active today session by current 6-digit code first, else recent rotated code within grace window
-  let qrSession = await prisma.checkInQrSession.findFirst({
-    where: {
-      date: today,
-      isActive: true,
-      token,
-    },
-    orderBy: { updatedAt: "desc" },
-  });
+  // Match active today session via short-lived cache first; fall back to live DB on miss
+  const cachedActive = await getCachedActiveQrSessions();
+  const cutoffTime = now.getTime() - GRACE_WINDOW_MS;
+  let qrSession: Awaited<ReturnType<typeof prisma.checkInQrSession.findFirst>> =
+    cachedActive.find((s) => s.date === today && s.token === token) ??
+    cachedActive.find(
+      (s) =>
+        s.token === token ||
+        (s.previousToken === token &&
+          s.rotatedAt !== null &&
+          new Date(s.rotatedAt).getTime() >= cutoffTime)
+    ) ??
+    null;
+
+  if (!qrSession) {
+    qrSession = await prisma.checkInQrSession.findFirst({
+      where: {
+        date: today,
+        isActive: true,
+        token,
+      },
+      orderBy: { updatedAt: "desc" },
+    });
+  }
 
   if (!qrSession) {
     qrSession = await prisma.checkInQrSession.findFirst({
@@ -85,7 +112,7 @@ export const POST = handler(async (request: Request) => {
           { token },
           {
             previousToken: token,
-            rotatedAt: { gte: new Date(now.getTime() - GRACE_WINDOW_MS) },
+            rotatedAt: { gte: new Date(cutoffTime) },
           },
         ],
       },
@@ -107,47 +134,106 @@ export const POST = handler(async (request: Request) => {
     );
   }
 
-  const existing = await prisma.checkInRecord.findUnique({
-    where: { userId_date: { userId: user.id, date: today } },
-  });
-
   if (qrSession.type === "CHECK_IN") {
-    if (existing?.checkInAt) {
-      return fail(
-        `You already checked in today at ${formatIstTime(existing.checkInAt)}.`,
-        409
-      );
-    }
+    let record = null as Awaited<ReturnType<typeof prisma.checkInRecord.findUnique>>;
+    let auditedInline = false;
 
-    const record = existing
-      ? await prisma.checkInRecord.update({
-          where: { id: existing.id },
+    const claimExisting = async (row: NonNullable<typeof record>) => {
+      const [updated] = await prisma.$transaction([
+        prisma.checkInRecord.updateMany({
+          where: { id: row.id, checkInAt: null },
           data: {
             checkInAt: now,
             checkInQrId: qrSession.id,
-            status: existing.checkOutAt ? "CHECKED_OUT" : "CHECKED_IN",
-            totalMinutes: existing.checkOutAt
-              ? computeDurationMinutes(now, existing.checkOutAt)
+            status: row.checkOutAt ? "CHECKED_OUT" : "CHECKED_IN",
+            totalMinutes: row.checkOutAt
+              ? computeDurationMinutes(now, row.checkOutAt)
               : null,
           },
-        })
-      : await prisma.checkInRecord.create({
+        }),
+        markUserRewardDirtyOp(user.id),
+      ]);
+      if (updated.count === 0) {
+        const latest = await prisma.checkInRecord.findUnique({
+          where: { userId_date: { userId: user.id, date: today } },
+        });
+        return {
+          duplicate: true as const,
+          checkInAt: latest?.checkInAt ?? now,
+          record: null,
+        };
+      }
+      const saved = await prisma.checkInRecord.findUniqueOrThrow({
+        where: { id: row.id },
+      });
+      return { duplicate: false as const, record: saved };
+    };
+
+    const optimisticId = crypto.randomUUID();
+    try {
+      const [created] = await prisma.$transaction([
+        prisma.checkInRecord.create({
           data: {
+            id: optimisticId,
             userId: user.id,
             date: today,
             checkInAt: now,
             checkInQrId: qrSession.id,
             status: "CHECKED_IN",
           },
-        });
+        }),
+        markUserRewardDirtyOp(user.id),
+        prisma.auditLog.create({
+          data: {
+            actorId: user.id,
+            action: "QR_CHECKIN",
+            entity: "CheckInRecord",
+            entityId: optimisticId,
+            meta: JSON.stringify({
+              date: today,
+              qrId: qrSession.id,
+              time: now.toISOString(),
+            }),
+          },
+        }),
+      ]);
+      record = created;
+      auditedInline = true;
+    } catch (err: unknown) {
+      const code = (err as { code?: string } | null)?.code;
+      if (code !== "P2002") throw err;
+      const raced = await prisma.checkInRecord.findUnique({
+        where: { userId_date: { userId: user.id, date: today } },
+      });
+      if (raced?.checkInAt) {
+        return fail(
+          `You already checked in today at ${formatIstTime(raced.checkInAt)}.`,
+          409
+        );
+      }
+      if (raced) {
+        const res = await claimExisting(raced);
+        if (res.duplicate) {
+          return fail(
+            `You already checked in today at ${formatIstTime(res.checkInAt)}.`,
+            409
+          );
+        }
+        record = res.record;
+      }
+    }
 
-    await calculateUserRewardScore(user.id, { persist: true }).catch(() => {});
+    if (!record) {
+      return fail("Unable to save check-in. Please retry.", 500);
+    }
 
-    await audit(user.id, "QR_CHECKIN", "CheckInRecord", record.id, {
-      date: today,
-      qrId: qrSession.id,
-      time: now.toISOString(),
-    });
+    if (!auditedInline) {
+      await audit(user.id, "QR_CHECKIN", "CheckInRecord", record.id, {
+        date: today,
+        qrId: qrSession.id,
+        time: now.toISOString(),
+      });
+    }
 
     return ok({
       action: "CHECK_IN",
@@ -163,6 +249,10 @@ export const POST = handler(async (request: Request) => {
 
   // ── CHECK_OUT flow ────────────────────────────────────────────────────────
   if (qrSession.type === "CHECK_OUT") {
+    const existing = await prisma.checkInRecord.findUnique({
+      where: { userId_date: { userId: user.id, date: today } },
+    });
+
     if (existing?.checkOutAt) {
       return fail(
         `You already checked out today at ${formatIstTime(existing.checkOutAt)}.`,
@@ -174,35 +264,38 @@ export const POST = handler(async (request: Request) => {
     const hasAdminOverride = Boolean(existing?.checkoutOverride);
 
     if (!hasCheckIn && !hasAdminOverride) {
-      // Log blocked attempt so admins see it clearly in Check-In Console
+      let existingId = existing?.id ?? "";
       if (existing) {
-        await prisma.checkInRecord.update({
-          where: { id: existing.id },
+        await prisma.checkInRecord.updateMany({
+          where: { id: existing.id, checkInAt: null },
           data: { blockedCheckoutAt: now },
         });
       } else {
-        await prisma.checkInRecord.create({
-          data: {
-            userId: user.id,
-            date: today,
-            status: "BLOCKED_CHECKOUT",
-            blockedCheckoutAt: now,
-          },
-        });
+        try {
+          const created = await prisma.checkInRecord.create({
+            data: {
+              userId: user.id,
+              date: today,
+              status: "BLOCKED_CHECKOUT",
+              blockedCheckoutAt: now,
+            },
+            select: { id: true },
+          });
+          existingId = created.id;
+        } catch (err: unknown) {
+          if ((err as { code?: string } | null)?.code !== "P2002") throw err;
+        }
       }
-
-      await audit(user.id, "QR_CHECKOUT_BLOCKED", "CheckInRecord", existing?.id ?? "", {
+      await audit(user.id, "QR_CHECKOUT_BLOCKED", "CheckInRecord", existingId, {
         date: today,
         reason: "Missing Check-In for date",
       });
-
       return fail(
         "Check-in missing for today! Without checking in, check-out is blocked. Ask an admin to revoke this lock so you can check out.",
         403
       );
     }
 
-    // Enforce 4:45 PM IST daily cutoff unless admin explicitly unlocked check-out
     if (!hasAdminOverride && minutesSinceMidnight(now) > CHECKOUT_CUTOFF_MINUTES) {
       await audit(user.id, "QR_CHECKOUT_AFTER_CUTOFF", "CheckInRecord", existing?.id ?? "", {
         date: today,
@@ -217,24 +310,40 @@ export const POST = handler(async (request: Request) => {
     const totalMinutes = existing?.checkInAt
       ? computeDurationMinutes(existing.checkInAt, now)
       : null;
+    const viaOverride = !hasCheckIn && hasAdminOverride;
 
-    const record = await prisma.checkInRecord.update({
+    const [updated] = await prisma.$transaction([
+      prisma.checkInRecord.updateMany({
+        where: { id: existing!.id, checkOutAt: null },
+        data: {
+          checkOutAt: now,
+          checkOutQrId: qrSession.id,
+          totalMinutes,
+          status: "CHECKED_OUT",
+        },
+      }),
+      markUserRewardDirtyOp(user.id),
+    ]);
+
+    if (updated.count === 0) {
+      const latest = await prisma.checkInRecord.findUnique({
+        where: { userId_date: { userId: user.id, date: today } },
+      });
+      return fail(
+        `You already checked out today at ${formatIstTime(latest?.checkOutAt ?? now)}.`,
+        409
+      );
+    }
+
+    const record = await prisma.checkInRecord.findUniqueOrThrow({
       where: { id: existing!.id },
-      data: {
-        checkOutAt: now,
-        checkOutQrId: qrSession.id,
-        totalMinutes,
-        status: "CHECKED_OUT",
-      },
     });
-
-    await calculateUserRewardScore(user.id, { persist: true }).catch(() => {});
 
     await audit(user.id, "QR_CHECKOUT", "CheckInRecord", record.id, {
       date: today,
       qrId: qrSession.id,
       totalMinutes,
-      viaOverride: !hasCheckIn && hasAdminOverride,
+      viaOverride,
     });
 
     return ok({

@@ -1,6 +1,6 @@
 import { fail, handler, ok } from "@/lib/api";
 import { requireApiUser } from "@/lib/auth";
-import { calculateUserRewardScore, getUserRewardSummary } from "@/lib/rewards-engine";
+import { getUserRewardSummary, syncUserRewardsIfDirty } from "@/lib/rewards-engine";
 
 export const GET = handler(async () => {
   const user = await requireApiUser();
@@ -16,7 +16,11 @@ export const GET = handler(async () => {
     return fail("Reward Points feature is not enabled for your account.", 403);
   }
 
-  await calculateUserRewardScore(user.id, { persist: true });
-  const summary = await getUserRewardSummary(user.id);
+  if (user.rewardDirty) {
+    await syncUserRewardsIfDirty(user.id);
+    const summary = await getUserRewardSummary(user.id);
+    return ok(summary);
+  }
+  const summary = await getUserRewardSummary(user.id, user);
   return ok(summary);
 });

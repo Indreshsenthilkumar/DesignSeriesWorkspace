@@ -5,7 +5,7 @@ import { requireApiPermission, requireApiUser } from "@/lib/auth";
 import { toDayKey } from "@/lib/dates";
 import { parseEmbedSubmission } from "@/lib/linkedin";
 import { prisma } from "@/lib/prisma";
-import { calculateUserRewardScore } from "@/lib/rewards-engine";
+import { markUserRewardDirtyOp } from "@/lib/rewards-engine";
 
 const submitSchema = z.object({
   url: z.string().trim().min(1, "Please enter a post link or embed URL."),
@@ -62,33 +62,34 @@ export const POST = handler(async (request: Request) => {
     return fail("You have already submitted this post.", 409);
   }
 
-  const post = await prisma.linkedinPost.create({
-    data: {
-      userId: user.id,
-      url: parsed.url,
-      embedUrl: parsed.embedUrl,
-      caption: data.caption,
-      postedOn: data.postedOn,
-      reviewStatus: "PENDING",
-      verified: false,
-    },
-    select: {
-      id: true,
-      url: true,
-      embedUrl: true,
-      caption: true,
-      postedOn: true,
-      verified: true,
-      reviewStatus: true,
-      adminRemark: true,
-      reviewedAt: true,
-      reactions: true,
-      comments: true,
-      createdAt: true,
-    },
-  });
-
-  await calculateUserRewardScore(user.id, { persist: true }).catch(() => {});
+  const [post] = await prisma.$transaction([
+    prisma.linkedinPost.create({
+      data: {
+        userId: user.id,
+        url: parsed.url,
+        embedUrl: parsed.embedUrl,
+        caption: data.caption,
+        postedOn: data.postedOn,
+        reviewStatus: "PENDING",
+        verified: false,
+      },
+      select: {
+        id: true,
+        url: true,
+        embedUrl: true,
+        caption: true,
+        postedOn: true,
+        verified: true,
+        reviewStatus: true,
+        adminRemark: true,
+        reviewedAt: true,
+        reactions: true,
+        comments: true,
+        createdAt: true,
+      },
+    }),
+    markUserRewardDirtyOp(user.id),
+  ]);
 
   await audit(user.id, "LINKEDIN_SUBMIT", "LinkedinPost", post.id, {
     url: post.url,
@@ -143,20 +144,21 @@ export const PATCH = handler(async (request: Request) => {
   const nextVerified = nextStatus === "APPROVED";
   const nextRemark = body.adminRemark !== undefined ? body.adminRemark : post.adminRemark;
 
-  await prisma.linkedinPost.update({
-    where: { id: body.id },
-    data: {
-      reviewStatus: nextStatus,
-      verified: nextVerified,
-      adminRemark: nextRemark,
-      reviewedById: reviewer.id,
-      reviewedAt: new Date(),
-      ...(body.reactions !== undefined ? { reactions: body.reactions } : {}),
-      ...(body.comments !== undefined ? { comments: body.comments } : {}),
-    },
-  });
-
-  await calculateUserRewardScore(post.userId, { persist: true }).catch(() => {});
+  await prisma.$transaction([
+    prisma.linkedinPost.update({
+      where: { id: body.id },
+      data: {
+        reviewStatus: nextStatus,
+        verified: nextVerified,
+        adminRemark: nextRemark,
+        reviewedById: reviewer.id,
+        reviewedAt: new Date(),
+        ...(body.reactions !== undefined ? { reactions: body.reactions } : {}),
+        ...(body.comments !== undefined ? { comments: body.comments } : {}),
+      },
+    }),
+    markUserRewardDirtyOp(post.userId),
+  ]);
 
   await audit(reviewer.id, "LINKEDIN_REVIEW", "LinkedinPost", body.id, {
     previousStatus: post.reviewStatus,
@@ -228,36 +230,37 @@ export const PUT = handler(async (request: Request) => {
     return fail("You have already submitted that LinkedIn URL on another entry.", 409);
   }
 
-  const updated = await prisma.linkedinPost.update({
-    where: { id: data.id },
-    data: {
-      url: parsed.url,
-      embedUrl: parsed.embedUrl,
-      caption: data.caption,
-      postedOn: data.postedOn,
-      reviewStatus: "PENDING",
-      verified: false,
-      adminRemark: "",
-      reviewedById: null,
-      reviewedAt: null,
-    },
-    select: {
-      id: true,
-      url: true,
-      embedUrl: true,
-      caption: true,
-      postedOn: true,
-      verified: true,
-      reviewStatus: true,
-      adminRemark: true,
-      reviewedAt: true,
-      reactions: true,
-      comments: true,
-      createdAt: true,
-    },
-  });
-
-  await calculateUserRewardScore(user.id, { persist: true }).catch(() => {});
+  const [updated] = await prisma.$transaction([
+    prisma.linkedinPost.update({
+      where: { id: data.id },
+      data: {
+        url: parsed.url,
+        embedUrl: parsed.embedUrl,
+        caption: data.caption,
+        postedOn: data.postedOn,
+        reviewStatus: "PENDING",
+        verified: false,
+        adminRemark: "",
+        reviewedById: null,
+        reviewedAt: null,
+      },
+      select: {
+        id: true,
+        url: true,
+        embedUrl: true,
+        caption: true,
+        postedOn: true,
+        verified: true,
+        reviewStatus: true,
+        adminRemark: true,
+        reviewedAt: true,
+        reactions: true,
+        comments: true,
+        createdAt: true,
+      },
+    }),
+    markUserRewardDirtyOp(user.id),
+  ]);
 
   await audit(user.id, "LINKEDIN_RESUBMIT", "LinkedinPost", updated.id, {
     previousStatus: existing.reviewStatus,
@@ -286,8 +289,10 @@ export const DELETE = handler(async (request: Request) => {
     return fail("Approved posts cannot be deleted.", 403);
   }
 
-  await prisma.linkedinPost.delete({ where: { id } });
-  await calculateUserRewardScore(post.userId, { persist: true }).catch(() => {});
+  await prisma.$transaction([
+    prisma.linkedinPost.delete({ where: { id } }),
+    markUserRewardDirtyOp(post.userId),
+  ]);
   await audit(user.id, "LINKEDIN_DELETE", "LinkedinPost", id);
   return ok({ deleted: id });
 });

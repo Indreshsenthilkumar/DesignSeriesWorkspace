@@ -1,3 +1,4 @@
+import { revalidateTag } from "next/cache";
 import { z } from "zod";
 
 import { audit, handler, ok } from "@/lib/api";
@@ -5,7 +6,7 @@ import { ApiError, hashPassword, requireApiUser } from "@/lib/auth";
 import { defaultConsolePermsForRole, normalizeBulkRole } from "@/lib/bulk-import-schema";
 import { PERMISSIONS, type Permission } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
-import { can, type PermissionSubject } from "@/lib/permissions";
+import { can, canManageAccountRole, type PermissionSubject } from "@/lib/permissions";
 
 const permSchemaFields = Object.fromEntries(
   PERMISSIONS.map((p) => [p, z.boolean().optional()])
@@ -39,6 +40,26 @@ const bulkSchema = z.object({
   users: z.array(itemSchema).min(1, "Please provide at least one user to import."),
 });
 
+function sanitizeBulkUserError(err: unknown): string {
+  const code = (err as { code?: string } | null)?.code;
+  if (code === "P2002") return "Duplicate email or registration number conflict.";
+  if (code === "P2025") return "Target account no longer exists.";
+  return "Failed to process record.";
+}
+
+async function mapInBatches<T, R>(
+  items: T[],
+  batchSize: number,
+  fn: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = [];
+  for (let i = 0; i < items.length; i += batchSize) {
+    const chunk = items.slice(i, i + batchSize);
+    results.push(...(await Promise.all(chunk.map(fn))));
+  }
+  return results;
+}
+
 export const POST = handler(async (request: Request) => {
   const admin = await requireApiUser();
   const subject = admin as PermissionSubject;
@@ -55,9 +76,56 @@ export const POST = handler(async (request: Request) => {
 
   const { users } = bulkSchema.parse(await request.json());
 
-  let createdCount = 0;
-  let updatedCount = 0;
   const errors: Array<{ row: number; email: string; rollNo: string; error: string }> = [];
+
+  // 1. Pre-fetch all potentially matching users in one SQL query
+  const allEmails = Array.from(new Set(users.map((u) => u.email.toLowerCase().trim())));
+  const allRollNos = Array.from(new Set(users.map((u) => u.rollNo.toUpperCase().trim())));
+
+  const existingList = await prisma.user.findMany({
+    where: {
+      OR: [{ email: { in: allEmails } }, { rollNo: { in: allRollNos } }],
+    },
+    select: {
+      id: true,
+      email: true,
+      rollNo: true,
+      role: true,
+      department: true,
+      year: true,
+      mobile: true,
+      domain: true,
+      mentorName: true,
+      gender: true,
+      legend: true,
+      designation: true,
+      linkedin: true,
+      github: true,
+    },
+  });
+
+  const existingByEmail = new Map<string, (typeof existingList)[number]>();
+  const existingByRoll = new Map<string, (typeof existingList)[number]>();
+  for (const ex of existingList) {
+    existingByEmail.set(ex.email.toLowerCase().trim(), ex);
+    existingByRoll.set(ex.rollNo.toUpperCase().trim(), ex);
+  }
+
+  type NormalizedRow = {
+    rowNum: number;
+    raw: z.infer<typeof itemSchema>;
+    normalizedEmail: string;
+    normalizedRollNo: string;
+    targetRole: ReturnType<typeof normalizeBulkRole>;
+    roleDefaults: ReturnType<typeof defaultConsolePermsForRole>;
+    existingId: string | null;
+    existingSnapshot: (typeof existingList)[number] | null;
+  };
+
+  const toCreate: NormalizedRow[] = [];
+  const toUpdate: NormalizedRow[] = [];
+  const pendingCreateEmails = new Set<string>();
+  const pendingCreateRolls = new Set<string>();
 
   for (let i = 0; i < users.length; i++) {
     const raw = users[i];
@@ -67,102 +135,226 @@ export const POST = handler(async (request: Request) => {
     const targetRole = normalizeBulkRole(raw.role);
     const roleDefaults = defaultConsolePermsForRole(targetRole);
 
-    const resolvePermissions = (forCreate: boolean): Partial<Record<Permission, boolean>> => {
-      if (targetRole === "STUDENT") {
-        return Object.fromEntries(PERMISSIONS.map((p) => [p, false])) as Record<Permission, boolean>;
-      }
-      if (targetRole === "SUPER_ADMIN") {
-        return Object.fromEntries(PERMISSIONS.map((p) => [p, true])) as Record<Permission, boolean>;
-      }
-      if (!forCreate && !raw.hasExplicitConsolePerms) {
-        return {};
-      }
-      const next: Partial<Record<Permission, boolean>> = {};
-      for (const p of PERMISSIONS) {
-        next[p] = raw[p] ?? roleDefaults[p];
-      }
-      return next;
-    };
-
-    try {
-      const existing = await prisma.user.findFirst({
-        where: {
-          OR: [{ email: normalizedEmail }, { rollNo: normalizedRollNo }],
-        },
+    if (!canManageAccountRole(subject.role, targetRole)) {
+      errors.push({
+        row: rowNum,
+        email: normalizedEmail,
+        rollNo: normalizedRollNo,
+        error: `You do not have permission to assign the ${targetRole} role.`,
       });
+      continue;
+    }
+    if (raw.permAdminDatabase === true && subject.role !== "SUPER_ADMIN") {
+      errors.push({
+        row: rowNum,
+        email: normalizedEmail,
+        rollNo: normalizedRollNo,
+        error: "Only a Super Admin can grant Database permission.",
+      });
+      continue;
+    }
 
-      if (existing) {
-        const permUpdates = resolvePermissions(false);
+    const existing =
+      existingByEmail.get(normalizedEmail) ?? existingByRoll.get(normalizedRollNo) ?? null;
+
+    if (existing) {
+      if (!canManageAccountRole(subject.role, existing.role)) {
+        errors.push({
+          row: rowNum,
+          email: normalizedEmail,
+          rollNo: normalizedRollNo,
+          error: `You do not have permission to modify ${existing.role} accounts.`,
+        });
+        continue;
+      }
+      toUpdate.push({
+        rowNum,
+        raw,
+        normalizedEmail,
+        normalizedRollNo,
+        targetRole,
+        roleDefaults,
+        existingId: existing.id,
+        existingSnapshot: existing,
+      });
+    } else if (
+      pendingCreateEmails.has(normalizedEmail) ||
+      pendingCreateRolls.has(normalizedRollNo)
+    ) {
+      errors.push({
+        row: rowNum,
+        email: normalizedEmail,
+        rollNo: normalizedRollNo,
+        error: "Duplicate email or registration number within the same import batch.",
+      });
+    } else {
+      pendingCreateEmails.add(normalizedEmail);
+      pendingCreateRolls.add(normalizedRollNo);
+      toCreate.push({
+        rowNum,
+        raw,
+        normalizedEmail,
+        normalizedRollNo,
+        targetRole,
+        roleDefaults,
+        existingId: null,
+        existingSnapshot: null,
+      });
+    }
+  }
+
+  const resolvePermissions = (
+    row: NormalizedRow,
+    forCreate: boolean
+  ): Partial<Record<Permission, boolean>> => {
+    if (row.targetRole === "STUDENT") {
+      return Object.fromEntries(PERMISSIONS.map((p) => [p, false])) as Record<Permission, boolean>;
+    }
+    if (row.targetRole === "SUPER_ADMIN") {
+      return Object.fromEntries(PERMISSIONS.map((p) => [p, true])) as Record<Permission, boolean>;
+    }
+    if (!forCreate && !row.raw.hasExplicitConsolePerms) {
+      return {};
+    }
+    const next: Partial<Record<Permission, boolean>> = {};
+    for (const p of PERMISSIONS) {
+      if (p === "permAdminDatabase" && subject.role !== "SUPER_ADMIN") continue;
+      next[p] = row.raw[p] ?? row.roleDefaults[p];
+    }
+    return next;
+  };
+
+  let createdCount = 0;
+  let updatedCount = 0;
+
+  // 2. Hash passwords & bulk create new accounts in chunks
+  if (toCreate.length > 0) {
+    const hashedCreates = await mapInBatches(toCreate, 8, async (item) => {
+      const initialPassword =
+        item.raw.password?.trim() ||
+        item.normalizedRollNo;
+      const passwordHash = await hashPassword(initialPassword);
+      const permCreate = resolvePermissions(item, true);
+      return {
+        item,
+        data: {
+          id: item.normalizedEmail,
+          name: item.raw.name.trim(),
+          rollNo: item.normalizedRollNo,
+          email: item.normalizedEmail,
+          department: item.raw.department.trim(),
+          year:
+            item.raw.year.trim() ||
+            (item.targetRole === "MENTOR" ||
+            item.targetRole === "ADMIN" ||
+            item.targetRole === "SUPER_ADMIN"
+              ? "Staff"
+              : ""),
+          mobile: item.raw.mobile.trim(),
+          domain:
+            item.raw.domain.trim() ||
+            (item.targetRole === "MENTOR"
+              ? item.raw.designation.trim() || "Staff"
+              : "Data not Feeded"),
+          mentorName: item.raw.mentorName.trim(),
+          gender: item.raw.gender.trim(),
+          legend: item.raw.legend.trim(),
+          designation: item.raw.designation.trim(),
+          linkedin: item.raw.linkedin.trim(),
+          github: item.raw.github.trim(),
+          role: item.targetRole,
+          systemStatus: item.raw.systemStatus ?? "ACTIVE",
+          rewardPointsEnabled: item.raw.rewardPointsEnabled ?? true,
+          portalNavDisabled: item.raw.portalNavDisabled ?? "",
+          passwordHash,
+          mustChangePassword: true,
+          ...permCreate,
+        },
+      };
+    });
+
+    for (let i = 0; i < hashedCreates.length; i += 250) {
+      const chunk = hashedCreates.slice(i, i + 250);
+      try {
+        const res = await prisma.user.createMany({
+          data: chunk.map((c) => c.data),
+          skipDuplicates: true,
+        });
+        createdCount += res.count;
+      } catch {
+        // Fallback per-row only if a batch hits an unexpected constraint error
+        for (const row of chunk) {
+          try {
+            await prisma.user.create({ data: row.data });
+            createdCount++;
+          } catch (rowErr) {
+            errors.push({
+              row: row.item.rowNum,
+              email: row.item.normalizedEmail,
+              rollNo: row.item.normalizedRollNo,
+              error: sanitizeBulkUserError(rowErr),
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // 3. Apply updates concurrently in bounded batches (preserving partial error tracking & tokenVersion invalidation)
+  if (toUpdate.length > 0) {
+    await mapInBatches(toUpdate, 10, async (item) => {
+      const ex = item.existingSnapshot!;
+      const permUpdates = resolvePermissions(item, false);
+      const resetPw = item.raw.password?.trim();
+      try {
         await prisma.user.update({
-          where: { id: existing.id },
+          where: { id: ex.id },
           data: {
-            name: raw.name.trim(),
-            rollNo: normalizedRollNo,
-            email: normalizedEmail,
-            department: raw.department.trim() || existing.department,
-            year: raw.year.trim() || existing.year,
-            mobile: raw.mobile.trim() || existing.mobile,
-            domain: raw.domain.trim() || existing.domain,
-            mentorName: raw.mentorName.trim() || existing.mentorName,
-            gender: raw.gender.trim() || existing.gender,
-            legend: raw.legend.trim() || existing.legend,
-            designation: raw.designation.trim() || existing.designation,
-            linkedin: raw.linkedin.trim() || existing.linkedin,
-            github: raw.github.trim() || existing.github,
-            role: targetRole,
-            ...(raw.systemStatus ? { systemStatus: raw.systemStatus } : {}),
-            ...(raw.rewardPointsEnabled !== undefined ? { rewardPointsEnabled: raw.rewardPointsEnabled } : {}),
-            ...(raw.hasExplicitPortalNav && raw.portalNavDisabled !== undefined
-              ? { portalNavDisabled: raw.portalNavDisabled }
+            name: item.raw.name.trim(),
+            rollNo: item.normalizedRollNo,
+            email: item.normalizedEmail,
+            department: item.raw.department.trim() || ex.department,
+            year: item.raw.year.trim() || ex.year,
+            mobile: item.raw.mobile.trim() || ex.mobile,
+            domain: item.raw.domain.trim() || ex.domain,
+            mentorName: item.raw.mentorName.trim() || ex.mentorName,
+            gender: item.raw.gender.trim() || ex.gender,
+            legend: item.raw.legend.trim() || ex.legend,
+            designation: item.raw.designation.trim() || ex.designation,
+            linkedin: item.raw.linkedin.trim() || ex.linkedin,
+            github: item.raw.github.trim() || ex.github,
+            role: item.targetRole,
+            ...(item.raw.systemStatus ? { systemStatus: item.raw.systemStatus } : {}),
+            ...(item.raw.rewardPointsEnabled !== undefined
+              ? { rewardPointsEnabled: item.raw.rewardPointsEnabled }
+              : {}),
+            ...(item.raw.hasExplicitPortalNav && item.raw.portalNavDisabled !== undefined
+              ? { portalNavDisabled: item.raw.portalNavDisabled }
               : {}),
             ...permUpdates,
-            ...(raw.password?.trim()
+            ...(resetPw
               ? {
-                  passwordHash: await hashPassword(raw.password.trim()),
+                  passwordHash: await hashPassword(resetPw),
                   mustChangePassword: true,
+                  tokenVersion: { increment: 1 },
                 }
               : {}),
           },
         });
         updatedCount++;
-      } else {
-        const initialPassword = raw.password?.trim() || normalizedRollNo || "designseries@2026";
-        const permCreate = resolvePermissions(true);
-        await prisma.user.create({
-          data: {
-            id: normalizedEmail,
-            name: raw.name.trim(),
-            rollNo: normalizedRollNo,
-            email: normalizedEmail,
-            department: raw.department.trim(),
-            year: raw.year.trim() || (targetRole === "MENTOR" || targetRole === "ADMIN" || targetRole === "SUPER_ADMIN" ? "Staff" : ""),
-            mobile: raw.mobile.trim(),
-            domain: raw.domain.trim() || (targetRole === "MENTOR" ? raw.designation.trim() || "Staff" : "Data not Feeded"),
-            mentorName: raw.mentorName.trim(),
-            gender: raw.gender.trim(),
-            legend: raw.legend.trim(),
-            designation: raw.designation.trim(),
-            linkedin: raw.linkedin.trim(),
-            github: raw.github.trim(),
-            role: targetRole,
-            systemStatus: raw.systemStatus ?? "ACTIVE",
-            rewardPointsEnabled: raw.rewardPointsEnabled ?? true,
-            portalNavDisabled: raw.portalNavDisabled ?? "",
-            passwordHash: await hashPassword(initialPassword),
-            mustChangePassword: true,
-            ...permCreate,
-          },
+      } catch (rowErr) {
+        errors.push({
+          row: item.rowNum,
+          email: item.normalizedEmail,
+          rollNo: item.normalizedRollNo,
+          error: sanitizeBulkUserError(rowErr),
         });
-        createdCount++;
       }
-    } catch (err: any) {
-      errors.push({
-        row: rowNum,
-        email: normalizedEmail,
-        rollNo: normalizedRollNo,
-        error: err.message || "Failed to process record",
-      });
-    }
+    });
+  }
+
+  if (createdCount > 0 || updatedCount > 0) {
+    revalidateTag("roster-options", { expire: 0 });
   }
 
   await audit(admin.id, "USER_BULK_IMPORT", "User", "", {

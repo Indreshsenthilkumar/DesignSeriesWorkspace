@@ -5,7 +5,7 @@ import { requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { calculateDuration, getLeaveFieldGroup, LEAVE_TYPES, matchesMentor } from "@/lib/leaves";
 import { isAdminLike, type PermissionSubject } from "@/lib/permissions";
-import { calculateUserRewardScore } from "@/lib/rewards-engine";
+import { markUserRewardDirtyOp } from "@/lib/rewards-engine";
 
 const createLeaveSchema = z
   .object({
@@ -117,13 +117,17 @@ export const PATCH = handler(async (request: Request) => {
 
   const leave = await prisma.leaveRequest.findUnique({
     where: { id },
+    include: { user: { select: { mentorName: true } } },
   });
 
   if (!leave) return fail("Leave request not found.", 404);
 
-  // Student self-cancellation
+  // Student self-cancellation (or assigned mentor / global admin cancelling on behalf)
   if (status === "CANCELLED") {
-    if (leave.userId !== user.id && (user.role === "STUDENT" || user.role === "STUDENT_ADMIN")) {
+    const canCancelOthers =
+      isAdminLike(user as PermissionSubject) ||
+      (user.role === "MENTOR" && matchesMentor(leave.user?.mentorName, user.name));
+    if (leave.userId !== user.id && !canCancelOthers) {
       return fail("You can only cancel your own leave requests.", 403);
     }
     if (leave.status !== "PENDING") {
@@ -151,7 +155,7 @@ export const PATCH = handler(async (request: Request) => {
     return fail(`This leave request has already been ${leave.status.toLowerCase()}.`, 409);
   }
 
-  const updated = await prisma.leaveRequest.update({
+  const leaveUpdateOp = prisma.leaveRequest.update({
     where: { id },
     data: {
       status,
@@ -161,7 +165,10 @@ export const PATCH = handler(async (request: Request) => {
     },
   });
 
-  await calculateUserRewardScore(leave.userId, { persist: true }).catch(() => {});
+  const [updated] =
+    status === "APPROVED"
+      ? await prisma.$transaction([leaveUpdateOp, markUserRewardDirtyOp(leave.userId)])
+      : [await leaveUpdateOp];
 
   await audit(user.id, `LEAVE_${status}`, "LeaveRequest", leave.id, {
     status,

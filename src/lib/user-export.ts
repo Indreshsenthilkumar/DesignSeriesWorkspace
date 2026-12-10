@@ -216,41 +216,59 @@ export async function getExportSummary(userId: string) {
   });
   if (!user) throw new Error("User not found");
 
-  const [
-    attendanceCount,
-    extensionCount,
-    worklogCount,
-    taskCount,
-    rewardTxCount,
-    rewardEntryCount,
-    leaveCount,
-    passCount,
-    notifList,
-    noteCount,
-    ticketCount,
-    linkedinCount,
-    exportJobCount,
-    sectionViewCount,
-    directAuditCount,
-  ] = await Promise.all([
-    prisma.attendance.count({ where: { userId } }),
-    prisma.extensionRequest.count({ where: { userId } }),
-    prisma.worklog.count({ where: { userId } }),
-    prisma.task.count({ where: { assigneeId: userId } }),
-    prisma.rewardTransaction.count({ where: { userId } }),
-    prisma.rewardEntry.count({ where: { userId } }),
-    prisma.leaveRequest.count({ where: { userId } }),
-    prisma.activityPass.count({ where: { userId } }),
+  const [rawCounts, notifList, directAuditCount] = await Promise.all([
+    prisma.$queryRaw<
+      Array<{
+        attendance_count: number;
+        extension_count: number;
+        worklog_count: number;
+        task_count: number;
+        reward_tx_count: number;
+        reward_entry_count: number;
+        leave_count: number;
+        pass_count: number;
+        note_count: number;
+        ticket_count: number;
+        linkedin_count: number;
+        export_job_count: number;
+        section_view_count: number;
+      }>
+    >`
+      SELECT
+        (SELECT COUNT(*)::int FROM "Attendance" WHERE "userId" = ${userId}) AS attendance_count,
+        (SELECT COUNT(*)::int FROM "ExtensionRequest" WHERE "userId" = ${userId}) AS extension_count,
+        (SELECT COUNT(*)::int FROM "Worklog" WHERE "userId" = ${userId}) AS worklog_count,
+        (SELECT COUNT(*)::int FROM "Task" WHERE "assigneeId" = ${userId}) AS task_count,
+        (SELECT COUNT(*)::int FROM "RewardTransaction" WHERE "userId" = ${userId}) AS reward_tx_count,
+        (SELECT COUNT(*)::int FROM "RewardEntry" WHERE "userId" = ${userId}) AS reward_entry_count,
+        (SELECT COUNT(*)::int FROM "LeaveRequest" WHERE "userId" = ${userId}) AS leave_count,
+        (SELECT COUNT(*)::int FROM "ActivityPass" WHERE "userId" = ${userId}) AS pass_count,
+        (SELECT COUNT(*)::int FROM "Note" WHERE "userId" = ${userId}) AS note_count,
+        (SELECT COUNT(*)::int FROM "SupportTicket" WHERE "userId" = ${userId}) AS ticket_count,
+        (SELECT COUNT(*)::int FROM "LinkedinPost" WHERE "userId" = ${userId}) AS linkedin_count,
+        (SELECT COUNT(*)::int FROM "DataExportJob" WHERE "userId" = ${userId}) AS export_job_count,
+        (SELECT COUNT(*)::int FROM "UserSectionView" WHERE "userId" = ${userId}) AS section_view_count
+    `,
     visibleNotifications(user as unknown as Parameters<typeof visibleNotifications>[0]),
-    prisma.note.count({ where: { userId } }),
-    prisma.supportTicket.count({ where: { userId } }),
-    prisma.linkedinPost.count({ where: { userId } }),
-    prisma.dataExportJob.count({ where: { userId } }),
-    prisma.userSectionView.count({ where: { userId } }),
     prisma.auditLog.count({
       where: { OR: [{ actorId: userId }, { entityId: userId }, { entityId: { startsWith: `${userId}:` } }] },
     }),
   ]);
+
+  const c = rawCounts[0];
+  const attendanceCount = Number(c?.attendance_count ?? 0);
+  const extensionCount = Number(c?.extension_count ?? 0);
+  const worklogCount = Number(c?.worklog_count ?? 0);
+  const taskCount = Number(c?.task_count ?? 0);
+  const rewardTxCount = Number(c?.reward_tx_count ?? 0);
+  const rewardEntryCount = Number(c?.reward_entry_count ?? 0);
+  const leaveCount = Number(c?.leave_count ?? 0);
+  const passCount = Number(c?.pass_count ?? 0);
+  const noteCount = Number(c?.note_count ?? 0);
+  const ticketCount = Number(c?.ticket_count ?? 0);
+  const linkedinCount = Number(c?.linkedin_count ?? 0);
+  const exportJobCount = Number(c?.export_job_count ?? 0);
+  const sectionViewCount = Number(c?.section_view_count ?? 0);
 
   const counts: Record<ExportCategoryKey, number> = {
     profile: 1,

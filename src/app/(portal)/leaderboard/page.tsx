@@ -11,7 +11,7 @@ import { requirePortalModule } from "@/lib/auth";
 import { formatRewardPercent, roundRewardScore } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
 import { leaderboard, leaderboardRank } from "@/lib/queries";
-import { ensureDefaultPolicyAndRules } from "@/lib/rewards-engine";
+import { ensureDefaultPolicyAndRules, syncUserRewardsIfDirty } from "@/lib/rewards-engine";
 import { SubmitLinkedinButton } from "@/components/features/SubmitLinkedinModal";
 import { shortYear } from "@/lib/utils";
 
@@ -20,6 +20,7 @@ export const dynamic = "force-dynamic";
 
 export default async function LeaderboardPage() {
   const user = await requirePortalModule("/leaderboard");
+  await syncUserRewardsIfDirty(user.id).catch(() => {});
 
   const [rows, rank, myLedger, policy] = await Promise.all([
     leaderboard(60, user.year),

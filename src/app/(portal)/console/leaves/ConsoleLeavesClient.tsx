@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
 import { formatLeaveDateTime, isLeaveTypeOnDuty } from "@/lib/leaves";
@@ -31,6 +31,9 @@ export function ConsoleLeavesClient({
 }) {
   const router = useRouter();
   const [leaves, setLeaves] = useState<LeaveRecord[]>(initialLeaves);
+  useEffect(() => {
+    setLeaves(initialLeaves);
+  }, [initialLeaves]);
   const [filter, setFilter] = useState<string>("ALL");
   const [selectedMentor, setSelectedMentor] = useState<string>("ALL");
   const [query, setQuery] = useState<string>("");

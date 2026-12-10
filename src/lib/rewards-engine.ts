@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getLeavesCoveringDate } from "@/lib/attendance-leave";
 import {
@@ -118,11 +119,7 @@ function isSunday(dayKey: string): boolean {
   return fromDayKey(dayKey).getDay() === 0;
 }
 
-/**
- * Ensures one active RewardPolicy and the 6 core deduction rules exist cleanly,
- * along with per-year overrides. Removes obsolete legacy rules.
- */
-export async function ensureDefaultPolicyAndRules() {
+async function fetchOrSeedPolicyAndRules() {
   const today = toDayKey();
   const defaultStart = startOfMonth(today);
 
@@ -230,6 +227,35 @@ export async function ensureDefaultPolicyAndRules() {
   );
 
   return { ...refreshed, rules: orderedRules };
+}
+
+const getCachedPolicyAndRules = unstable_cache(
+  async () => fetchOrSeedPolicyAndRules(),
+  ["reward-policy-and-rules"],
+  { revalidate: 60, tags: ["reward-policy"] }
+);
+
+/**
+ * Ensures one active RewardPolicy and the 6 core deduction rules exist cleanly,
+ * along with per-year overrides. Cached for 60s and invalidated on admin edits.
+ */
+export async function ensureDefaultPolicyAndRules() {
+  const cached = await getCachedPolicyAndRules();
+  return {
+    ...cached,
+    createdAt: new Date(cached.createdAt),
+    updatedAt: new Date(cached.updatedAt),
+    rules: cached.rules.map((r) => ({
+      ...r,
+      createdAt: new Date(r.createdAt),
+      updatedAt: new Date(r.updatedAt),
+    })),
+    yearConfigs: cached.yearConfigs.map((yc) => ({
+      ...yc,
+      createdAt: new Date(yc.createdAt),
+      updatedAt: new Date(yc.updatedAt),
+    })),
+  };
 }
 
 export type PolicyWithRules = Awaited<ReturnType<typeof ensureDefaultPolicyAndRules>>;
@@ -757,8 +783,50 @@ function evaluateUserCompliance(
 }
 
 /**
+ * Returns the Prisma update operation that increments `rewardVersion` and flags `rewardDirty=true`.
+ * Designed to be passed into `prisma.$transaction([...])` batched operations with zero interactive lock hold.
+ */
+export function markUserRewardDirtyOp(userId: string) {
+  return prisma.user.update({
+    where: { id: userId },
+    data: {
+      rewardDirty: true,
+      rewardVersion: { increment: 1 },
+    },
+  });
+}
+
+export async function markUserRewardDirty(
+  userId: string,
+  db: Pick<typeof prisma, "user"> = prisma
+) {
+  await db.user.update({
+    where: { id: userId },
+    data: {
+      rewardDirty: true,
+      rewardVersion: { increment: 1 },
+    },
+  });
+}
+
+/**
+ * Rebuilds a single user's reward ledger ONLY when `rewardDirty` is true.
+ */
+export async function syncUserRewardsIfDirty(userId: string, actorId?: string) {
+  const status = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { rewardDirty: true, rewardPointsEnabled: true },
+  });
+  if (!status || !status.rewardDirty || status.rewardPointsEnabled === false) {
+    return null;
+  }
+  return calculateUserRewardScore(userId, { persist: true, actorId });
+}
+
+/**
  * Evaluates real-time compliance deductions from the 100% baseline within [fromDate, toDate].
- * Excludes Sundays, Scheduled Holidays (for this student), and active approved Leave/OD.
+ * Uses optimistic monotonic `rewardVersion` + atomic batch `$transaction([...])`
+ * so concurrent check-ins/worklogs never lose updates, duplicate rows, or hit P2028 timeouts.
  */
 export async function calculateUserRewardScore(
   userId: string,
@@ -769,7 +837,6 @@ export async function calculateUserRewardScore(
   } = { persist: true }
 ) {
   const policy = options.policy ?? (await ensureDefaultPolicyAndRules());
-
   const [user, scheduledHolidays] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
@@ -798,6 +865,7 @@ export async function calculateUserRewardScore(
     throw new Error(`User not found: ${userId}`);
   }
 
+  const capturedVersion = user.rewardVersion;
   const evaluated = evaluateUserCompliance(
     user,
     policy,
@@ -867,16 +935,27 @@ export async function calculateUserRewardScore(
       }
     }
 
-    if (roundRewardScore(user.rewardPoints) !== evaluated.score) {
-      ops.push(
-        prisma.user.update({
-          where: { id: userId },
-          data: { rewardPoints: evaluated.score },
-        })
-      );
-    }
+    // Only clear rewardDirty if no newer operational write incremented rewardVersion mid-flight
+    ops.push(
+      prisma.user.updateMany({
+        where: { id: userId, rewardVersion: capturedVersion },
+        data: {
+          rewardPoints: evaluated.score,
+          rewardDirty: false,
+          rewardSyncedVersion: capturedVersion,
+        },
+      })
+    );
 
     await prisma.$transaction(ops);
+  } else if (!evaluated.enabled && options.persist && user.rewardDirty) {
+    await prisma.user.updateMany({
+      where: { id: userId, rewardVersion: capturedVersion },
+      data: {
+        rewardDirty: false,
+        rewardSyncedVersion: capturedVersion,
+      },
+    });
   }
 
   return {
@@ -951,7 +1030,7 @@ export async function recalculateAllRewardScores(_actorId?: string) {
     createdAt: Date;
   }> = [];
 
-  const userUpdates: Array<{ id: string; score: number }> = [];
+  const userUpdates: Array<{ id: string; score: number; rewardVersion: number }> = [];
   const checkInUpdates: Array<{ id: string; penalty: number | null }> = [];
   const manualUpdates: Array<{
     userId: string;
@@ -1007,8 +1086,16 @@ export async function recalculateAllRewardScores(_actorId?: string) {
       }
     }
 
-    if (roundRewardScore(user.rewardPoints) !== evaluated.score) {
-      userUpdates.push({ id: user.id, score: evaluated.score });
+    if (
+      roundRewardScore(user.rewardPoints) !== evaluated.score ||
+      user.rewardDirty ||
+      user.rewardSyncedVersion !== user.rewardVersion
+    ) {
+      userUpdates.push({
+        id: user.id,
+        score: evaluated.score,
+        rewardVersion: user.rewardVersion,
+      });
     }
 
     for (const ci of user.checkInRecords) {
@@ -1019,29 +1106,52 @@ export async function recalculateAllRewardScores(_actorId?: string) {
     }
   }
 
-  // Clear obsolete legacy RewardEntry ledger & rebuild non-manual transactions in 2 fast ops
-  await prisma.rewardEntry.deleteMany({}).catch(() => {});
-  await prisma.rewardTransaction.deleteMany({ where: { isManual: false } });
+  // Clear obsolete legacy RewardEntry ledger & rebuild non-manual transactions
+  await Promise.all([
+    prisma.rewardEntry.deleteMany({}).catch(() => {}),
+    prisma.rewardTransaction.deleteMany({ where: { isManual: false } }),
+  ]);
 
+  const txChunks: Array<typeof nonManualInsertRows> = [];
   for (let i = 0; i < nonManualInsertRows.length; i += 500) {
-    await prisma.rewardTransaction.createMany({
-      data: nonManualInsertRows.slice(i, i + 500),
-      skipDuplicates: true,
-    });
+    txChunks.push(nonManualInsertRows.slice(i, i + 500));
+  }
+  for (let i = 0; i < txChunks.length; i += 4) {
+    await Promise.all(
+      txChunks.slice(i, i + 4).map((chunk) =>
+        prisma.rewardTransaction.createMany({
+          data: chunk,
+          skipDuplicates: true,
+        })
+      )
+    );
   }
 
-  // Group user score updates by score value so only ~2-6 SQL updateMany calls run total
-  const scoreBuckets = new Map<number, string[]>();
+  // Group user updates by (score, rewardVersion) so concurrent mutations
+  // during recalculation cannot have their rewardDirty flag overwritten.
+  const scoreVersionBuckets = new Map<
+    string,
+    { score: number; rewardVersion: number; ids: string[] }
+  >();
   for (const u of userUpdates) {
-    const arr = scoreBuckets.get(u.score) ?? [];
-    arr.push(u.id);
-    scoreBuckets.set(u.score, arr);
+    const key = `${u.score}::${u.rewardVersion}`;
+    const bucket = scoreVersionBuckets.get(key) ?? {
+      score: u.score,
+      rewardVersion: u.rewardVersion,
+      ids: [],
+    };
+    bucket.ids.push(u.id);
+    scoreVersionBuckets.set(key, bucket);
   }
   await Promise.all(
-    Array.from(scoreBuckets.entries()).map(([score, ids]) =>
+    Array.from(scoreVersionBuckets.values()).map((bucket) =>
       prisma.user.updateMany({
-        where: { id: { in: ids } },
-        data: { rewardPoints: score },
+        where: { id: { in: bucket.ids }, rewardVersion: bucket.rewardVersion },
+        data: {
+          rewardPoints: bucket.score,
+          rewardDirty: false,
+          rewardSyncedVersion: bucket.rewardVersion,
+        },
       })
     )
   );
@@ -1104,53 +1214,75 @@ export async function manuallyAdjustPoints(params: {
   }
 
   const policy = await ensureDefaultPolicyAndRules();
-  const user = await prisma.user.findUniqueOrThrow({
-    where: { id: userId },
-    select: { id: true, name: true, rewardPoints: true },
-  });
-
-  const prevScore = roundRewardScore(user.rewardPoints);
-  const newScore = roundRewardScore(
-    Math.max(policy.minScore, Math.min(policy.maxScore, prevScore + cleanPoints))
-  );
-
   const cleanReason =
     reason && reason.trim().length > 0
       ? reason.trim()
       : `Manual ${cleanPoints > 0 ? "credit" : "deduction"} by staff`;
 
-  const tx = await prisma.rewardTransaction.create({
-    data: {
-      userId,
-      ruleCode: "MANUAL_ADJUSTMENT",
-      category: "MANUAL",
-      type: "ADJUSTMENT",
-      points: cleanPoints,
-      previousScore: prevScore,
-      newScore,
-      entityType: "Manual",
-      entityId: `manual_${Date.now()}`,
-      reason: cleanReason,
-      isManual: true,
-      actorId,
-    },
-    include: {
-      user: { select: { name: true, rollNo: true, department: true } },
-      rule: { select: { name: true, code: true } },
-      actor: { select: { name: true, role: true } },
-    },
-  });
+  for (let attempt = 0; attempt < 4; attempt++) {
+    // Ensure any dirty ledger rows are flushed first so prevScore reflects exact current state
+    await syncUserRewardsIfDirty(userId, actorId);
 
-  await prisma.user.update({
-    where: { id: userId },
-    data: { rewardPoints: newScore },
-  });
+    const user = await prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { id: true, name: true, year: true, rewardPoints: true, rewardVersion: true },
+    });
 
-  return {
-    transaction: tx,
-    previousScore: prevScore,
-    newScore,
-  };
+    const effectivePolicy = resolvePolicyForYear(policy, user.year);
+    const prevScore = roundRewardScore(user.rewardPoints);
+    const newScore = roundRewardScore(
+      Math.max(effectivePolicy.minScore, Math.min(effectivePolicy.maxScore, prevScore + cleanPoints))
+    );
+    const nextVersion = user.rewardVersion + 1;
+
+    try {
+      const [tx] = await prisma.$transaction([
+        prisma.rewardTransaction.create({
+          data: {
+            userId,
+            ruleCode: "MANUAL_ADJUSTMENT",
+            category: "MANUAL",
+            type: "ADJUSTMENT",
+            points: cleanPoints,
+            previousScore: prevScore,
+            newScore,
+            entityType: "Manual",
+            entityId: `manual_${crypto.randomUUID()}`,
+            reason: cleanReason,
+            isManual: true,
+            actorId,
+          },
+          include: {
+            user: { select: { name: true, rollNo: true, department: true } },
+            rule: { select: { name: true, code: true } },
+            actor: { select: { name: true, role: true } },
+          },
+        }),
+        prisma.user.update({
+          where: { id: userId, rewardVersion: user.rewardVersion },
+          data: {
+            rewardPoints: newScore,
+            rewardVersion: nextVersion,
+            rewardSyncedVersion: nextVersion,
+            rewardDirty: false,
+          },
+        }),
+      ]);
+
+      return {
+        transaction: tx,
+        previousScore: prevScore,
+        newScore,
+      };
+    } catch (err: unknown) {
+      const code = (err as { code?: string } | null)?.code;
+      if (code === "P2025" && attempt < 3) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error("Could not apply adjustment due to concurrent updates. Please retry.");
 }
 
 /**
@@ -1195,34 +1327,48 @@ export async function revokeManualAdjustment(params: {
 /**
  * Fetch detailed reward summary for an individual student (or STUDENT_ADMIN).
  */
-export async function getUserRewardSummary(userId: string) {
-  const policy = await ensureDefaultPolicyAndRules();
-
-  const user = await prisma.user.findUniqueOrThrow({
-    where: { id: userId },
-    select: {
-      id: true,
-      name: true,
-      rollNo: true,
-      department: true,
-      year: true,
-      role: true,
-      rewardPoints: true,
-      rewardPointsEnabled: true,
-    },
-  });
+export async function getUserRewardSummary(
+  userId: string,
+  preloadedUser?: {
+    id: string;
+    name: string;
+    rollNo: string;
+    department: string;
+    year: string;
+    role: string;
+    rewardPoints: number;
+    rewardPointsEnabled: boolean;
+  }
+) {
+  const [policy, user, transactions] = await Promise.all([
+    ensureDefaultPolicyAndRules(),
+    preloadedUser
+      ? Promise.resolve(preloadedUser)
+      : prisma.user.findUniqueOrThrow({
+          where: { id: userId },
+          select: {
+            id: true,
+            name: true,
+            rollNo: true,
+            department: true,
+            year: true,
+            role: true,
+            rewardPoints: true,
+            rewardPointsEnabled: true,
+          },
+        }),
+    prisma.rewardTransaction.findMany({
+      where: { userId },
+      orderBy: [{ createdAt: "desc" }],
+      include: {
+        rule: { select: { name: true, code: true, category: true } },
+        actor: { select: { id: true, name: true, role: true } },
+      },
+      take: 300,
+    }),
+  ]);
 
   const effectivePolicy = resolvePolicyForYear(policy, user.year);
-
-  const transactions = await prisma.rewardTransaction.findMany({
-    where: { userId },
-    orderBy: [{ createdAt: "desc" }],
-    include: {
-      rule: { select: { name: true, code: true, category: true } },
-      actor: { select: { id: true, name: true, role: true } },
-    },
-    take: 300,
-  });
 
   const score = roundRewardScore(user.rewardPoints);
 
@@ -1293,6 +1439,25 @@ export async function getUserRewardSummary(userId: string) {
  */
 export async function getAdminRewardAnalytics() {
   const policy = await ensureDefaultPolicyAndRules();
+
+  // Flush any pending dirty student reward ledgers cleanly before returning analytics
+  const dirtyStudents = await prisma.user.findMany({
+    where: {
+      role: { in: ["STUDENT", "STUDENT_ADMIN"] },
+      systemStatus: "ACTIVE",
+      rewardPointsEnabled: true,
+      rewardDirty: true,
+    },
+    select: { id: true },
+    take: 100,
+  });
+  for (let i = 0; i < dirtyStudents.length; i += 10) {
+    await Promise.all(
+      dirtyStudents.slice(i, i + 10).map((s) =>
+        calculateUserRewardScore(s.id, { persist: true, policy }).catch(() => {})
+      )
+    );
+  }
 
   const [users, allTransactions, scheduledHolidays, rosterYears] = await Promise.all([
     prisma.user.findMany({

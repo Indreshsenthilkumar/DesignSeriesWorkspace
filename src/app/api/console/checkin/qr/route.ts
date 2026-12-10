@@ -1,3 +1,4 @@
+import { revalidateTag } from "next/cache";
 import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
@@ -70,6 +71,7 @@ export const POST = handler(async (request: Request) => {
     },
   });
 
+  revalidateTag("checkin-qr", { expire: 0 });
   await audit(admin.id, "CHECKIN_QR_CREATE", "CheckInQrSession", session.id, {
     date,
     type: data.type,
@@ -105,6 +107,7 @@ export const PATCH = handler(async (request: Request) => {
       },
       include: { createdBy: { select: { id: true, name: true } } },
     });
+    revalidateTag("checkin-qr", { expire: 0 });
     return ok({ session: updated });
   }
 
@@ -133,6 +136,7 @@ export const PATCH = handler(async (request: Request) => {
       data: { autoRotateSec: body.autoRotateSec ?? 0 },
       include: { createdBy: { select: { id: true, name: true } } },
     });
+    revalidateTag("checkin-qr", { expire: 0 });
     return ok({ session: updated });
   }
 

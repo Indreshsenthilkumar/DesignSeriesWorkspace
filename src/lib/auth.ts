@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SignJWT, jwtVerify } from "jose";
@@ -30,6 +31,7 @@ export type SessionPayload = {
   email: string;
   name: string;
   role: string;
+  tv?: number;
 };
 
 // ---------------------------------------------------------------------------
@@ -50,8 +52,9 @@ export function verifyPassword(plain: string, hash: string): Promise<boolean> {
 
 export async function createSession(payload: SessionPayload): Promise<void> {
   const expires = new Date(Date.now() + SESSION_DAYS * 86_400_000);
+  const tv = typeof payload.tv === "number" ? payload.tv : 1;
 
-  const token = await new SignJWT({ ...payload })
+  const token = await new SignJWT({ ...payload, tv })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${SESSION_DAYS}d`)
@@ -84,6 +87,7 @@ export async function readSession(): Promise<SessionPayload | null> {
       email: String(payload.email ?? ""),
       name: String(payload.name ?? ""),
       role: String(payload.role ?? "STUDENT"),
+      tv: typeof payload.tv === "number" ? payload.tv : undefined,
     };
   } catch {
     return null;
@@ -97,7 +101,7 @@ export async function readSession(): Promise<SessionPayload | null> {
 /** Everything the shell and pages need about the signed-in user. */
 export type CurrentUser = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
 
-export async function getCurrentUser() {
+export const getCurrentUser = cache(async () => {
   const session = await readSession();
   if (!session) return null;
 
@@ -122,8 +126,10 @@ export async function getCurrentUser() {
       systemStatus: true,
       rewardPoints: true,
       rewardPointsEnabled: true,
+      rewardDirty: true,
       avatarSeed: true,
       mustChangePassword: true,
+      tokenVersion: true,
       lastLoginAt: true,
       createdAt: true,
       permOverview: true,
@@ -144,8 +150,11 @@ export async function getCurrentUser() {
   });
 
   if (!user || user.systemStatus === "SUSPENDED") return null;
+  const validTokenVersion =
+    session.tv !== undefined ? session.tv === user.tokenVersion : user.tokenVersion === 1;
+  if (!validTokenVersion) return null;
   return user;
-}
+});
 
 /** Server-component guard: bounce anonymous visitors to the sign-in page. */
 export async function requireUser() {

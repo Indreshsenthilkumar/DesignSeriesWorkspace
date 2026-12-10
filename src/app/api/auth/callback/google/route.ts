@@ -11,8 +11,9 @@ export async function GET(request: Request) {
   const state = url.searchParams.get("state");
   const errorParam = url.searchParams.get("error");
 
-  const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || url.host;
-  const proto = request.headers.get("x-forwarded-proto") || (host.includes("localhost") || host.includes("127.0.0.1") ? "http" : "https");
+  const rawHost = request.headers.get("x-forwarded-host") || request.headers.get("host") || url.host;
+  const host = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : url.host;
+  const proto = request.headers.get("x-forwarded-proto") === "http" || host.includes("localhost") || host.includes("127.0.0.1") ? "http" : "https";
   const origin = `${proto}://${host}`;
   const loginUrl = `${origin}/login`;
 
@@ -75,6 +76,9 @@ export async function GET(request: Request) {
     }
 
     const profile = await userinfoResponse.json();
+    if (profile.email_verified !== true) {
+      return NextResponse.redirect(`${loginUrl}?error=unverified_email`);
+    }
     const googleEmail = String(profile.email || "").trim().toLowerCase();
 
     if (!googleEmail) {
@@ -107,6 +111,7 @@ export async function GET(request: Request) {
       email: user.email,
       name: user.name,
       role: user.role,
+      tv: user.tokenVersion,
     });
 
     await prisma.user.update({

@@ -89,25 +89,66 @@ export const GET = handler(async (request: Request) => {
       },
       take: 100,
     }),
-    Promise.all([
-      prisma.supportTicket.count({ where: isStaff ? {} : { userId: user.id } }),
-      prisma.supportTicket.count({ where: { ...(isStaff ? {} : { userId: user.id }), status: "NEW" } }),
-      prisma.supportTicket.count({ where: { ...(isStaff ? {} : { userId: user.id }), status: "IN_PROGRESS" } }),
-      prisma.supportTicket.count({ where: { ...(isStaff ? {} : { userId: user.id }), status: "WAITING_STUDENT" } }),
-      prisma.supportTicket.count({ where: { ...(isStaff ? {} : { userId: user.id }), status: "RESOLVED" } }),
-      prisma.supportTicket.count({ where: { ...(isStaff ? {} : { userId: user.id }), status: "CLOSED" } }),
-      prisma.supportTicket.count({
-        where: {
-          ...(isStaff ? {} : { userId: user.id }),
-          status: { notIn: ["RESOLVED", "CLOSED"] },
-          slaDueAt: { lt: new Date() },
-        },
-      }),
-      isStaff ? prisma.supportTicket.count({ where: { assignedToId: null, status: { notIn: ["RESOLVED", "CLOSED"] } } }) : 0,
-    ]),
+    (isStaff
+      ? prisma.$queryRaw<
+          Array<{
+            total: number;
+            newCount: number;
+            inProgress: number;
+            waitingStudent: number;
+            resolved: number;
+            closed: number;
+            overdue: number;
+            unassigned: number;
+          }>
+        >`
+          SELECT
+            COUNT(*)::int AS total,
+            COUNT(*) FILTER (WHERE status = 'NEW')::int AS "newCount",
+            COUNT(*) FILTER (WHERE status = 'IN_PROGRESS')::int AS "inProgress",
+            COUNT(*) FILTER (WHERE status = 'WAITING_STUDENT')::int AS "waitingStudent",
+            COUNT(*) FILTER (WHERE status = 'RESOLVED')::int AS resolved,
+            COUNT(*) FILTER (WHERE status = 'CLOSED')::int AS closed,
+            COUNT(*) FILTER (WHERE status NOT IN ('RESOLVED', 'CLOSED') AND "slaDueAt" < NOW())::int AS overdue,
+            COUNT(*) FILTER (WHERE "assignedToId" IS NULL AND status NOT IN ('RESOLVED', 'CLOSED'))::int AS unassigned
+          FROM "SupportTicket"
+        `
+      : prisma.$queryRaw<
+          Array<{
+            total: number;
+            newCount: number;
+            inProgress: number;
+            waitingStudent: number;
+            resolved: number;
+            closed: number;
+            overdue: number;
+            unassigned: number;
+          }>
+        >`
+          SELECT
+            COUNT(*)::int AS total,
+            COUNT(*) FILTER (WHERE status = 'NEW')::int AS "newCount",
+            COUNT(*) FILTER (WHERE status = 'IN_PROGRESS')::int AS "inProgress",
+            COUNT(*) FILTER (WHERE status = 'WAITING_STUDENT')::int AS "waitingStudent",
+            COUNT(*) FILTER (WHERE status = 'RESOLVED')::int AS resolved,
+            COUNT(*) FILTER (WHERE status = 'CLOSED')::int AS closed,
+            COUNT(*) FILTER (WHERE status NOT IN ('RESOLVED', 'CLOSED') AND "slaDueAt" < NOW())::int AS overdue,
+            0::int AS unassigned
+          FROM "SupportTicket"
+          WHERE "userId" = ${user.id}
+        `),
   ]);
 
-  const [total, newCount, inProgress, waitingStudent, resolved, closed, overdue, unassigned] = stats;
+  const {
+    total = 0,
+    newCount = 0,
+    inProgress = 0,
+    waitingStudent = 0,
+    resolved = 0,
+    closed = 0,
+    overdue = 0,
+    unassigned = 0,
+  } = stats[0] ?? {};
 
   return ok({
     tickets,

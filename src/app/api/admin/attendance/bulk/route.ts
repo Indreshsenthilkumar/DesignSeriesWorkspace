@@ -1,6 +1,7 @@
+import { revalidateTag } from "next/cache";
 import { z } from "zod";
 
-import { audit, fail, handler, ok } from "@/lib/api";
+import { audit, handler, ok } from "@/lib/api";
 import { ApiError, hashPassword, requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { can, type PermissionSubject } from "@/lib/permissions";
@@ -25,12 +26,9 @@ const bulkSchema = z.object({
  */
 function normalizeDateStr(raw: string): string | null {
   const clean = raw.trim();
-  // Standard YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
-  // YYYY/MM/DD
   if (/^\d{4}\/\d{2}\/\d{2}$/.test(clean)) return clean.replace(/\//g, "-");
 
-  // DD-MM-YYYY or DD/MM/YYYY
   const dmyMatch = clean.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
   if (dmyMatch) {
     const day = dmyMatch[1].padStart(2, "0");
@@ -39,7 +37,6 @@ function normalizeDateStr(raw: string): string | null {
     return `${year}-${month}-${day}`;
   }
 
-  // Fallback to JS Date parse
   const parsed = new Date(clean);
   if (!isNaN(parsed.getTime())) {
     return toDayKey(parsed);
@@ -55,6 +52,25 @@ function parseTimestamp(raw?: string): Date | null {
   const parsed = new Date(raw.trim());
   if (!isNaN(parsed.getTime())) return parsed;
   return null;
+}
+
+function sanitizeAttendanceError(err: unknown): string {
+  const code = (err as { code?: string } | null)?.code;
+  if (code === "P2002") return "Duplicate attendance slot conflict.";
+  return "Failed to save attendance record.";
+}
+
+async function mapInBatches<T, R>(
+  items: T[],
+  batchSize: number,
+  fn: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = [];
+  for (let i = 0; i < items.length; i += batchSize) {
+    const chunk = items.slice(i, i + batchSize);
+    results.push(...(await Promise.all(chunk.map(fn))));
+  }
+  return results;
 }
 
 export const POST = handler(async (request: Request) => {
@@ -77,8 +93,18 @@ export const POST = handler(async (request: Request) => {
   let createdUsersCount = 0;
   const errors: Array<{ row: number; rollNo: string; date: string; hour: number; error: string }> = [];
 
-  // Cache user lookups across thousands of rows to avoid repeat queries
-  const userCache = new Map<string, { id: string; name: string; rollNo: string; email: string; department: string; year: string }>();
+  type ValidatedRow = {
+    rowNum: number;
+    normalizedRoll: string;
+    normalizedEmail: string;
+    normalizedDate: string;
+    hour: number;
+    name: string;
+    reason: string;
+    createdAt: Date;
+  };
+
+  const validRows: ValidatedRow[] = [];
 
   for (let i = 0; i < records.length; i++) {
     const raw = records[i];
@@ -109,118 +135,266 @@ export const POST = handler(async (request: Request) => {
       continue;
     }
 
-    try {
-      // 1. Look up user by roll number or email
-      let user = userCache.get(normalizedRoll) || (normalizedEmail ? userCache.get(normalizedEmail) : undefined);
+    validRows.push({
+      rowNum,
+      normalizedRoll,
+      normalizedEmail,
+      normalizedDate,
+      hour: raw.hour,
+      name: raw.name?.trim() || "",
+      reason: raw.reason?.trim() || "Missed OTP Attendance Log",
+      createdAt: parseTimestamp(raw.timestamp) || new Date(),
+    });
+  }
 
-      if (!user) {
-        const found = await prisma.user.findFirst({
-          where: {
-            OR: [
-              { rollNo: normalizedRoll },
-              ...(normalizedEmail ? [{ email: normalizedEmail }] : []),
-            ],
-          },
-          select: {
-            id: true,
-            name: true,
-            rollNo: true,
-            email: true,
-            department: true,
-            year: true,
-          },
-        });
+  if (validRows.length === 0) {
+    await audit(admin.id, "ATTENDANCE_BULK_IMPORT", "Attendance", "imported:0", {
+      totalRequested: records.length,
+      successCount: 0,
+      createdUsersCount: 0,
+      errorCount: errors.length,
+    });
+    return ok({ total: records.length, imported: 0, createdUsers: 0, errors });
+  }
 
-        if (found) {
-          user = found;
-        } else {
-          // If user does not exist in portal, auto-create a student profile so attendance isn't dropped
-          const defaultPassword = normalizedRoll || "designseries@2026";
-          const fallbackEmail = normalizedEmail || `${normalizedRoll.toLowerCase()}@bitsathy.ac.in`;
-          const created = await prisma.user.create({
-            data: {
-              id: fallbackEmail,
-              rollNo: normalizedRoll,
-              email: fallbackEmail,
-              name: raw.name?.trim() || normalizedRoll,
-              department: "",
-              year: "",
-              role: "STUDENT",
-              passwordHash: await hashPassword(defaultPassword),
-              mustChangePassword: true,
-            },
-            select: {
-              id: true,
-              name: true,
-              rollNo: true,
-              email: true,
-              department: true,
-              year: true,
-            },
-          });
-          user = created;
-          createdUsersCount++;
-        }
+  // 1. Resolve all existing users in ONE batch query
+  const uniqueRolls = Array.from(new Set(validRows.map((r) => r.normalizedRoll)));
+  const uniqueEmails = Array.from(
+    new Set(validRows.map((r) => r.normalizedEmail).filter(Boolean))
+  );
 
-        userCache.set(normalizedRoll, user);
-        if (normalizedEmail) userCache.set(normalizedEmail, user);
-      }
+  type UserLookup = {
+    id: string;
+    name: string;
+    rollNo: string;
+    email: string;
+    department: string;
+    year: string;
+  };
 
-      const parsedTime = parseTimestamp(raw.timestamp) || new Date();
-      const attendanceReason = raw.reason?.trim() || "Missed OTP Attendance Log";
+  const existingUsers = await prisma.user.findMany({
+    where: {
+      OR: [
+        { rollNo: { in: uniqueRolls } },
+        ...(uniqueEmails.length > 0 ? [{ email: { in: uniqueEmails } }] : []),
+      ],
+    },
+    select: { id: true, name: true, rollNo: true, email: true, department: true, year: true },
+  });
 
-      // 2. Upsert attendance for (userId, date, hour)
-      await prisma.attendance.upsert({
-        where: {
-          userId_date_hour: {
-            userId: user.id,
-            date: normalizedDate,
-            hour: raw.hour,
-          },
-        },
-        update: {
-          reason: attendanceReason,
-          status: "PRESENT",
-          source: "ADMIN_BULK",
-          markedBy: admin.id,
-          createdAt: parsedTime,
-        },
-        create: {
-          userId: user.id,
-          rollNo: user.rollNo || normalizedRoll,
-          name: user.name || raw.name?.trim() || "",
-          email: user.email || normalizedEmail || "",
-          department: user.department || "",
-          year: user.year || "",
-          date: normalizedDate,
-          hour: raw.hour,
-          reason: attendanceReason,
-          status: "PRESENT",
-          source: "ADMIN_BULK",
-          markedBy: admin.id,
-          createdAt: parsedTime,
-        },
-      });
+  const userByKey = new Map<string, UserLookup>();
+  for (const u of existingUsers) {
+    if (u.rollNo) userByKey.set(u.rollNo.toUpperCase().trim(), u);
+    if (u.email) userByKey.set(u.email.toLowerCase().trim(), u);
+  }
 
-      successCount++;
-    } catch (err: any) {
-      errors.push({
-        row: rowNum,
-        rollNo: raw.rollNo,
-        date: raw.date,
-        hour: raw.hour,
-        error: err?.message || "Failed to save attendance record.",
-      });
+  // 2. Auto-create missing student profiles cleanly in a batch (no N+1 sequential hashes/creates)
+  const missingByRoll = new Map<string, ValidatedRow>();
+  for (const row of validRows) {
+    const found =
+      userByKey.get(row.normalizedRoll) ||
+      (row.normalizedEmail ? userByKey.get(row.normalizedEmail) : undefined);
+    if (!found && !missingByRoll.has(row.normalizedRoll)) {
+      missingByRoll.set(row.normalizedRoll, row);
     }
   }
 
-  // Audit log
+  if (missingByRoll.size > 0) {
+    const missingPayloads = await mapInBatches(Array.from(missingByRoll.values()), 8, async (row) => {
+      const defaultPassword = row.normalizedRoll;
+      const fallbackEmail =
+        row.normalizedEmail || `${row.normalizedRoll.toLowerCase()}@bitsathy.ac.in`;
+      return {
+        id: fallbackEmail,
+        rollNo: row.normalizedRoll,
+        email: fallbackEmail,
+        name: row.name || row.normalizedRoll,
+        department: "",
+        year: "",
+        role: "STUDENT" as const,
+        passwordHash: await hashPassword(defaultPassword),
+        mustChangePassword: true,
+      };
+    });
+
+    for (let i = 0; i < missingPayloads.length; i += 250) {
+      const chunk = missingPayloads.slice(i, i + 250);
+      const res = await prisma.user.createMany({ data: chunk, skipDuplicates: true });
+      createdUsersCount += res.count;
+    }
+
+    const newlyFetched = await prisma.user.findMany({
+      where: { rollNo: { in: Array.from(missingByRoll.keys()) } },
+      select: { id: true, name: true, rollNo: true, email: true, department: true, year: true },
+    });
+    for (const u of newlyFetched) {
+      if (u.rollNo) userByKey.set(u.rollNo.toUpperCase().trim(), u);
+      if (u.email) userByKey.set(u.email.toLowerCase().trim(), u);
+    }
+  }
+
+  // 3. Map rows -> users & deduplicate composite keys (userId, date, hour) preserving last write
+  const resolvedList: Array<{ row: ValidatedRow; user: UserLookup }> = [];
+  for (const row of validRows) {
+    const user =
+      userByKey.get(row.normalizedRoll) ||
+      (row.normalizedEmail ? userByKey.get(row.normalizedEmail) : undefined);
+    if (!user) {
+      errors.push({
+        row: row.rowNum,
+        rollNo: row.normalizedRoll,
+        date: row.normalizedDate,
+        hour: row.hour,
+        error: "Could not resolve or create student profile for attendance.",
+      });
+      continue;
+    }
+    resolvedList.push({ row, user });
+  }
+
+  const dedupedByKey = new Map<string, { row: ValidatedRow; user: UserLookup }>();
+  for (const item of resolvedList) {
+    const key = `${item.user.id}__${item.row.normalizedDate}__${item.row.hour}`;
+    dedupedByKey.set(key, item);
+  }
+  const uniqueItems = Array.from(dedupedByKey.values());
+  const duplicateOverwriteCount = resolvedList.length - uniqueItems.length;
+
+  // 4. Pre-fetch existing Attendance slots in ONE query & split into createMany + parallel updates
+  const targetUserIds = Array.from(new Set(uniqueItems.map((it) => it.user.id)));
+  const targetDates = Array.from(new Set(uniqueItems.map((it) => it.row.normalizedDate)));
+
+  const existingAttendance = await prisma.attendance.findMany({
+    where: {
+      userId: { in: targetUserIds },
+      date: { in: targetDates },
+    },
+    select: { id: true, userId: true, date: true, hour: true },
+  });
+
+  const existingAttIdByKey = new Map<string, string>();
+  for (const ea of existingAttendance) {
+    existingAttIdByKey.set(`${ea.userId}__${ea.date}__${ea.hour}`, ea.id);
+  }
+
+  const toCreate: typeof uniqueItems = [];
+  const toUpdate: Array<{ id: string; item: (typeof uniqueItems)[number] }> = [];
+  for (const item of uniqueItems) {
+    const key = `${item.user.id}__${item.row.normalizedDate}__${item.row.hour}`;
+    const existingId = existingAttIdByKey.get(key);
+    if (existingId) {
+      toUpdate.push({ id: existingId, item });
+    } else {
+      toCreate.push(item);
+    }
+  }
+
+  if (toCreate.length > 0) {
+    for (let i = 0; i < toCreate.length; i += 250) {
+      const chunk = toCreate.slice(i, i + 250);
+      try {
+        const res = await prisma.attendance.createMany({
+          data: chunk.map(({ row, user }) => ({
+            userId: user.id,
+            rollNo: user.rollNo || row.normalizedRoll,
+            name: user.name || row.name || "",
+            email: user.email || row.normalizedEmail || "",
+            department: user.department || "",
+            year: user.year || "",
+            date: row.normalizedDate,
+            hour: row.hour,
+            reason: row.reason,
+            status: "PRESENT",
+            source: "ADMIN_BULK",
+            markedBy: admin.id,
+            createdAt: row.createdAt,
+          })),
+          skipDuplicates: true,
+        });
+        successCount += res.count;
+      } catch {
+        for (const { row, user } of chunk) {
+          try {
+            await prisma.attendance.upsert({
+              where: {
+                userId_date_hour: { userId: user.id, date: row.normalizedDate, hour: row.hour },
+              },
+              update: {
+                reason: row.reason,
+                status: "PRESENT",
+                source: "ADMIN_BULK",
+                markedBy: admin.id,
+                createdAt: row.createdAt,
+              },
+              create: {
+                userId: user.id,
+                rollNo: user.rollNo || row.normalizedRoll,
+                name: user.name || row.name || "",
+                email: user.email || row.normalizedEmail || "",
+                department: user.department || "",
+                year: user.year || "",
+                date: row.normalizedDate,
+                hour: row.hour,
+                reason: row.reason,
+                status: "PRESENT",
+                source: "ADMIN_BULK",
+                markedBy: admin.id,
+                createdAt: row.createdAt,
+              },
+            });
+            successCount++;
+          } catch (rowErr) {
+            errors.push({
+              row: row.rowNum,
+              rollNo: row.normalizedRoll,
+              date: row.normalizedDate,
+              hour: row.hour,
+              error: sanitizeAttendanceError(rowErr),
+            });
+          }
+        }
+      }
+    }
+  }
+
+  if (toUpdate.length > 0) {
+    await mapInBatches(toUpdate, 12, async ({ id, item: { row } }) => {
+      try {
+        await prisma.attendance.update({
+          where: { id },
+          data: {
+            reason: row.reason,
+            status: "PRESENT",
+            source: "ADMIN_BULK",
+            markedBy: admin.id,
+            createdAt: row.createdAt,
+          },
+        });
+        successCount++;
+      } catch (rowErr) {
+        errors.push({
+          row: row.rowNum,
+          rollNo: row.normalizedRoll,
+          date: row.normalizedDate,
+          hour: row.hour,
+          error: sanitizeAttendanceError(rowErr),
+        });
+      }
+    });
+  }
+
+  successCount += duplicateOverwriteCount;
+
   await audit(admin.id, "ATTENDANCE_BULK_IMPORT", "Attendance", `imported:${successCount}`, {
     totalRequested: records.length,
     successCount,
     createdUsersCount,
     errorCount: errors.length,
   });
+
+  if (createdUsersCount > 0) {
+    revalidateTag("roster-options", { expire: 0 });
+  }
 
   return ok({
     total: records.length,
