@@ -10,6 +10,7 @@ import { Icon } from "@/components/ui/Icon";
 import { formatDay, relativeTime } from "@/lib/dates";
 import {
   CATEGORIES_CONFIG,
+  getCategoryMeta,
   MODULES_CONFIG,
   PRIORITY_CONFIG,
   type TicketCategory,
@@ -282,7 +283,7 @@ export function SupportClient({
             ) : (
               <ul className="flex flex-col gap-2.5">
                 {filteredTickets.map((t) => {
-                  const catConfig = CATEGORIES_CONFIG[t.category as TicketCategory];
+                  const catConfig = getCategoryMeta(t.category);
                   const modConfig = MODULES_CONFIG[t.module as TicketModule];
                   const priConfig = PRIORITY_CONFIG[t.priority as TicketPriority];
 
@@ -377,12 +378,11 @@ export function SupportClient({
                 }}
               >
                 <option value="ALL">All Categories</option>
-                <option value="MISSED_OTP">Missed OTP / Attendance</option>
-                <option value="WORKLOG">Worklog & Extensions</option>
-                <option value="DASHBOARD">Dashboard & Points</option>
-                <option value="TASK">Task Management</option>
-                <option value="ACCOUNT">Account & Profile</option>
-                <option value="GENERAL">General Guidelines</option>
+                {(Object.keys(CATEGORIES_CONFIG) as TicketCategory[]).map((cat) => (
+                  <option key={cat} value={cat}>
+                    {CATEGORIES_CONFIG[cat].label}
+                  </option>
+                ))}
               </select>
             </div>
 

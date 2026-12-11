@@ -65,7 +65,7 @@ export const GET = handler(async (request: Request) => {
       ticketId: m.ticket.id,
       ticketNumber: m.ticket.ticketNumber,
       subject: m.ticket.subject,
-      senderName: m.senderName,
+      senderName: "Support",
       message: m.message,
       createdAt: m.createdAt,
     }));

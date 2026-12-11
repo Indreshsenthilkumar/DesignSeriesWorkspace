@@ -4,7 +4,13 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { ArrowLeft, MessageSquarePlus, RotateCcw, Send, X } from "lucide-react";
 
-import { CATEGORIES_CONFIG, STATUS_CONFIG, type TicketCategory, type TicketStatus } from "@/lib/support";
+import {
+  CATEGORIES_CONFIG,
+  getCategoryMeta,
+  STATUS_CONFIG,
+  type TicketCategory,
+  type TicketStatus,
+} from "@/lib/support";
 import { useToast } from "@/components/ui/Toast";
 
 type TicketSummary = {
@@ -481,8 +487,7 @@ export function SupportFloatingWidget({
                 ) : (
                   tickets.map((t) => {
                     const lastMsg = t.messages?.[0];
-                    const catLabel =
-                      CATEGORIES_CONFIG[t.category as TicketCategory]?.label || t.category;
+                    const catLabel = getCategoryMeta(t.category).label;
                     const stCfg = STATUS_CONFIG[t.status as TicketStatus];
                     const resolvedOrClosed = t.status === "RESOLVED" || t.status === "CLOSED";
                     const ticketUnread = t.unreadCount ?? 0;
@@ -629,11 +634,6 @@ export function SupportFloatingWidget({
                                 : "rounded-bl-sm border border-[var(--line-default)] bg-[var(--surface-raised)]"
                             }`}
                           >
-                            {!isMe ? (
-                              <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[#1a73e8] dark:text-[#8ab4f8]">
-                                {m.senderName || "Support"}
-                              </p>
-                            ) : null}
                             <p
                               style={isMe ? { color: "#ffffff" } : undefined}
                               className={`whitespace-pre-wrap break-words leading-relaxed ${

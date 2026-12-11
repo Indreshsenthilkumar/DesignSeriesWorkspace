@@ -1,13 +1,12 @@
 import { Prisma } from "@prisma/client";
 
 export type TicketCategory =
-  | "DASHBOARD"
   | "MISSED_OTP"
-  | "WORKLOG"
+  | "CHECKIN_OUT"
   | "TASK"
   | "ACCOUNT"
-  | "AUTH"
   | "TECHNICAL"
+  | "REWARD_POINTS"
   | "GENERAL"
   | "OTHER";
 
@@ -31,29 +30,16 @@ export type TicketStatus =
   | "RESOLVED"
   | "CLOSED";
 
-export const CATEGORIES_CONFIG: Record<
-  TicketCategory,
-  {
-    label: string;
-    description: string;
-    module: TicketModule;
-    subcategories: string[];
-  }
-> = {
-  DASHBOARD: {
-    label: "Dashboard Issues",
-    description: "Statistics mismatch, missing tiles, synchronization or visual errors on your overview.",
-    module: "DASHBOARD",
-    subcategories: [
-      "Streak count incorrect",
-      "Stats / charts mismatch",
-      "Attendance percentage difference",
-      "Loading or display error",
-      "Other dashboard issue",
-    ],
-  },
+export type CategoryMeta = {
+  label: string;
+  description: string;
+  module: TicketModule;
+  subcategories: string[];
+};
+
+export const CATEGORIES_CONFIG: Record<TicketCategory, CategoryMeta> = {
   MISSED_OTP: {
-    label: "Missed OTP / Attendance",
+    label: "Missed OTP attendance",
     description: "Logged hour discrepancies, missed OTP submissions, cutoffs, or verification queries.",
     module: "ATTENDANCE",
     subcategories: [
@@ -65,88 +51,111 @@ export const CATEGORIES_CONFIG: Record<
       "Other attendance issue",
     ],
   },
-  WORKLOG: {
-    label: "Worklog Issues",
-    description: "Slot submission failures, locked date extension disputes, or mentor remark revisions.",
-    module: "WORKLOG",
+  CHECKIN_OUT: {
+    label: "Check-in / out",
+    description: "Dynamic QR check-in/check-out scanning issues, unlocks, or late checkout extensions.",
+    module: "ATTENDANCE",
     subcategories: [
-      "Worklog submission failed / lost draft",
-      "Extension request not reviewed",
-      "Locked date reopening enquiry",
-      "Flagged worklog revision dispute",
-      "Slot text formatting issue",
-      "Other worklog issue",
+      "QR check-in scan failed",
+      "Check-out locked / needs admin unlock",
+      "Late checkout extension query",
+      "Session duration / timestamp issue",
+      "Other check-in/out issue",
     ],
   },
   TASK: {
-    label: "Task Management",
+    label: "Task management",
     description: "Assigned tasks not visible, status synchronization, or sprint deliverable issues.",
     module: "TASKS",
     subcategories: [
       "Assigned task not appearing in list",
       "Cannot mark task complete",
       "Mentor sign-off pending",
-      "Task points not credited",
+      "Attachment or submission issue",
       "Other task issue",
     ],
   },
   ACCOUNT: {
     label: "Account & Profile",
-    description: "Academic information updates, domain/department discrepancies, or mentor details.",
+    description: "Academic information updates, domain/department discrepancies, password or mentor details.",
     module: "PROFILE",
     subcategories: [
       "Incorrect department / year",
       "Mentor information mismatch",
       "Contact number / email correction",
       "Domain change request",
-      "Other profile request",
-    ],
-  },
-  AUTH: {
-    label: "Login & Authentication",
-    description: "Session expirations, password resets, account lockouts, or device authorization.",
-    module: "PROFILE",
-    subcategories: [
-      "Password change not applying",
-      "Frequent unexpected logout",
-      "Account access restricted",
-      "Other login query",
+      "Password / login access query",
+      "Other account request",
     ],
   },
   TECHNICAL: {
-    label: "Technical Issues",
+    label: "Technical issues",
     description: "System bugs, layout breaking on specific devices, or network connection problems.",
     module: "GENERAL",
     subcategories: [
       "Mobile navigation or display glitch",
       "Browser compatibility issue",
-      "Slow response / 500 error",
+      "Slow response / error page",
       "Other technical bug",
+    ],
+  },
+  REWARD_POINTS: {
+    label: "Reward points",
+    description: "Reward percentage deductions, scheduled holidays, free leave allowance, or leaderboard standings.",
+    module: "DASHBOARD",
+    subcategories: [
+      "Deduction clarification",
+      "Monthly free leave allowance query",
+      "Scheduled holiday exemption query",
+      "Leaderboard rank mismatch",
+      "Other reward points query",
     ],
   },
   GENERAL: {
     label: "General Queries",
-    description: "Portal policies, design series guidelines, certifications, or operational questions.",
+    description: "Portal policies, design series guidelines, schedules, or operational questions.",
     module: "GENERAL",
     subcategories: [
       "Design series schedule question",
       "Portal policy clarification",
-      "Reward points criteria query",
       "General feedback or question",
     ],
   },
   OTHER: {
-    label: "Other Institutional Requests",
-    description: "Formal institutional requests, administrative permissions, or special grievances.",
+    label: "Others",
+    description: "Formal institutional requests, administrative permissions, or special queries.",
     module: "OTHER",
     subcategories: [
       "Special administrative permission",
-      "Grievance redressal",
       "Official certificate / attendance letter",
       "Other request",
     ],
   },
 };
+
+const LEGACY_CATEGORY_META: Record<string, CategoryMeta> = {
+  DASHBOARD: CATEGORIES_CONFIG.REWARD_POINTS,
+  WORKLOG: {
+    label: "Worklog",
+    description: "Slot submission failures, locked date extensions, or mentor remark revisions.",
+    module: "WORKLOG",
+    subcategories: ["Worklog query"],
+  },
+  AUTH: CATEGORIES_CONFIG.ACCOUNT,
+};
+
+export function getCategoryMeta(category: string | null | undefined): CategoryMeta {
+  if (!category) return CATEGORIES_CONFIG.OTHER;
+  return (
+    CATEGORIES_CONFIG[category as TicketCategory] ??
+    LEGACY_CATEGORY_META[category] ?? {
+      label: category,
+      description: "",
+      module: "GENERAL",
+      subcategories: [],
+    }
+  );
+}
 
 export const MODULES_CONFIG: Record<
   TicketModule,

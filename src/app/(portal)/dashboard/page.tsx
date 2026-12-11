@@ -1203,7 +1203,7 @@ async function StudentDashboard({
         group: "UPDATE",
         categoryLabel: "Support Reply",
         title: `Reply on Ticket #${repliedTicket.ticketNumber}`,
-        subtitle: `${msg.senderName}: "${truncate(msg.message, 80)}"`,
+        subtitle: `"${truncate(msg.message, 80)}"`,
         ctaLabel: "Open Ticket",
         href: "/support",
         tone: "blue",

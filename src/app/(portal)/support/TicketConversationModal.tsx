@@ -7,7 +7,7 @@ import { StatusBadge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/Icon";
 import { useToast } from "@/components/ui/Toast";
 import { formatDay, relativeTime } from "@/lib/dates";
-import { CATEGORIES_CONFIG, type TicketCategory } from "@/lib/support";
+import { getCategoryMeta } from "@/lib/support";
 
 export type TicketDetail = {
   id: string;
@@ -76,7 +76,7 @@ export function TicketConversationModal({
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const categoryConfig = CATEGORIES_CONFIG[ticket.category as TicketCategory];
+  const categoryConfig = getCategoryMeta(ticket.category);
   const isResolvedOrClosed = ticket.status === "RESOLVED" || ticket.status === "CLOSED";
 
   // Auto scroll to latest message
@@ -160,15 +160,6 @@ export function TicketConversationModal({
         <div className="flex w-full flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={ticket.status} />
-            {ticket.assignedTo ? (
-              <span className="text-[12px] font-medium text-emerald-700 dark:text-emerald-400">
-                Mentor: {ticket.assignedTo.name}
-              </span>
-            ) : (
-              <span className="text-[12px] text-amber-600 dark:text-amber-400">
-                Pending Mentor Assignment
-              </span>
-            )}
           </div>
           <div className="flex items-center gap-2 ml-auto">
             {isResolvedOrClosed && !reopening ? (
@@ -253,19 +244,7 @@ export function TicketConversationModal({
                         : "rounded-2xl rounded-tl-xs bg-white dark:bg-[#202C33] border border-gray-200 dark:border-gray-700/80 text-[#111827] dark:text-[#E9EDEF]"
                     }`}
                   >
-                    {/* Header for incoming mentor messages */}
-                    {!isOutgoing ? (
-                      <div className="flex items-center gap-1.5 pb-1">
-                        <span className="text-[11.5px] font-bold text-[#1A73E8] dark:text-[#53BDEB]">
-                          {msg.senderName}
-                        </span>
-                        <span className="rounded bg-blue-100 dark:bg-blue-900/60 px-1 py-0.5 text-[9px] font-bold uppercase text-blue-800 dark:text-blue-300">
-                          Mentor
-                        </span>
-                      </div>
-                    ) : null}
-
-                    {/* Message Body with guaranteed high-contrast legible text */}
+                    {/* Message Body with guaranteed high-contrast legible text (no admin details exposed) */}
                     <p
                       style={{ wordBreak: "break-word", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}
                       className="text-[13.5px] leading-relaxed break-words break-all min-w-0 font-normal text-[#111827] dark:text-[#E9EDEF]"

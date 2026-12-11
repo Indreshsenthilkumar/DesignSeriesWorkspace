@@ -12,6 +12,7 @@ import { formatDay, relativeTime } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import {
   CATEGORIES_CONFIG,
+  getCategoryMeta,
   MODULES_CONFIG,
   PRIORITY_CONFIG,
   type TicketCategory,
@@ -397,7 +398,7 @@ export function AdminSupportClient({
                     {filteredTickets.map((t, idx) => {
                       const isSelected = selectedIds.includes(t.id);
                       const priConfig = PRIORITY_CONFIG[t.priority as TicketPriority];
-                      const catConfig = CATEGORIES_CONFIG[t.category as TicketCategory];
+                      const catConfig = getCategoryMeta(t.category);
                       const isOverdue = t.slaDueAt && new Date(t.slaDueAt) < new Date() && t.status !== "RESOLVED" && t.status !== "CLOSED";
 
                       return (
@@ -488,7 +489,7 @@ export function AdminSupportClient({
                 {filteredTickets.map((t) => {
                   const isSelected = selectedIds.includes(t.id);
                   const priConfig = PRIORITY_CONFIG[t.priority as TicketPriority];
-                  const catConfig = CATEGORIES_CONFIG[t.category as TicketCategory];
+                  const catConfig = getCategoryMeta(t.category);
                   const isOverdue = t.slaDueAt && new Date(t.slaDueAt) < new Date() && t.status !== "RESOLVED" && t.status !== "CLOSED";
 
                   return (

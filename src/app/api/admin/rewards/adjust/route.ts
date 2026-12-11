@@ -39,22 +39,6 @@ export const POST = handler(async (request: Request) => {
       ? reason.trim()
       : "Manual reward adjustment by staff";
 
-  try {
-    await prisma.notification.create({
-      data: {
-        title: `Reward Score ${points > 0 ? "Credit" : "Deduction"}: ${points > 0 ? "+" : ""}${formatRewardPercent(points)}`,
-        body: `Your reward score was updated (${cleanReason}). Current score: ${formatRewardPercent(result.newScore)}.`,
-        category: "GENERAL",
-        audience: "USER",
-        audienceValue: userId,
-        link: "/rewards",
-        authorId: admin.id,
-      },
-    });
-  } catch {
-    // Do not fail manual adjustment if notification fails
-  }
-
   await audit(admin.id, "REWARD_MANUAL_ADJUST", "User", userId, {
     points,
     reason: cleanReason,
@@ -92,22 +76,6 @@ export const DELETE = handler(async (request: Request) => {
   }
 
   const tx = result.revokedTransaction;
-
-  try {
-    await prisma.notification.create({
-      data: {
-        title: "Manual Reward Adjustment Revoked",
-        body: `A manual adjustment (${tx.points > 0 ? "+" : ""}${formatRewardPercent(tx.points)} · "${tx.reason}") was revoked by staff. Updated score: ${formatRewardPercent(result.newScore)}.`,
-        category: "GENERAL",
-        audience: "USER",
-        audienceValue: tx.userId,
-        link: "/rewards",
-        authorId: admin.id,
-      },
-    });
-  } catch {
-    // Do not abort revoke if notification creation fails
-  }
 
   await audit(admin.id, "REWARD_MANUAL_REVOKE", "User", tx.userId, {
     revokedTransactionId: tx.id,

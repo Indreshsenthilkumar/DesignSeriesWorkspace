@@ -10,11 +10,10 @@ import { useToast } from "@/components/ui/Toast";
 import { formatDay, relativeTime } from "@/lib/dates";
 import {
   CANNED_RESPONSES,
-  CATEGORIES_CONFIG,
+  getCategoryMeta,
   MODULES_CONFIG,
   PRIORITY_CONFIG,
   STATUS_CONFIG,
-  type TicketCategory,
   type TicketModule,
   type TicketPriority,
   type TicketStatus,
@@ -103,7 +102,7 @@ export function AdminTicketDrawer({
   const [priority, setPriority] = useState<TicketPriority>(ticket.priority as TicketPriority);
   const [assignedToId, setAssignedToId] = useState<string>(ticket.assignedToId || "");
 
-  const categoryConfig = CATEGORIES_CONFIG[ticket.category as TicketCategory];
+  const categoryConfig = getCategoryMeta(ticket.category);
   const moduleConfig = MODULES_CONFIG[ticket.module as TicketModule];
   const isOverdue = ticket.slaDueAt && new Date(ticket.slaDueAt) < new Date() && ticket.status !== "RESOLVED" && ticket.status !== "CLOSED";
 

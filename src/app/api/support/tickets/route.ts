@@ -166,6 +166,12 @@ export const GET = handler(async (request: Request) => {
 
   const enrichedTickets = tickets.map((t) => ({
     ...t,
+    assignedTo: ownerScoped ? null : t.assignedTo,
+    messages: ownerScoped
+      ? t.messages.map((m) =>
+          m.senderId === user.id ? m : { ...m, senderName: "Support", senderRole: "STAFF" }
+        )
+      : t.messages,
     unreadCount: unreadByTicket.get(t.id) ?? 0,
   }));
 

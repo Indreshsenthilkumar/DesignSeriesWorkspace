@@ -54,11 +54,17 @@ export const GET = handler(async (request: Request, { params }: { params: Promis
     return fail("Unauthorized access to ticket", 403);
   }
 
-  // Filter out internal staff notes whenever viewing as the ticket owner (or non-staff)
+  // Filter out internal staff notes and mask admin identity when viewing as ticket owner
   const actingAsStaff = isStaff && ticket.userId !== user.id;
   const visibleMessages = actingAsStaff
     ? ticket.messages
-    : ticket.messages.filter((m) => !m.isInternalNote);
+    : ticket.messages
+        .filter((m) => !m.isInternalNote)
+        .map((m) =>
+          m.senderId === user.id
+            ? m
+            : { ...m, senderName: "Support", senderRole: "STAFF" }
+        );
 
   // Auto-mark unread messages as read for whoever is viewing the ticket
   await prisma.ticketMessage.updateMany({
@@ -70,7 +76,14 @@ export const GET = handler(async (request: Request, { params }: { params: Promis
     data: { readAt: new Date() },
   });
 
-  return ok({ ticket: { ...ticket, messages: visibleMessages }, isStaff: actingAsStaff });
+  return ok({
+    ticket: {
+      ...ticket,
+      assignedTo: actingAsStaff ? ticket.assignedTo : null,
+      messages: visibleMessages,
+    },
+    isStaff: actingAsStaff,
+  });
 });
 
 export const PATCH = handler(async (request: Request, { params }: { params: Promise<{ id: string }> }) => {

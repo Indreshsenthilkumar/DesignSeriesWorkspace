@@ -18,7 +18,7 @@ export default async function ExtensionsPage({
   await requirePermission("permExtensionRequest");
   const status = (await searchParams).status ?? "PENDING";
 
-  const [rows, counts] = await Promise.all([
+  const [rows, counts, userCounts] = await Promise.all([
     prisma.extensionRequest.findMany({
       where: status === "ALL" ? {} : { status },
       orderBy: status === "PENDING" ? { createdAt: "asc" } : { createdAt: "desc" },
@@ -34,9 +34,16 @@ export default async function ExtensionsPage({
       prisma.extensionRequest.count({ where: { status: "APPROVED" } }),
       prisma.extensionRequest.count({ where: { status: "REJECTED" } }),
     ]),
+    prisma.extensionRequest.groupBy({
+      by: ["userId"],
+      _count: { id: true },
+    }),
   ]);
 
   const [pending, approved, rejected] = counts;
+  const countByUser = new Map<string, number>(
+    userCounts.map((c) => [c.userId, c._count.id])
+  );
 
   const requests: ExtensionRow[] = rows.map((row) => ({
     id: row.id,
@@ -47,6 +54,7 @@ export default async function ExtensionsPage({
     remark: row.remark,
     createdAt: row.createdAt.toISOString(),
     reviewerName: row.reviewer?.name ?? null,
+    extensionCount: countByUser.get(row.user.id) ?? 1,
     student: row.user,
   }));
 
