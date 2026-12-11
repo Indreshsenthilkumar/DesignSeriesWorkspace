@@ -134,10 +134,16 @@ export async function attendanceSummary(
   const joinKey = options.joinedAt ? toDayKey(options.joinedAt) : window[0];
   const trackable = (key: string) => new Date(key).getDay() !== 0 && key >= joinKey;
 
-  const rows = await prisma.attendance.findMany({
-    where: { userId, date: { gte: previousWindow[0], lte: today } },
-    select: { date: true, hour: true, reason: true },
-  });
+  const [rows, checkIns] = await Promise.all([
+    prisma.attendance.findMany({
+      where: { userId, date: { gte: previousWindow[0], lte: today } },
+      select: { date: true, hour: true, reason: true },
+    }),
+    prisma.checkInRecord.findMany({
+      where: { userId, date: { gte: previousWindow[0], lte: today }, checkInAt: { not: null } },
+      select: { date: true, checkOutAt: true },
+    }),
+  ]);
 
   const byDate = new Map<string, Set<number>>();
   let todayReason = "";
@@ -147,6 +153,14 @@ export async function attendanceSummary(
     byDate.set(row.date, set);
     if (row.date === today && row.reason && !todayReason) {
       todayReason = row.reason;
+    }
+  }
+  for (const ci of checkIns) {
+    const set = byDate.get(ci.date) ?? new Set<number>();
+    for (const h of ATTENDANCE_HOURS) set.add(h);
+    byDate.set(ci.date, set);
+    if (ci.date === today && !todayReason) {
+      todayReason = ci.checkOutAt ? "Daily Check-In & Check-Out" : "Checked In";
     }
   }
 
@@ -201,11 +215,17 @@ export async function attendanceMonth(userId: string, monthKey: string) {
   const from = startOfMonth(monthKey);
   const to = endOfMonth(monthKey);
 
-  const rows = await prisma.attendance.findMany({
-    where: { userId, date: { gte: from, lte: to } },
-    select: { date: true, hour: true, status: true, reason: true },
-    orderBy: [{ date: "asc" }, { hour: "asc" }],
-  });
+  const [rows, checkIns] = await Promise.all([
+    prisma.attendance.findMany({
+      where: { userId, date: { gte: from, lte: to } },
+      select: { date: true, hour: true, status: true, reason: true },
+      orderBy: [{ date: "asc" }, { hour: "asc" }],
+    }),
+    prisma.checkInRecord.findMany({
+      where: { userId, date: { gte: from, lte: to }, checkInAt: { not: null } },
+      select: { date: true, checkOutAt: true },
+    }),
+  ]);
 
   const byDate = new Map<string, { hours: number[]; reason: string; status: string }>();
   for (const row of rows) {
@@ -213,6 +233,15 @@ export async function attendanceMonth(userId: string, monthKey: string) {
     entry.hours.push(row.hour);
     if (!entry.reason) entry.reason = row.reason;
     byDate.set(row.date, entry);
+  }
+  for (const ci of checkIns) {
+    const existing = byDate.get(ci.date);
+    const mergedHours = Array.from(new Set([...(existing?.hours ?? []), ...ATTENDANCE_HOURS])).sort((a, b) => a - b);
+    byDate.set(ci.date, {
+      hours: mergedHours,
+      reason: existing?.reason || (ci.checkOutAt ? "Daily Check-In & Check-Out" : "Checked In"),
+      status: existing?.status || "PRESENT",
+    });
   }
 
   return rangeOfDays(from, to).map((key) => ({
@@ -415,6 +444,7 @@ export async function consoleOverview() {
     flaggedWorklogs,
     openTasks,
     trendRows,
+    trendCheckIns,
     domains,
   ] = await Promise.all([
     prisma.user.count({ where: { role: { in: ["STUDENT", "STUDENT_ADMIN"] } } }),
@@ -428,6 +458,10 @@ export async function consoleOverview() {
       where: { date: { gte: window[0], lte: today } },
       select: { date: true, userId: true },
     }),
+    prisma.checkInRecord.findMany({
+      where: { date: { gte: window[0], lte: today }, checkInAt: { not: null } },
+      select: { date: true, userId: true },
+    }),
     prisma.user.groupBy({
       by: ["domain"],
       where: { role: { in: ["STUDENT", "STUDENT_ADMIN"] } },
@@ -436,7 +470,8 @@ export async function consoleOverview() {
     }),
   ]);
 
-  const presentToday = new Set(todayRows.map((r) => r.userId)).size;
+  const todayCheckInUsers = trendCheckIns.filter((c) => c.date === today).map((c) => c.userId);
+  const presentToday = new Set([...todayRows.map((r) => r.userId), ...todayCheckInUsers]).size;
 
   // Unique students per day for the 14-day trend.
   const perDay = new Map<string, Set<string>>();
@@ -444,6 +479,11 @@ export async function consoleOverview() {
     const set = perDay.get(row.date) ?? new Set<string>();
     set.add(row.userId);
     perDay.set(row.date, set);
+  }
+  for (const ci of trendCheckIns) {
+    const set = perDay.get(ci.date) ?? new Set<string>();
+    set.add(ci.userId);
+    perDay.set(ci.date, set);
   }
 
   return {
@@ -495,10 +535,16 @@ export async function cohortAttendance(
   });
 
   const ids = users.map((s) => s.id);
-  const rows = await prisma.attendance.findMany({
-    where: { userId: { in: ids }, date: { gte: from, lte: to } },
-    select: { userId: true, date: true, hour: true, reason: true, status: true },
-  });
+  const [rows, checkIns] = await Promise.all([
+    prisma.attendance.findMany({
+      where: { userId: { in: ids }, date: { gte: from, lte: to } },
+      select: { userId: true, date: true, hour: true, reason: true, status: true },
+    }),
+    prisma.checkInRecord.findMany({
+      where: { userId: { in: ids }, date: { gte: from, lte: to }, checkInAt: { not: null } },
+      select: { userId: true, date: true, checkOutAt: true },
+    }),
+  ]);
 
   const trackedDays = rangeOfDays(from, to).filter((key) => fromDayKey(key).getDay() !== 0);
   const possible = trackedDays.length * ATTENDANCE_HOURS.length;
@@ -511,6 +557,17 @@ export async function cohortAttendance(
     if (!entry.reason && row.reason) entry.reason = row.reason;
     days.set(row.date, entry);
     byUser.set(row.userId, days);
+  }
+  for (const ci of checkIns) {
+    const days = byUser.get(ci.userId) ?? new Map<string, { hours: Set<number>; reason: string; status: string }>();
+    const entry = days.get(ci.date) ?? {
+      hours: new Set<number>(),
+      reason: ci.checkOutAt ? "Daily Check-In & Check-Out" : "Checked In",
+      status: "PRESENT",
+    };
+    for (const h of ATTENDANCE_HOURS) entry.hours.add(h);
+    days.set(ci.date, entry);
+    byUser.set(ci.userId, days);
   }
 
   return {

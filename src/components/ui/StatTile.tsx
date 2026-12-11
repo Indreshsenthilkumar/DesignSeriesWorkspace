@@ -21,7 +21,7 @@ export function StatGrid({
   return (
     <div
       className={cn(
-        "stagger mb-3.5 sm:mb-5 flex overflow-x-auto sm:overflow-visible sm:grid gap-2.5 sm:gap-3 sm:grid-cols-2 lg:grid-cols-4 scrollbar-none snap-x snap-mandatory pb-1 sm:pb-0 -mx-3 px-3 sm:mx-0 sm:px-0 [&>*]:w-[140px] [&>*]:min-w-[130px] [&>*]:max-w-[155px] [&>*]:shrink-0 sm:[&>*]:w-full sm:[&>*]:min-w-0 sm:[&>*]:max-w-none sm:[&>*]:shrink",
+        "stagger mb-3.5 sm:mb-5 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3",
         className
       )}
     >

@@ -373,19 +373,43 @@ async function lowAttendanceStudents() {
   const from = toDayKey(new Date(Date.now() - 29 * 86_400_000));
   const to = toDayKey();
 
-  const [students, rows] = await Promise.all([
+  const [students, rows, checkIns] = await Promise.all([
     prisma.user.findMany({
       where: { role: { in: ["STUDENT", "STUDENT_ADMIN"] }, systemStatus: "ACTIVE" },
       select: { id: true, name: true, domain: true },
     }),
-    prisma.attendance.groupBy({
-      by: ["userId"],
+    prisma.attendance.findMany({
       where: { date: { gte: from, lte: to } },
-      _count: { userId: true },
+      select: { userId: true, date: true, hour: true },
+    }),
+    prisma.checkInRecord.findMany({
+      where: { date: { gte: from, lte: to }, checkInAt: { not: null } },
+      select: { userId: true, date: true },
     }),
   ]);
 
-  const counts = new Map(rows.map((row) => [row.userId, row._count.userId]));
+  const perUserDayHours = new Map<string, Map<string, Set<number>>>();
+  for (const r of rows) {
+    const daysMap = perUserDayHours.get(r.userId) ?? new Map<string, Set<number>>();
+    const hoursSet = daysMap.get(r.date) ?? new Set<number>();
+    hoursSet.add(r.hour);
+    daysMap.set(r.date, hoursSet);
+    perUserDayHours.set(r.userId, daysMap);
+  }
+  for (const ci of checkIns) {
+    const daysMap = perUserDayHours.get(ci.userId) ?? new Map<string, Set<number>>();
+    const hoursSet = daysMap.get(ci.date) ?? new Set<number>();
+    for (const h of ATTENDANCE_HOURS) hoursSet.add(h);
+    daysMap.set(ci.date, hoursSet);
+    perUserDayHours.set(ci.userId, daysMap);
+  }
+
+  const counts = new Map<string, number>();
+  for (const [uid, daysMap] of perUserDayHours) {
+    let total = 0;
+    for (const s of daysMap.values()) total += s.size;
+    counts.set(uid, total);
+  }
 
   // Working days in the window (Mon–Sat).
   let trackedDays = 0;

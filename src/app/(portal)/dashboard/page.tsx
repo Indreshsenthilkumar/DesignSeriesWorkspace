@@ -44,7 +44,7 @@ import { shortYear, truncate } from "@/lib/utils";
 import { can, canOpenConsole, isAdminLike, type PermissionSubject } from "@/lib/permissions";
 import { consoleNavFor, firstEnabledPortalHref, isPortalModuleEnabled, type NavItem } from "@/lib/nav";
 import { prisma } from "@/lib/prisma";
-import { matchesMentor } from "@/lib/leaves";
+import { formatLeaveDateTime, matchesMentor } from "@/lib/leaves";
 
 export const metadata: Metadata = { title: "Dashboard" };
 export const dynamic = "force-dynamic";
@@ -241,7 +241,7 @@ async function MentorDashboard({
           </div>
 
           {/* Quick status chips for mentor obligations */}
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="grid grid-cols-2 sm:flex shrink-0 items-center gap-2.5 sm:gap-3">
             {hasLeaveRequests ? (
               <OverviewChip
                 done={pendingLeaves.length === 0}
@@ -477,7 +477,7 @@ async function MentorDashboard({
                           style={{ borderColor: "var(--line-soft)" }}
                         >
                           <span style={{ color: "var(--text-muted)" }}>
-                            {formatDay(leave.fromDate, "short")} – {formatDay(leave.toDate, "short")}
+                            {formatLeaveDateTime(leave.fromDate)} – {formatLeaveDateTime(leave.toDate)}
                             {leave.duration ? ` · ${leave.duration}` : ""}
                           </span>
                           <span className="truncate max-w-[260px] font-medium" style={{ color: "var(--text-strong)" }}>

@@ -261,7 +261,7 @@ export function WorklogMonthlyGrid({
 
       {/* Search & Filter Toolbar */}
       <div
-        className="grid gap-2.5 rounded-[12px] border p-3 sm:grid-cols-2 lg:grid-cols-5"
+        className="grid gap-2.5 rounded-[12px] border p-3 sm:grid-cols-2 lg:grid-cols-6"
         style={{ background: "var(--surface-raised)", borderColor: "var(--line-soft)" }}
       >
         {/* Text Search */}

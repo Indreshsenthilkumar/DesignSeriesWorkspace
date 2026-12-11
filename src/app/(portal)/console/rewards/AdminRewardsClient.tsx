@@ -1707,12 +1707,18 @@ export function AdminRewardsClient({
                         return (
                           <TR key={t.id}>
                             <TD className="px-2.5 whitespace-nowrap">
-                              <div className="font-semibold text-[var(--text-strong)]">
-                                {t.user.name}
-                              </div>
-                              <div className="text-[11px] text-[var(--text-faint)]">
-                                {t.user.rollNo}
-                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setDetailUserId(t.userId)}
+                                className="text-left hover:underline focus:outline-none"
+                              >
+                                <div className="font-semibold text-[var(--text-strong)]">
+                                  {t.user.name}
+                                </div>
+                                <div className="text-[11px] text-[var(--text-faint)]">
+                                  {t.user.rollNo}
+                                </div>
+                              </button>
                             </TD>
                             <TD
                               className="px-2.5 text-[12px] text-[var(--text-strong)] whitespace-nowrap tabular-nums"
@@ -1791,14 +1797,18 @@ export function AdminRewardsClient({
                       className="rounded-2xl border border-[var(--line-default)] bg-[var(--surface-raised)] p-3.5 space-y-2"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setDetailUserId(t.userId)}
+                          className="min-w-0 text-left hover:underline focus:outline-none"
+                        >
                           <p className="truncate text-[13px] font-bold text-[var(--text-strong)]">
                             {t.user.name}
                           </p>
                           <p className="text-[11px] text-[var(--text-faint)]" suppressHydrationWarning>
                             {t.user.rollNo} · {formatIstDateLabel(t.createdAt)} · {formatIstTimeLabel(t.createdAt)}
                           </p>
-                        </div>
+                        </button>
                         <span
                           className={`text-[13px] font-bold tabular-nums shrink-0 ${
                             isNeg ? "text-rose-600" : "text-emerald-600"

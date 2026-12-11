@@ -160,44 +160,44 @@ export function StudentRewardDetailCard({
       </div>
 
       {/* 5-card compliance grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-        <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-elevated)] p-3">
-          <div className="flex items-center justify-between gap-1">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+        <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-elevated)] p-3 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
             <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">LinkedIn Week</p>
-            <input
-              type="date"
-              value={selectedWeek || data.weekStart}
-              onChange={(e) => {
-                const v = e.target.value;
-                setSelectedWeek(v);
-                void load(v, selectedMonth);
-              }}
-              className="h-6 rounded border border-[var(--line-default)] bg-[var(--surface-sunken)] px-1 text-[10px]"
-              aria-label="Select LinkedIn week start date"
-            />
+            <p className="text-[16px] font-bold text-[var(--text-strong)]">
+              {data.linkedin.weekCount} / {data.linkedin.target}
+            </p>
           </div>
-          <p className="mt-1 text-[16px] font-bold text-[var(--text-strong)]">
-            {data.linkedin.weekCount} / {data.linkedin.target}
-          </p>
+          <input
+            type="date"
+            value={selectedWeek || data.weekStart}
+            onChange={(e) => {
+              const v = e.target.value;
+              setSelectedWeek(v);
+              void load(v, selectedMonth);
+            }}
+            className="h-8 w-full rounded-[6px] border border-[var(--line-default)] bg-[var(--surface-sunken)] px-2 text-[11.5px] text-[var(--text-default)]"
+            aria-label="Select LinkedIn week start date"
+          />
         </div>
-        <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-elevated)] p-3">
-          <div className="flex items-center justify-between gap-1">
+        <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-elevated)] p-3 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
             <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">Free Leave (Mo)</p>
-            <input
-              type="month"
-              value={selectedMonth || data.month}
-              onChange={(e) => {
-                const v = e.target.value;
-                setSelectedMonth(v);
-                void load(selectedWeek, v);
-              }}
-              className="h-6 rounded border border-[var(--line-default)] bg-[var(--surface-sunken)] px-1 text-[10px]"
-              aria-label="Select leave allowance month"
-            />
+            <p className="text-[16px] font-bold text-[var(--text-strong)]">
+              {data.leaveAllowance.used} / {data.leaveAllowance.limit}
+            </p>
           </div>
-          <p className="mt-1 text-[16px] font-bold text-[var(--text-strong)]">
-            {data.leaveAllowance.used} / {data.leaveAllowance.limit}
-          </p>
+          <input
+            type="month"
+            value={selectedMonth || data.month}
+            onChange={(e) => {
+              const v = e.target.value;
+              setSelectedMonth(v);
+              void load(selectedWeek, v);
+            }}
+            className="h-8 w-full rounded-[6px] border border-[var(--line-default)] bg-[var(--surface-sunken)] px-2 text-[11.5px] text-[var(--text-default)]"
+            aria-label="Select leave allowance month"
+          />
         </div>
         <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-elevated)] p-3">
           <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">Extensions</p>
