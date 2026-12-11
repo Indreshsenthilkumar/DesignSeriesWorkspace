@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { ArrowLeft, MessageSquarePlus, RotateCcw, Send, X } from "lucide-react";
 
@@ -43,33 +43,94 @@ type TicketDetail = Omit<TicketSummary, "messages"> & {
 };
 
 function SupportBubbleIcon({ className = "h-7 w-7" }: { className?: string }) {
+  const uid = useId().replace(/:/g, "");
+  const headGrad = `${uid}-head`;
+  const headsetGrad = `${uid}-headset`;
+  const shirtGrad = `${uid}-shirt`;
+  const micGrad = `${uid}-mic`;
+
   return (
     <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
       <defs>
-        <linearGradient id="dsSupportGrad" x1="8" y1="22" x2="50" y2="48" gradientUnits="userSpaceOnUse">
+        <linearGradient id={headsetGrad} x1="12" y1="16" x2="50" y2="26" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#1a73e8" />
-          <stop offset="35%" stopColor="#34a853" />
-          <stop offset="68%" stopColor="#fbbc04" />
-          <stop offset="100%" stopColor="#ea4335" />
+          <stop offset="45%" stopColor="#4f46e5" />
+          <stop offset="72%" stopColor="#ea4335" />
+          <stop offset="100%" stopColor="#f43f5e" />
         </linearGradient>
-        <linearGradient id="dsSparkGrad" x1="42" y1="8" x2="58" y2="24" gradientUnits="userSpaceOnUse">
+        <radialGradient id={headGrad} cx="35%" cy="32%" r="72%">
+          <stop offset="0%" stopColor="#1a73e8" />
+          <stop offset="48%" stopColor="#34a853" stopOpacity="0.95" />
+          <stop offset="76%" stopColor="#fbbc04" />
+          <stop offset="100%" stopColor="#ea4335" />
+        </radialGradient>
+        <linearGradient id={shirtGrad} x1="12" y1="44" x2="48" y2="56" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#34a853" />
+          <stop offset="48%" stopColor="#1a9c75" />
+          <stop offset="100%" stopColor="#fbbc04" />
+        </linearGradient>
+        <linearGradient id={micGrad} x1="30" y1="36" x2="48" y2="30" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#fbbc04" />
           <stop offset="100%" stopColor="#ea4335" />
         </linearGradient>
       </defs>
-      {/* Top-right accent sparks */}
-      <rect x="44" y="8" width="5.5" height="12" rx="2.75" transform="rotate(22 44 8)" fill="url(#dsSparkGrad)" />
-      <rect x="49.5" y="18.5" width="12" height="5.5" rx="2.75" transform="rotate(-18 49.5 18.5)" fill="url(#dsSparkGrad)" />
-      {/* 4-color speech bubble */}
+
+      {/* Top-right yellow accent sparks */}
+      <rect x="49.5" y="7" width="3.8" height="9" rx="1.9" transform="rotate(28 49.5 7)" fill="#fbbc04" />
+      <rect x="51" y="16" width="9" height="3.8" rx="1.9" transform="rotate(-18 51 16)" fill="#fbbc04" />
+
+      {/* Headset headband */}
       <path
-        d="M31 15C19.4 15 10 23.7 10 34.5C10 39.4 11.9 43.9 15.1 47.3L12.6 54.4C12.2 55.6 13.4 56.7 14.6 56.2L22.3 52.8C25 53.6 27.9 54 31 54C42.6 54 52 45.3 52 34.5C52 23.7 42.6 15 31 15Z"
-        fill="url(#dsSupportGrad)"
+        d="M15 26C15 16.5 21.8 10 30.5 10C39.2 10 46 16.5 46 26"
+        stroke={`url(#${headsetGrad})`}
+        strokeWidth="3.6"
+        strokeLinecap="round"
       />
-      {/* Centered question mark */}
+
+      {/* Agent head */}
+      <circle cx="30.5" cy="25.5" r="10.2" fill={`url(#${headGrad})`} />
+
+      {/* Left & Right earcups */}
+      <rect x="11.2" y="20.5" width="6.2" height="11" rx="3" fill="#1a73e8" />
+      <rect x="43.6" y="20.5" width="6.2" height="11" rx="3" fill="#ea4335" />
+
+      {/* Mic boom + capsule with clean halo */}
       <path
-        d="M25.6 28.4C25.9 24.9 28.6 22.8 32 22.8C35.6 22.8 38.2 25 38.2 28.1C38.2 30.4 37 31.8 34.7 33.1C32.9 34.1 32.3 34.9 32.3 36.8V37.6H28.3V36.4C28.3 33.4 29.4 31.9 31.8 30.5C33.4 29.6 34.1 29 34.1 27.9C34.1 26.8 33.2 26.1 31.9 26.1C30.4 26.1 29.5 27 29.4 28.5L25.6 28.4ZM28.1 41.2C28.1 39.8 29.2 38.8 30.6 38.8C32 38.8 33.1 39.8 33.1 41.2C33.1 42.6 32 43.6 30.6 43.6C29.2 43.6 28.1 42.6 28.1 41.2Z"
+        d="M46.5 30.5C45.8 34.4 42.2 36.2 35.5 36.2"
+        stroke={`url(#${micGrad})`}
+        strokeWidth="2.8"
+        strokeLinecap="round"
+      />
+      <rect
+        x="29.5"
+        y="33.8"
+        width="7.6"
+        height="4.8"
+        rx="2.4"
+        fill="#fbbc04"
+        stroke="#ffffff"
+        strokeWidth="1.1"
+      />
+
+      {/* Shirt / shoulders */}
+      <path
+        d="M12.5 52.5C12.5 43.2 20.5 39.2 26.2 39.2C28 39.2 29.2 41.2 30.5 41.2C31.8 41.2 33 39.2 34.8 39.2C40.5 39.2 48.5 43.2 48.5 52.5C48.5 55.6 40.5 57 30.5 57C20.5 57 12.5 55.6 12.5 52.5Z"
+        fill={`url(#${shirtGrad})`}
+      />
+
+      {/* DS chest monogram */}
+      <text
+        x="30.5"
+        y="52.6"
+        textAnchor="middle"
         fill="#ffffff"
-      />
+        fontSize="10.5"
+        fontWeight="800"
+        fontFamily="'Google Sans', 'Google Sans Text', sans-serif"
+        letterSpacing="-0.3"
+      >
+        DS
+      </text>
     </svg>
   );
 }
