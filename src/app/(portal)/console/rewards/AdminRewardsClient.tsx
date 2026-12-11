@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { PageHeader } from "@/components/shell/PageHeader";
 import { ScheduleHolidaysModal } from "@/components/features/ScheduleHolidaysModal";
+import { StudentRewardDetailCard } from "@/components/features/StudentRewardDetailCard";
 import { PersonCell } from "@/components/ui/Avatar";
 import { Badge, type Tone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -149,6 +150,10 @@ export function AdminRewardsClient({
   const [activeTab, setActiveTab] = useState<
     "students" | "rules" | "holidays" | "transactions"
   >("students");
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportYear, setExportYear] = useState("ALL");
+  const [exportType, setExportType] = useState<"summary" | "ledger">("summary");
+  const [detailUserId, setDetailUserId] = useState<string | null>(null);
 
   // Student roster filters
   const [studentSearch, setStudentSearch] = useState("");
@@ -732,16 +737,15 @@ export function AdminRewardsClient({
         description="100% baseline compliance policy — customize rule deductions, From–To date window, scheduled holidays, manual adjustments, and deduction transactions."
         actions={
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <a href="/api/admin/rewards/export?type=summary" download>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon="download"
-                className="rounded-full"
-              >
-                Export CSV
-              </Button>
-            </a>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="download"
+              onClick={() => setExportModalOpen(true)}
+              className="rounded-full"
+            >
+              Download Report
+            </Button>
             <Button
               variant="primary"
               size="sm"
@@ -929,11 +933,17 @@ export function AdminRewardsClient({
                         return (
                           <TR key={u.id} interactive>
                             <TD className="px-3">
-                              <PersonCell
-                                name={u.name}
-                                seed={u.id}
-                                meta={`${u.rollNo} · ${shortYear(u.year)}`}
-                              />
+                              <button
+                                type="button"
+                                onClick={() => setDetailUserId(u.id)}
+                                className="text-left hover:underline focus:outline-none"
+                              >
+                                <PersonCell
+                                  name={u.name}
+                                  seed={u.id}
+                                  meta={`${u.rollNo} · ${shortYear(u.year)}`}
+                                />
+                              </button>
                               {u.domain ? (
                                 <div className="mt-0.5 pl-[42px] text-[10.5px] text-[var(--text-faint)] truncate max-w-[230px]">
                                   {u.domain}
@@ -1011,11 +1021,17 @@ export function AdminRewardsClient({
                       className="rounded-2xl border border-[var(--line-default)] bg-[var(--surface-raised)] p-3.5 space-y-2.5"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <PersonCell
-                          name={u.name}
-                          seed={u.id}
-                          meta={`${u.rollNo} · ${shortYear(u.year)}`}
-                        />
+                        <button
+                          type="button"
+                          onClick={() => setDetailUserId(u.id)}
+                          className="text-left hover:underline focus:outline-none"
+                        >
+                          <PersonCell
+                            name={u.name}
+                            seed={u.id}
+                            meta={`${u.rollNo} · ${shortYear(u.year)}`}
+                          />
+                        </button>
                         <Badge tone={tone}>
                           {formatRewardPercent(u.rewardPoints)}
                         </Badge>
@@ -1985,6 +2001,66 @@ export function AdminRewardsClient({
         }))}
         onSaved={() => void refreshData()}
       />
+
+      {/* Year-wise Download Options Modal */}
+      <Modal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        title="Download Reward Report"
+        description="Choose a cohort year and report type to export as CSV."
+      >
+        <div className="space-y-4">
+          <Field label="Cohort Year">
+            <Select value={exportYear} onChange={(e) => setExportYear(e.target.value)}>
+              <option value="ALL">All Years</option>
+              {years.map((yr) => (
+                <option key={yr} value={yr}>
+                  {yr}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Report Type">
+            <Select
+              value={exportType}
+              onChange={(e) => setExportType(e.target.value as "summary" | "ledger")}
+            >
+              <option value="summary">Student Scores & Compliance Summary</option>
+              <option value="ledger">Deduction & Manual Adjustment Transactions</option>
+            </Select>
+          </Field>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="ghost" onClick={() => setExportModalOpen(false)}>
+              Cancel
+            </Button>
+            <a
+              href={`/api/admin/rewards/export?type=${exportType}&year=${encodeURIComponent(exportYear)}`}
+              download
+              onClick={() => setExportModalOpen(false)}
+            >
+              <Button variant="primary" icon="download">
+                Download CSV
+              </Button>
+            </a>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Student Compliance & Reward Detail Modal */}
+      <Modal
+        open={Boolean(detailUserId)}
+        onClose={() => setDetailUserId(null)}
+        title="Student Compliance & Reward Breakdown"
+        description="LinkedIn progress, monthly free leave allowance, extensions, missing check-ins/worklogs, and manual adjustments."
+        size="lg"
+      >
+        {detailUserId ? (
+          <StudentRewardDetailCard
+            userId={detailUserId}
+            onAdjusted={() => void refreshData()}
+          />
+        ) : null}
+      </Modal>
     </div>
   );
 }

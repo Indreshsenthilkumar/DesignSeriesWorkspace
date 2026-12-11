@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { PageHeader } from "@/components/shell/PageHeader";
+import { StudentRewardDetailCard } from "@/components/features/StudentRewardDetailCard";
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge, StatusBadge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
@@ -74,6 +75,14 @@ export type PersonDetailClientProps = {
     reason: string;
     source: string;
   }>;
+  checkIns: Array<{
+    id: string;
+    date: string;
+    checkInAt: string | null;
+    checkOutAt: string | null;
+    totalMinutes: number | null;
+    status: string;
+  }>;
   createdAtStr: string;
   mustChangePassword: boolean;
 };
@@ -89,6 +98,7 @@ export function PersonDetailClient({
   passes,
   linkedin,
   rewards,
+  checkIns,
   createdAtStr,
   mustChangePassword,
 }: PersonDetailClientProps) {
@@ -571,6 +581,40 @@ export function PersonDetailClient({
           }}
         />
       ) : null}
+
+      {/* Check-In / Out Logs */}
+      <Card>
+        <CardHeader
+          title="Check-In / Out Logs"
+          subtitle="Recent daily studio QR check-in and check-out sessions"
+        />
+        {checkIns.length === 0 ? (
+          <EmptyState icon="qr" title="No Check-In / Out records" description="This user has no recorded QR check-in sessions yet." />
+        ) : (
+          <div className="divide-y divide-[var(--line-soft)] text-[12.5px]">
+            {checkIns.slice(0, 15).map((c) => (
+              <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                <div className="font-medium text-[var(--text-strong)]">{formatDay(c.date)}</div>
+                <div className="flex flex-wrap items-center gap-3 text-[12px] text-[var(--text-muted)]">
+                  <span>In: {c.checkInAt ? new Date(c.checkInAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "—"}</span>
+                  <span>Out: {c.checkOutAt ? new Date(c.checkOutAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "—"}</span>
+                  <span>{typeof c.totalMinutes === "number" ? `${Math.floor(c.totalMinutes / 60)}h ${c.totalMinutes % 60}m` : "—"}</span>
+                  <StatusBadge status={c.status} />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      {/* Detailed Compliance & Reward Breakdown */}
+      <Card>
+        <CardHeader
+          title="Compliance & Reward Breakdown"
+          subtitle="LinkedIn progress, monthly free leave allowance, extensions, missing check-ins/worklogs, and manual adjustments"
+        />
+        <StudentRewardDetailCard userId={person.id} onAdjusted={() => router.refresh()} />
+      </Card>
 
       {/* Suspend Confirmation Dialog */}
       <ConfirmDialog

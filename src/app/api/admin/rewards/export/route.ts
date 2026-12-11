@@ -12,9 +12,11 @@ export const GET = handler(async (request: Request) => {
 
   const { searchParams } = new URL(request.url);
   const type = searchParams.get("type") || "summary"; // "summary" | "ledger"
+  const year = searchParams.get("year")?.trim() || "ALL";
 
   if (type === "ledger") {
     const transactions = await prisma.rewardTransaction.findMany({
+      where: year !== "ALL" ? { user: { year } } : undefined,
       orderBy: { createdAt: "desc" },
       include: {
         user: { select: { name: true, rollNo: true, department: true } },
@@ -72,6 +74,7 @@ export const GET = handler(async (request: Request) => {
     where: {
       role: { in: ["STUDENT", "STUDENT_ADMIN"] },
       systemStatus: "ACTIVE",
+      ...(year !== "ALL" ? { year } : {}),
     },
     select: {
       id: true,

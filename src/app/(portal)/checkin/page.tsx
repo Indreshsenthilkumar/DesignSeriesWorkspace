@@ -8,7 +8,7 @@ import { prisma } from "@/lib/prisma";
 
 import { CheckInClient, type CheckInRow } from "./CheckInClient";
 
-export const metadata: Metadata = { title: "Check-In" };
+export const metadata: Metadata = { title: "Check-In / Out" };
 export const dynamic = "force-dynamic";
 
 export default async function CheckInPage({
@@ -70,7 +70,7 @@ export default async function CheckInPage({
   return (
     <div>
       <PageHeader
-        title="Check-In"
+        title="Check-In / Out"
         description="Scan the studio's dynamic Check-In and Check-Out QR codes before 4:45 PM IST to track daily studio hours."
       />
 

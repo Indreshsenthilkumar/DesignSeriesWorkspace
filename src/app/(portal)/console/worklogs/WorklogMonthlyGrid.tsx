@@ -88,12 +88,20 @@ export function WorklogMonthlyGrid({
   const [domainFilter, setDomainFilter] = useState("ALL");
   const [yearFilter, setYearFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [dateFilter, setDateFilter] = useState("ALL");
 
-  const days = useMemo(() => {
+  const allMonthDays = useMemo(() => {
     const first = `${month}-01`;
     const last = endOfMonth(first);
     return rangeOfDays(first, last);
   }, [month]);
+
+  const days = useMemo(() => {
+    if (dateFilter !== "ALL" && allMonthDays.includes(dateFilter)) {
+      return [dateFilter];
+    }
+    return allMonthDays;
+  }, [allMonthDays, dateFilter]);
 
   // Navigate months
   const prevMonth = () => {
@@ -351,6 +359,26 @@ export function WorklogMonthlyGrid({
           <option value="TODAY_NOT_SUBMITTED">Today Not Submitted</option>
           <option value="WITH_LOGS">Has Logs this Month</option>
           <option value="NO_LOGS">No Logs this Month</option>
+        </select>
+
+        {/* Date column filter */}
+        <select
+          value={dateFilter}
+          onChange={(e) => setDateFilter(e.target.value)}
+          className="h-9 w-full rounded-[8px] border px-3 text-[12.5px] focus:outline-none focus:ring-2"
+          style={{
+            borderColor: "var(--line-default)",
+            background: "var(--surface-sunken)",
+            color: "var(--text-default)",
+          }}
+          aria-label="Filter by date column"
+        >
+          <option value="ALL">All Dates ({allMonthDays.length})</option>
+          {allMonthDays.map((d) => (
+            <option key={d} value={d}>
+              {formatDay(d)} ({d})
+            </option>
+          ))}
         </select>
       </div>
 

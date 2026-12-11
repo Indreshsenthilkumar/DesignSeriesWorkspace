@@ -1317,7 +1317,7 @@ async function StudentDashboard({
               {showCheckIn ? (
                 <TodayChip
                   done={checkInDone}
-                  label="Check-in"
+                  label={todayCheckIn?.checkInAt && !todayCheckIn?.checkOutAt ? "Check-out" : "Check-in"}
                   detail={checkInDetail}
                   href="/checkin?scan=1"
                 />

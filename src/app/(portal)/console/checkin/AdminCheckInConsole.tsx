@@ -72,6 +72,10 @@ export function AdminCheckInConsole({
 
   const [tab, setTab] = useState<"qr" | "roster">("qr");
   const [qrMode, setQrMode] = useState<"CHECK_IN" | "CHECK_OUT">("CHECK_IN");
+  const [createdInTab, setCreatedInTab] = useState<{ CHECK_IN: boolean; CHECK_OUT: boolean }>({
+    CHECK_IN: false,
+    CHECK_OUT: false,
+  });
   const [sessions, setSessions] = useState<AdminQrSession[]>(initialSessions);
   const [autoRotateSec, setAutoRotateSec] = useState<number>(0);
   const [qrSvgUrl, setQrSvgUrl] = useState<string>("");
@@ -101,10 +105,31 @@ export function AdminCheckInConsole({
   const [unlockSaving, setUnlockSaving] = useState(false);
 
   const activeSession = useMemo(() => {
+    if (!createdInTab[qrMode]) return null;
     const active = sessions.find((s) => s.type === qrMode && s.isActive);
-    if (active) return active;
-    return sessions.find((s) => s.type === qrMode) ?? null;
-  }, [sessions, qrMode]);
+    return active ?? null;
+  }, [sessions, qrMode, createdInTab]);
+
+  // Deactivate any QR generated in this tab if the admin closes or leaves the tab
+  useEffect(() => {
+    const handleTabClose = () => {
+      const toClose = sessions.filter((s) => s.isActive && createdInTab[s.type]);
+      for (const s of toClose) {
+        try {
+          void fetch("/api/console/checkin/qr", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: s.id, isActive: false }),
+            keepalive: true,
+          });
+        } catch {
+          // ignore
+        }
+      }
+    };
+    window.addEventListener("pagehide", handleTabClose);
+    return () => window.removeEventListener("pagehide", handleTabClose);
+  }, [sessions, createdInTab]);
 
   const qrPayloadUrl = useMemo(() => {
     if (!activeSession) return "";
@@ -179,6 +204,7 @@ export function AdminCheckInConsole({
         next,
         ...prev.map((s) => (s.type === type ? { ...s, isActive: false } : s)),
       ]);
+      setCreatedInTab((prev) => ({ ...prev, [type]: true }));
       setQrMode(type);
       toast.success(
         type === "CHECK_IN" ? "Dynamic Check-In QR Ready" : "Dynamic Check-Out QR Ready",
@@ -588,11 +614,14 @@ export function AdminCheckInConsole({
                     Regenerate Code
                   </Button>
                   <Button
-                    variant={activeSession.isActive ? "danger" : "success"}
+                    variant="danger"
                     disabled={qrBusy}
-                    onClick={() => void handleToggleActive(activeSession)}
+                    onClick={async () => {
+                      await handleToggleActive({ ...activeSession, isActive: true });
+                      setCreatedInTab((prev) => ({ ...prev, [activeSession.type]: false }));
+                    }}
                   >
-                    {activeSession.isActive ? "Pause QR" : "Activate QR"}
+                    Cancel QR
                   </Button>
                 </>
               ) : null}

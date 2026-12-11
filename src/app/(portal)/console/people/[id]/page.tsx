@@ -102,7 +102,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
   const showAttendance = can(subject, "permAttendanceLogs") || isStaff(subject) || viewer.role === "STUDENT_ADMIN";
   const showWorklogs = can(subject, "permWorklogs") || isStaff(subject) || viewer.role === "STUDENT_ADMIN";
 
-  const [attendance, worklogs, tasks, passes, linkedin, rewards] = await Promise.all([
+  const [attendance, worklogs, tasks, passes, linkedin, rewards, checkIns] = await Promise.all([
     showAttendance
       ? attendanceSummary(person.id, { days: 30, joinedAt: person.createdAt })
       : Promise.resolve(null),
@@ -137,6 +137,19 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
       orderBy: { createdAt: "desc" },
       take: 10,
       select: { id: true, points: true, reason: true, category: true },
+    }),
+    prisma.checkInRecord.findMany({
+      where: { userId: person.id },
+      orderBy: { date: "desc" },
+      take: 30,
+      select: {
+        id: true,
+        date: true,
+        checkInAt: true,
+        checkOutAt: true,
+        totalMinutes: true,
+        status: true,
+      },
     }),
   ]);
 
@@ -188,6 +201,14 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
       passes={passes}
       linkedin={linkedin}
       rewards={mappedRewards}
+      checkIns={checkIns.map((c) => ({
+        id: c.id,
+        date: c.date,
+        checkInAt: c.checkInAt?.toISOString() ?? null,
+        checkOutAt: c.checkOutAt?.toISOString() ?? null,
+        totalMinutes: c.totalMinutes,
+        status: c.status,
+      }))}
       createdAtStr={createdAtStr}
       mustChangePassword={person.mustChangePassword}
     />
