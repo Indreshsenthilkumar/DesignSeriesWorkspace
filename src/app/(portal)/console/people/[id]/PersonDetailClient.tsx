@@ -106,6 +106,11 @@ export function PersonDetailClient({
   const toast = useToast();
 
   const [editing, setEditing] = useState(false);
+  const [showAllWorklogs, setShowAllWorklogs] = useState(false);
+  const [showAllTasks, setShowAllTasks] = useState(false);
+  const [showAllPasses, setShowAllPasses] = useState(false);
+  const [showAllRewards, setShowAllRewards] = useState(false);
+  const [showAllCheckIns, setShowAllCheckIns] = useState(false);
   const [suspending, setSuspending] = useState<PersonRow | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -340,12 +345,23 @@ export function PersonDetailClient({
 
           {/* Recent Worklogs */}
           <Card>
-            <CardHeader icon="clipboard" title="Recent Worklogs" subtitle="Latest submissions first." />
+            <CardHeader
+              icon="clipboard"
+              title="Recent Worklogs"
+              subtitle="Latest submissions first."
+              action={
+                worklogs.length > 6 ? (
+                  <Button size="sm" variant="ghost" onClick={() => setShowAllWorklogs((v) => !v)}>
+                    {showAllWorklogs ? "Show less" : `Show all (${worklogs.length})`}
+                  </Button>
+                ) : undefined
+              }
+            />
             {worklogs.length === 0 ? (
               <EmptyState compact icon="clipboard" title="No worklogs submitted yet" />
             ) : (
               <ul className="flex flex-col gap-2.5">
-                {worklogs.map((log) => (
+                {(showAllWorklogs ? worklogs : worklogs.slice(0, 6)).map((log) => (
                   <li key={log.id} className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-sunken)]/40 p-3 sm:p-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[13px] font-semibold text-[var(--text-strong)] font-sans">
@@ -386,12 +402,23 @@ export function PersonDetailClient({
 
           {/* Tasks Assigned */}
           <Card>
-            <CardHeader icon="target" title="Assigned Tasks" subtitle={`${tasks.length} tasks recorded.`} />
+            <CardHeader
+              icon="target"
+              title="Assigned Tasks"
+              subtitle={`${tasks.length} tasks recorded.`}
+              action={
+                tasks.length > 6 ? (
+                  <Button size="sm" variant="ghost" onClick={() => setShowAllTasks((v) => !v)}>
+                    {showAllTasks ? "Show less" : `Show all (${tasks.length})`}
+                  </Button>
+                ) : undefined
+              }
+            />
             {tasks.length === 0 ? (
               <EmptyState compact icon="target" title="No tasks assigned" />
             ) : (
               <ul className="flex flex-col gap-2">
-                {tasks.map((task) => (
+                {(showAllTasks ? tasks : tasks.slice(0, 6)).map((task) => (
                   <li key={task.id} className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-sunken)]/30 flex items-center gap-3 p-3">
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13px] font-semibold text-[var(--text-strong)] font-sans">
@@ -524,7 +551,7 @@ export function PersonDetailClient({
               <EmptyState compact icon="ticket" title="No PS slots booked" />
             ) : (
               <ul className="flex flex-col gap-2">
-                {passes.map((pass) => (
+                {(showAllPasses ? passes : passes.slice(0, 6)).map((pass) => (
                   <li key={pass.id} className="flex items-center justify-between border-b py-2.5 last:border-0 border-[var(--line-soft)]">
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13px] font-medium text-[var(--text-strong)] font-sans">
@@ -543,12 +570,23 @@ export function PersonDetailClient({
 
           {/* Reward Transactions Ledger */}
           <Card>
-            <CardHeader icon="trophy" title="Reward Transactions" subtitle={`Current standing: ${formatRewardPercent(person.rewardPoints)}.`} />
+            <CardHeader
+              icon="trophy"
+              title="Reward Transactions"
+              subtitle={`Current standing: ${formatRewardPercent(person.rewardPoints)}.`}
+              action={
+                rewards.length > 6 ? (
+                  <Button size="sm" variant="ghost" onClick={() => setShowAllRewards((v) => !v)}>
+                    {showAllRewards ? "Show less" : `Show all (${rewards.length})`}
+                  </Button>
+                ) : undefined
+              }
+            />
             {rewards.length === 0 ? (
               <EmptyState compact icon="trophy" title="Clean standing — no deductions" />
             ) : (
               <ul className="flex flex-col">
-                {rewards.map((entry) => (
+                {(showAllRewards ? rewards : rewards.slice(0, 6)).map((entry) => (
                   <li key={entry.id} className="flex items-center justify-between gap-3 border-b py-2.5 last:border-0 border-[var(--line-soft)]">
                     <span className="min-w-0 flex-1 truncate text-[12.5px] text-[var(--text-strong)] font-sans">
                       {entry.reason}
@@ -587,12 +625,19 @@ export function PersonDetailClient({
         <CardHeader
           title="Check-In / Out Logs"
           subtitle="Recent daily studio QR check-in and check-out sessions"
+          action={
+            checkIns.length > 6 ? (
+              <Button size="sm" variant="ghost" onClick={() => setShowAllCheckIns((v) => !v)}>
+                {showAllCheckIns ? "Show less" : `Show all (${checkIns.length})`}
+              </Button>
+            ) : undefined
+          }
         />
         {checkIns.length === 0 ? (
           <EmptyState icon="qr" title="No Check-In / Out records" description="This user has no recorded QR check-in sessions yet." />
         ) : (
           <div className="divide-y divide-[var(--line-soft)] text-[12.5px]">
-            {checkIns.slice(0, 15).map((c) => (
+            {(showAllCheckIns ? checkIns : checkIns.slice(0, 6)).map((c) => (
               <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                 <div className="font-medium text-[var(--text-strong)]">{formatDay(c.date)}</div>
                 <div className="flex flex-wrap items-center gap-3 text-[12px] text-[var(--text-muted)]">

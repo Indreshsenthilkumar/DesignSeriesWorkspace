@@ -110,20 +110,20 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
       ? prisma.worklog.findMany({
           where: { userId: person.id },
           orderBy: { date: "desc" },
-          take: 10,
+          take: 100,
           select: { id: true, date: true, s1: true, s2: true, s3: true, s4: true, s5: true, status: true, mentorRemark: true },
         })
       : Promise.resolve([]),
     prisma.task.findMany({
       where: { assigneeId: person.id },
       orderBy: { createdAt: "desc" },
-      take: 8,
+      take: 100,
       select: { id: true, title: true, status: true, priority: true, dueDate: true, points: true },
     }),
     prisma.activityPass.findMany({
       where: { userId: person.id },
       orderBy: { date: "desc" },
-      take: 6,
+      take: 100,
       select: { id: true, date: true, destination: true, status: true, fromTime: true, toTime: true },
     }),
     prisma.linkedinPost.findMany({
@@ -135,7 +135,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
     prisma.rewardTransaction.findMany({
       where: { userId: person.id },
       orderBy: { createdAt: "desc" },
-      take: 10,
+      take: 100,
       select: { id: true, points: true, reason: true, category: true },
     }),
     prisma.checkInRecord.findMany({

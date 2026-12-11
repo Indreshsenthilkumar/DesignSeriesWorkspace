@@ -16,6 +16,9 @@ type DetailPayload = {
     domain: string;
     rewardPoints: number;
   };
+  fromDate: string;
+  weekStart: string;
+  month: string;
   linkedin: { weekCount: number; target: number };
   leaveAllowance: { used: number; limit: number; excess: number };
   extensions: { total: number; approved: number };
@@ -62,13 +65,22 @@ export function StudentRewardDetailCard({
   const [adjPoints, setAdjPoints] = useState("0.15");
   const [adjReason, setAdjReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [selectedWeek, setSelectedWeek] = useState("");
+  const [selectedMonth, setSelectedMonth] = useState("");
 
-  const load = async () => {
+  const load = async (wk = selectedWeek, mo = selectedMonth) => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/admin/rewards/student?userId=${encodeURIComponent(userId)}`);
+      const qs = new URLSearchParams({ userId });
+      if (wk) qs.set("weekStart", wk);
+      if (mo) qs.set("month", mo);
+      const res = await fetch(`/api/admin/rewards/student?${qs.toString()}`);
       const json = await res.json();
-      if (json.ok) setData(json.data);
+      if (json.ok) {
+        setData(json.data);
+        if (!wk && json.data.weekStart) setSelectedWeek(json.data.weekStart);
+        if (!mo && json.data.month) setSelectedMonth(json.data.month);
+      }
     } catch {
       // ignore
     } finally {
@@ -148,15 +160,41 @@ export function StudentRewardDetailCard({
       </div>
 
       {/* 5-card compliance grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
         <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-elevated)] p-3">
-          <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">LinkedIn Week</p>
+          <div className="flex items-center justify-between gap-1">
+            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">LinkedIn Week</p>
+            <input
+              type="date"
+              value={selectedWeek || data.weekStart}
+              onChange={(e) => {
+                const v = e.target.value;
+                setSelectedWeek(v);
+                void load(v, selectedMonth);
+              }}
+              className="h-6 rounded border border-[var(--line-default)] bg-[var(--surface-sunken)] px-1 text-[10px]"
+              aria-label="Select LinkedIn week start date"
+            />
+          </div>
           <p className="mt-1 text-[16px] font-bold text-[var(--text-strong)]">
             {data.linkedin.weekCount} / {data.linkedin.target}
           </p>
         </div>
         <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-elevated)] p-3">
-          <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">Free Leave (Mo)</p>
+          <div className="flex items-center justify-between gap-1">
+            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">Free Leave (Mo)</p>
+            <input
+              type="month"
+              value={selectedMonth || data.month}
+              onChange={(e) => {
+                const v = e.target.value;
+                setSelectedMonth(v);
+                void load(selectedWeek, v);
+              }}
+              className="h-6 rounded border border-[var(--line-default)] bg-[var(--surface-sunken)] px-1 text-[10px]"
+              aria-label="Select leave allowance month"
+            />
+          </div>
           <p className="mt-1 text-[16px] font-bold text-[var(--text-strong)]">
             {data.leaveAllowance.used} / {data.leaveAllowance.limit}
           </p>
@@ -177,23 +215,41 @@ export function StudentRewardDetailCard({
         </div>
       </div>
 
-      {/* Missing dates details */}
-      {(data.checkIns.missingDates.length > 0 || data.worklogs.missingDates.length > 0) && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[12px]">
-          <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-sunken)] p-3">
-            <p className="font-semibold text-[var(--text-strong)] mb-1">Missing Check-In / Out Dates (30d)</p>
-            <p className="text-[var(--text-muted)] leading-relaxed">
-              {data.checkIns.missingDates.length > 0 ? data.checkIns.missingDates.join(", ") : "None"}
-            </p>
-          </div>
-          <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-sunken)] p-3">
-            <p className="font-semibold text-[var(--text-strong)] mb-1">Missing Worklog Dates (30d)</p>
-            <p className="text-[var(--text-muted)] leading-relaxed">
-              {data.worklogs.missingDates.length > 0 ? data.worklogs.missingDates.join(", ") : "None"}
-            </p>
-          </div>
+      {/* Missing dates details as pill badges from Calculate From Date */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[12px]">
+        <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-sunken)] p-3">
+          <p className="font-semibold text-[var(--text-strong)] mb-2">
+            Missing Check-In / Out Dates (from {data.fromDate})
+          </p>
+          {data.checkIns.missingDates.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {data.checkIns.missingDates.map((d) => (
+                <Badge key={d} tone="red">
+                  {d}
+                </Badge>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[var(--text-muted)]">None</p>
+          )}
         </div>
-      )}
+        <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-sunken)] p-3">
+          <p className="font-semibold text-[var(--text-strong)] mb-2">
+            Missing Worklog Dates (from {data.fromDate})
+          </p>
+          {data.worklogs.missingDates.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {data.worklogs.missingDates.map((d) => (
+                <Badge key={d} tone="amber">
+                  {d}
+                </Badge>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[var(--text-muted)]">None</p>
+          )}
+        </div>
+      </div>
 
       {/* Manual Adjustment */}
       <form onSubmit={handleAdjust} className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-sunken)] p-3 space-y-2.5">

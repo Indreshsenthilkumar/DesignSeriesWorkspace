@@ -35,11 +35,8 @@ export const GET = handler(async (request: NextRequest) => {
   if (!user) return fail("User not found", 404);
 
   const today = toDayKey();
-  const currentMonth = today.slice(0, 7);
-  // Lookback window: last 30 days (or from account creation)
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() - 29);
-  const fromDate = toDayKey(d);
+  const requestedMonth = request.nextUrl.searchParams.get("month")?.trim();
+  const currentMonth = requestedMonth && /^\d{4}-\d{2}$/.test(requestedMonth) ? requestedMonth : today.slice(0, 7);
 
   // Current week Monday..Sunday
   const now = new Date();
@@ -48,7 +45,25 @@ export const GET = handler(async (request: NextRequest) => {
   const diffToMon = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
   const mon = new Date(istNow);
   mon.setUTCDate(istNow.getUTCDate() + diffToMon);
-  const weekStart = toDayKey(mon);
+  const defaultWeekStart = toDayKey(mon);
+  const requestedWeek = request.nextUrl.searchParams.get("weekStart")?.trim();
+  const weekStart = requestedWeek && /^\d{4}-\d{2}-\d{2}$/.test(requestedWeek) ? requestedWeek : defaultWeekStart;
+
+  const wEnd = new Date(`${weekStart}T00:00:00Z`);
+  wEnd.setUTCDate(wEnd.getUTCDate() + 6);
+  const weekEnd = toDayKey(wEnd);
+
+  // Resolve Calculate From Date from active RewardPolicy / YearConfig
+  const activePolicy = await prisma.rewardPolicy.findFirst({
+    where: { isActive: true },
+    select: {
+      startDate: true,
+      yearConfigs: { where: { year: user.year }, select: { startDate: true } },
+    },
+  });
+  const d30 = new Date();
+  d30.setUTCDate(d30.getUTCDate() - 29);
+  const fromDate = activePolicy?.yearConfigs[0]?.startDate || activePolicy?.startDate || toDayKey(d30);
 
   const [
     linkedinPosts,
@@ -60,7 +75,7 @@ export const GET = handler(async (request: NextRequest) => {
     transactions,
   ] = await Promise.all([
     prisma.linkedinPost.findMany({
-      where: { userId, postedOn: { gte: weekStart } },
+      where: { userId, postedOn: { gte: weekStart, lte: weekEnd } },
       select: { id: true, postedOn: true, reviewStatus: true },
     }),
     prisma.leaveRequest.findMany({
@@ -139,6 +154,9 @@ export const GET = handler(async (request: NextRequest) => {
 
   return ok({
     user,
+    fromDate,
+    weekStart,
+    month: currentMonth,
     linkedin: {
       weekCount: linkedinPosts.filter((p) => p.reviewStatus !== "FLAGGED").length,
       target: WEEKLY_LINKEDIN_TARGET,

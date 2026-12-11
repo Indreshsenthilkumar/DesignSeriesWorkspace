@@ -145,8 +145,11 @@ export function WorklogMonthlyGrid({
 
       // Submission status filter
       const logCount = Object.keys(r.logs).length;
+      const targetDate = dateFilter !== "ALL" ? dateFilter : today;
       if (statusFilter === "TODAY_SUBMITTED" && !r.logs[today]) return false;
       if (statusFilter === "TODAY_NOT_SUBMITTED" && Boolean(r.logs[today])) return false;
+      if (statusFilter === "SELECTED_SUBMITTED" && !r.logs[targetDate]) return false;
+      if (statusFilter === "SELECTED_NOT_SUBMITTED" && Boolean(r.logs[targetDate])) return false;
       if (statusFilter === "WITH_LOGS" && logCount === 0) return false;
       if (statusFilter === "NO_LOGS" && logCount > 0) return false;
 
@@ -159,7 +162,7 @@ export function WorklogMonthlyGrid({
 
       return true;
     });
-  }, [rows, query, roleFilter, domainFilter, yearFilter, statusFilter, today]);
+  }, [rows, query, roleFilter, domainFilter, yearFilter, statusFilter, today, dateFilter]);
 
   // ── Export CSV handler ──────────────────────────────────────────────────
   const exportGridCSV = () => {
@@ -357,29 +360,63 @@ export function WorklogMonthlyGrid({
           <option value="ALL">All Submissions</option>
           <option value="TODAY_SUBMITTED">Today Submitted</option>
           <option value="TODAY_NOT_SUBMITTED">Today Not Submitted</option>
+          {dateFilter !== "ALL" && (
+            <>
+              <option value="SELECTED_SUBMITTED">Selected Date Submitted</option>
+              <option value="SELECTED_NOT_SUBMITTED">Selected Date Not Submitted</option>
+            </>
+          )}
           <option value="WITH_LOGS">Has Logs this Month</option>
           <option value="NO_LOGS">No Logs this Month</option>
         </select>
 
-        {/* Date column filter */}
-        <select
-          value={dateFilter}
-          onChange={(e) => setDateFilter(e.target.value)}
-          className="h-9 w-full rounded-[8px] border px-3 text-[12.5px] focus:outline-none focus:ring-2"
-          style={{
-            borderColor: "var(--line-default)",
-            background: "var(--surface-sunken)",
-            color: "var(--text-default)",
-          }}
-          aria-label="Filter by date column"
-        >
-          <option value="ALL">All Dates ({allMonthDays.length})</option>
-          {allMonthDays.map((d) => (
-            <option key={d} value={d}>
-              {formatDay(d)} ({d})
-            </option>
-          ))}
-        </select>
+        {/* Calendar Date column filter */}
+        <div className="flex items-center gap-1.5 w-full">
+          <input
+            type="date"
+            value={dateFilter === "ALL" ? "" : dateFilter}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (!v) {
+                setDateFilter("ALL");
+                if (statusFilter === "SELECTED_SUBMITTED" || statusFilter === "SELECTED_NOT_SUBMITTED") {
+                  setStatusFilter("ALL");
+                }
+                return;
+              }
+              setDateFilter(v);
+              if (v.slice(0, 7) !== month) {
+                onMonthChange(v.slice(0, 7));
+              }
+            }}
+            className="h-9 w-full rounded-[8px] border px-3 text-[12.5px] focus:outline-none focus:ring-2"
+            style={{
+              borderColor: "var(--line-default)",
+              background: "var(--surface-sunken)",
+              color: "var(--text-default)",
+            }}
+            aria-label="Filter by calendar date"
+          />
+          {dateFilter !== "ALL" && (
+            <button
+              type="button"
+              onClick={() => {
+                setDateFilter("ALL");
+                if (statusFilter === "SELECTED_SUBMITTED" || statusFilter === "SELECTED_NOT_SUBMITTED") {
+                  setStatusFilter("ALL");
+                }
+              }}
+              className="h-9 px-2.5 rounded-[8px] border text-[11.5px] font-medium shrink-0"
+              style={{
+                borderColor: "var(--line-default)",
+                background: "var(--surface-sunken)",
+                color: "var(--text-muted)",
+              }}
+            >
+              Clear
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Legend & Count Bar */}
