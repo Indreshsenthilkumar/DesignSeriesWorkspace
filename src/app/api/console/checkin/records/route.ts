@@ -1,3 +1,4 @@
+import { revalidateTag } from "next/cache";
 import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
@@ -190,4 +191,103 @@ export const PATCH = handler(async (request: Request) => {
       blockedCheckoutAt: record.blockedCheckoutAt?.toISOString() ?? null,
     },
   });
+});
+
+const markPresentSchema = z.object({
+  userId: z.string().min(1),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  marked: z.boolean(),
+});
+
+export const POST = handler(async (request: Request) => {
+  const admin = await requireApiPermission("permCheckIn");
+  const data = markPresentSchema.parse(await request.json());
+
+  const student = await prisma.user.findUnique({
+    where: { id: data.userId },
+    select: { id: true },
+  });
+  if (!student) return fail("Student not found.", 404);
+
+  const existing = await prisma.checkInRecord.findUnique({
+    where: { userId_date: { userId: data.userId, date: data.date } },
+  });
+
+  if (data.marked) {
+    const now = new Date();
+    const [saved] = existing
+      ? await prisma.$transaction([
+          prisma.checkInRecord.update({
+            where: { id: existing.id },
+            data: {
+              checkInAt: existing.checkInAt ?? null,
+              checkOutAt: existing.checkOutAt ?? null,
+              totalMinutes:
+                existing.checkInAt && existing.checkOutAt
+                  ? existing.totalMinutes ?? 0
+                  : 0,
+              status: "CHECKED_OUT",
+              checkoutOverride: true,
+              checkoutOverrideBy: admin.id,
+              checkoutOverrideAt: now,
+              checkoutOverrideNote: "Marked Check-In & Check-Out by admin (0h)",
+            },
+          }),
+          markUserRewardDirtyOp(data.userId),
+        ])
+      : await prisma.$transaction([
+          prisma.checkInRecord.create({
+            data: {
+              userId: data.userId,
+              date: data.date,
+              checkInAt: null,
+              checkOutAt: null,
+              totalMinutes: 0,
+              status: "CHECKED_OUT",
+              checkoutOverride: true,
+              checkoutOverrideBy: admin.id,
+              checkoutOverrideAt: now,
+              checkoutOverrideNote: "Marked Check-In & Check-Out by admin (0h)",
+            },
+          }),
+          markUserRewardDirtyOp(data.userId),
+        ]);
+
+    await audit(admin.id, "CHECKIN_ADMIN_MARK_BOTH", "CheckInRecord", saved.id, {
+      userId: data.userId,
+      date: data.date,
+      totalMinutes: saved.totalMinutes,
+    });
+    revalidateTag("dashboard", { expire: 0 });
+    revalidateTag("checkins", { expire: 0 });
+
+    return ok({
+      record: {
+        ...saved,
+        checkInAt: saved.checkInAt?.toISOString() ?? null,
+        checkOutAt: saved.checkOutAt?.toISOString() ?? null,
+        checkoutOverrideAt: saved.checkoutOverrideAt?.toISOString() ?? null,
+        blockedCheckoutAt: saved.blockedCheckoutAt?.toISOString() ?? null,
+      },
+    });
+  }
+
+  // Uncheck: only remove if it has no scanned timestamps
+  if (!existing) return ok({ record: null });
+  if (existing.checkInAt || existing.checkOutAt) {
+    return fail("Cannot unmark a record that has scanned QR timestamps.", 409);
+  }
+
+  await prisma.$transaction([
+    prisma.checkInRecord.delete({ where: { id: existing.id } }),
+    markUserRewardDirtyOp(data.userId),
+  ]);
+  await audit(admin.id, "CHECKIN_ADMIN_UNMARK_BOTH", "CheckInRecord", existing.id, {
+    userId: data.userId,
+    date: data.date,
+  });
+  revalidateTag("dashboard", { expire: 0 });
+  revalidateTag("checkins", { expire: 0 });
+
+  return ok({ record: null });
 });

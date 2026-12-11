@@ -201,8 +201,8 @@ export function CheckInClient({
     [records, calMonth]
   );
 
-  const monthCheckIns = monthRecords.filter((r) => Boolean(r.checkInAt)).length;
-  const monthCheckOuts = monthRecords.filter((r) => Boolean(r.checkOutAt)).length;
+  const monthCheckIns = monthRecords.filter((r) => Boolean(r.checkInAt || r.status === "CHECKED_OUT")).length;
+  const monthCheckOuts = monthRecords.filter((r) => Boolean(r.checkOutAt || r.status === "CHECKED_OUT")).length;
   const monthTotalMinutes = monthRecords.reduce((acc, r) => acc + (r.totalMinutes ?? 0), 0);
 
   const calendarMeta = useMemo(() => {
@@ -241,8 +241,8 @@ export function CheckInClient({
 
     if (!selectedDate && logFilter !== "ALL") {
       base = base.filter((r) => {
-        if (logFilter === "COMPLETED") return Boolean(r.checkOutAt);
-        if (logFilter === "ACTIVE") return Boolean((r.checkInAt || r.checkoutOverride) && !r.checkOutAt);
+        if (logFilter === "COMPLETED") return Boolean(r.checkOutAt || r.status === "CHECKED_OUT");
+        if (logFilter === "ACTIVE") return Boolean((r.checkInAt || r.checkoutOverride) && !r.checkOutAt && r.status !== "CHECKED_OUT");
         if (logFilter === "ALERT") return Boolean(!r.checkInAt && r.blockedCheckoutAt && !r.checkoutOverride);
         return true;
       });
@@ -251,7 +251,7 @@ export function CheckInClient({
   }, [selectedDate, recordByDate, monthRecords, logFilter]);
 
   // Stepper stage for Visibility of System Status
-  const stepStage = todayRecord?.checkOutAt
+  const stepStage = todayRecord?.checkOutAt || todayRecord?.status === "CHECKED_OUT"
     ? 3
     : todayRecord?.checkInAt || todayRecord?.checkoutOverride
     ? 2
@@ -270,9 +270,9 @@ export function CheckInClient({
                 <span className="text-[11.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
                   Today · {formatDay(today, "long")}
                 </span>
-                {todayRecord?.checkOutAt ? (
+                {todayRecord?.checkOutAt || todayRecord?.status === "CHECKED_OUT" ? (
                   <Badge tone="green" dot>
-                    Completed · {formatDurationMinutes(todayRecord.totalMinutes)}
+                    Completed · {formatDurationMinutes(todayRecord.totalMinutes ?? 0)}
                   </Badge>
                 ) : todayRecord?.checkInAt ? (
                   <Badge tone="blue" dot>

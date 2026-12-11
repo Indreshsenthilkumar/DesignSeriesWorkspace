@@ -23,14 +23,15 @@ export const GET = handler(async (request: Request) => {
   const priority = searchParams.get("priority") || "ALL";
   const query = (searchParams.get("q") || "").trim().toLowerCase();
   const assigned = searchParams.get("assigned") || "ALL"; // ALL | ME | UNASSIGNED
+  const mine = searchParams.get("mine") === "1";
 
   const isStaff = isAdminLike(user) || user.role === "MENTOR" || user.role === "ADMIN" || user.role === "SUPER_ADMIN" || user.role === "STUDENT_ADMIN";
 
   // Filter conditions
   const where: any = {};
 
-  if (!isStaff) {
-    // Regular students only see their own tickets
+  if (!isStaff || mine) {
+    // Regular students (or staff viewing their own floating-widget queries) only see their own tickets
     where.userId = user.id;
   } else {
     // Admin filtering

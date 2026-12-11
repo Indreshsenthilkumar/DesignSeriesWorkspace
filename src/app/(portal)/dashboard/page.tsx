@@ -896,6 +896,7 @@ async function StudentDashboard({
         checkOutAt: true,
         totalMinutes: true,
         checkoutOverride: true,
+        status: true,
       },
     }),
     getCachedTodayHolidays(today),
@@ -1001,9 +1002,9 @@ async function StudentDashboard({
   const showSupport = isPortalModuleEnabled(user.portalNavDisabled, "/support");
   const rewardsStatHref = showRewards ? "/rewards" : showLeaderboard ? "/leaderboard" : undefined;
 
-  const checkInDone = Boolean(todayCheckIn?.checkInAt);
-  const checkInDetail = todayCheckIn?.checkOutAt
-    ? `${formatDurationMinutes(todayCheckIn.totalMinutes)} · Out`
+  const checkInDone = Boolean(todayCheckIn?.checkInAt || todayCheckIn?.status === "CHECKED_OUT");
+  const checkInDetail = todayCheckIn?.checkOutAt || todayCheckIn?.status === "CHECKED_OUT"
+    ? `${formatDurationMinutes(todayCheckIn.totalMinutes ?? 0)} · Out`
     : todayCheckIn?.checkInAt
       ? `In ${formatIstTime(todayCheckIn.checkInAt)}`
       : todayCheckIn?.checkoutOverride
@@ -1014,7 +1015,7 @@ async function StudentDashboard({
   const smartActionItems: SmartActionItem[] = [];
 
   // 1. Check-In reminder (non-holiday/non-leave days)
-  if (showCheckIn && !todayIsHolidayOrSunday && !todayActiveLeave && !todayCheckIn?.checkInAt) {
+  if (showCheckIn && !todayIsHolidayOrSunday && !todayActiveLeave && !todayCheckIn?.checkInAt && todayCheckIn?.status !== "CHECKED_OUT") {
     smartActionItems.push({
       id: "action-checkin",
       group: "ACTION",

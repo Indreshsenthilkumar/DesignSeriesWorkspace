@@ -324,6 +324,7 @@ type EvaluationUser = {
     date: string;
     checkInAt: Date | null;
     checkOutAt: Date | null;
+    status?: string;
     checkoutViaExtension: boolean;
     rewardPenalty: number | null;
   }>;
@@ -502,8 +503,12 @@ function evaluateUserCompliance(
         // Check-In / Check-Out Rule
         if (checkinRule && checkinRule.isEnabled && checkinRule.points > 0) {
           const rec = checkInByDate.get(cursor);
-          const hasCompletedBoth = Boolean(rec?.checkInAt && rec?.checkOutAt);
-          const checkedOutWithoutCheckIn = Boolean(rec && !rec.checkInAt && rec.checkOutAt);
+          const hasCompletedBoth = Boolean(
+            (rec?.checkInAt && rec?.checkOutAt) || rec?.status === "CHECKED_OUT"
+          );
+          const checkedOutWithoutCheckIn = Boolean(
+            rec && !rec.checkInAt && rec.checkOutAt && rec.status !== "CHECKED_OUT"
+          );
 
           if (!hasCompletedBoth && (isClosedDay || checkedOutWithoutCheckIn)) {
             const pts = roundRewardScore(checkinRule.points);

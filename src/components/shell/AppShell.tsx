@@ -20,6 +20,7 @@ import { Sidebar, SidebarNav, type NavBadges } from "./Sidebar";
 import { FlipkartMobileNavBar } from "./FlipkartMobileNavBar";
 import { GmailMobileSearch } from "./GmailMobileSearch";
 import { SupportNotificationListener } from "@/components/features/SupportNotificationListener";
+import { SupportFloatingWidget } from "@/components/features/SupportFloatingWidget";
 
 export type ShellUser = {
   id: string;
@@ -133,6 +134,15 @@ export function AppShell({
       </div>
 
       <SupportNotificationListener userRole={user.role} hasOpenTickets={hasOpenSupportTickets} />
+
+      {["STUDENT", "STUDENT_ADMIN", "MENTOR"].includes(user.role) &&
+      isPortalModuleEnabled(user.portalNavDisabled, "/support") ? (
+        <SupportFloatingWidget
+          userId={user.id}
+          pageTitle={titleFor(pathname)}
+          initialUnreadCount={activeBadges["/support"] ?? 0}
+        />
+      ) : null}
 
       <FlipkartMobileNavBar
         badges={activeBadges}

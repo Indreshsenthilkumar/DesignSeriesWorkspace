@@ -169,7 +169,11 @@ export const GET = handler(async (request: NextRequest) => {
   for (const day of rangeOfDays(fromDate, today)) {
     if (day < joinedDay || isSunday(day) || holidaySet.has(day) || leaveDateSet.has(day)) continue;
     const ci = checkInMap.get(day);
-    if (!ci || !ci.checkInAt || (!ci.checkOutAt && day < today)) {
+    const completed = Boolean(
+      ci && ((ci.checkInAt && ci.checkOutAt) || ci.status === "CHECKED_OUT")
+    );
+    const hasOpenCheckIn = Boolean(ci && ci.checkInAt && day === today);
+    if (!completed && !hasOpenCheckIn) {
       missingCheckInDates.push(day);
     }
     if (!worklogSet.has(day) && day < today) {

@@ -103,6 +103,7 @@ export function AdminCheckInConsole({
   const [unlockNote, setUnlockNote] = useState("");
   const [manualCheckInTime, setManualCheckInTime] = useState("");
   const [unlockSaving, setUnlockSaving] = useState(false);
+  const [markingUserId, setMarkingUserId] = useState<string | null>(null);
 
   const activeSession = useMemo(() => {
     if (!createdInTab[qrMode]) return null;
@@ -388,11 +389,44 @@ export function AdminCheckInConsole({
     }
   };
 
+  const handleToggleMarkPresent = async (row: AdminCheckInRosterRow, nextMarked: boolean) => {
+    setMarkingUserId(row.student.id);
+    try {
+      const res = await fetch("/api/console/checkin/records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: row.student.id,
+          date: rosterDate,
+          marked: nextMarked,
+        }),
+      });
+      const json = await res.json();
+      if (!json.ok) {
+        toast.error("Action blocked", json.error || "Unable to update check-in/out status");
+        return;
+      }
+      setRows((prev) =>
+        prev.map((r) =>
+          r.student.id === row.student.id ? { ...r, record: json.data.record } : r
+        )
+      );
+      toast.success(
+        nextMarked ? "Marked Check-In & Out (0m)" : "Check-In & Out mark removed",
+        `${row.student.name} · ${rosterDate}`
+      );
+    } catch {
+      toast.error("Network error");
+    } finally {
+      setMarkingUserId(null);
+    }
+  };
+
   // KPIs
-  const checkedInCount = rows.filter((r) => Boolean(r.record?.checkInAt)).length;
-  const checkedOutCount = rows.filter((r) => Boolean(r.record?.checkOutAt)).length;
+  const checkedInCount = rows.filter((r) => Boolean(r.record?.checkInAt || r.record?.status === "CHECKED_OUT")).length;
+  const checkedOutCount = rows.filter((r) => Boolean(r.record?.checkOutAt || r.record?.status === "CHECKED_OUT")).length;
   const blockedOrUnlockedCount = rows.filter(
-    (r) => !r.record?.checkInAt && (r.record?.blockedCheckoutAt || r.record?.checkoutOverride)
+    (r) => !r.record?.checkInAt && r.record?.status !== "CHECKED_OUT" && (r.record?.blockedCheckoutAt || r.record?.checkoutOverride)
   ).length;
   const durationRows = rows
     .map((r) => r.record?.totalMinutes)
@@ -409,13 +443,14 @@ export function AdminCheckInConsole({
       if (yearFilter !== "ALL" && r.student.year !== yearFilter) return false;
       if (statusSegment !== "ALL") {
         const rec = r.record;
-        if (statusSegment === "CHECKED_OUT" && !rec?.checkOutAt) return false;
-        if (statusSegment === "CHECKED_IN" && (!rec?.checkInAt || Boolean(rec.checkOutAt))) return false;
+        const done = Boolean(rec?.checkOutAt || rec?.status === "CHECKED_OUT");
+        if (statusSegment === "CHECKED_OUT" && !done) return false;
+        if (statusSegment === "CHECKED_IN" && (!rec?.checkInAt || done)) return false;
         if (statusSegment === "NEEDS_UNLOCK") {
-          const isAlert = Boolean(!rec?.checkInAt && (rec?.blockedCheckoutAt || rec?.checkoutOverride));
+          const isAlert = Boolean(!rec?.checkInAt && !done && (rec?.blockedCheckoutAt || rec?.checkoutOverride));
           if (!isAlert) return false;
         }
-        if (statusSegment === "NOT_CHECKED_IN" && Boolean(rec?.checkInAt)) return false;
+        if (statusSegment === "NOT_CHECKED_IN" && Boolean(rec?.checkInAt || done)) return false;
       }
       if (!q) return true;
       return `${r.student.name} ${r.student.rollNo} ${r.student.domain}`.toLowerCase().includes(q);
@@ -887,6 +922,7 @@ export function AdminCheckInConsole({
                     <THead>
                       <TR>
                         <TH className="px-3">Student</TH>
+                        <TH className="px-2.5 text-center">Mark In/Out</TH>
                         <TH className="px-2.5">Check-In</TH>
                         <TH className="px-2.5">Check-Out</TH>
                         <TH className="px-2.5">Hours</TH>
@@ -898,10 +934,11 @@ export function AdminCheckInConsole({
                     <TBody>
                       {filteredRows.map((row) => {
                         const rec = row.record;
-                        const isCheckedOut = Boolean(rec?.checkOutAt);
-                        const isCheckedIn = Boolean(rec?.checkInAt && !rec?.checkOutAt);
+                        const isCheckedOut = Boolean(rec?.checkOutAt || rec?.status === "CHECKED_OUT");
+                        const isCheckedIn = Boolean(rec?.checkInAt && !isCheckedOut);
                         const isUnlocked = Boolean(!rec?.checkInAt && rec?.checkoutOverride && !isCheckedOut);
                         const isBlocked = Boolean(!rec?.checkInAt && rec?.blockedCheckoutAt && !rec?.checkoutOverride);
+                        const hasScannedTimes = Boolean(rec?.checkInAt || rec?.checkOutAt);
 
                         return (
                           <TR key={row.student.id} interactive>
@@ -916,6 +953,21 @@ export function AdminCheckInConsole({
                                   {row.student.domain}
                                 </div>
                               ) : null}
+                            </TD>
+                            <TD className="px-2.5 text-center">
+                              <input
+                                type="checkbox"
+                                checked={isCheckedOut}
+                                disabled={markingUserId === row.student.id || (isCheckedOut && hasScannedTimes)}
+                                onChange={(e) => void handleToggleMarkPresent(row, e.target.checked)}
+                                aria-label={`Mark check-in and check-out for ${row.student.name}`}
+                                title={
+                                  isCheckedOut && hasScannedTimes
+                                    ? "Already checked out via QR"
+                                    : "Mark Check-In & Check-Out (0h, no timestamp)"
+                                }
+                                className="h-4 w-4 rounded border-[var(--line-default)] accent-[#1a73e8] cursor-pointer disabled:opacity-50"
+                              />
                             </TD>
                             <TD className="px-2.5 text-[12px] font-semibold whitespace-nowrap tabular-nums">
                               {formatIstTime(rec?.checkInAt)}
@@ -996,10 +1048,11 @@ export function AdminCheckInConsole({
               <ul className="grid min-w-0 gap-2.5 sm:grid-cols-2 lg:hidden">
                 {filteredRows.map((row) => {
                   const rec = row.record;
-                  const isCheckedOut = Boolean(rec?.checkOutAt);
-                  const isCheckedIn = Boolean(rec?.checkInAt && !rec?.checkOutAt);
+                  const isCheckedOut = Boolean(rec?.checkOutAt || rec?.status === "CHECKED_OUT");
+                  const isCheckedIn = Boolean(rec?.checkInAt && !isCheckedOut);
                   const isUnlocked = Boolean(!rec?.checkInAt && rec?.checkoutOverride && !isCheckedOut);
                   const isBlocked = Boolean(!rec?.checkInAt && rec?.blockedCheckoutAt && !rec?.checkoutOverride);
+                  const hasScannedTimes = Boolean(rec?.checkInAt || rec?.checkOutAt);
 
                   return (
                     <li key={row.student.id} className="surface-flat min-w-0 overflow-hidden p-3.5 space-y-3">
@@ -1052,9 +1105,16 @@ export function AdminCheckInConsole({
                       </div>
 
                       <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-[11px] text-[var(--text-faint)]">
-                          {row.student.domain}
-                        </span>
+                        <label className="inline-flex items-center gap-2 text-[11.5px] font-medium text-[var(--text-default)] cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={isCheckedOut}
+                            disabled={markingUserId === row.student.id || (isCheckedOut && hasScannedTimes)}
+                            onChange={(e) => void handleToggleMarkPresent(row, e.target.checked)}
+                            className="h-4 w-4 rounded border-[var(--line-default)] accent-[#1a73e8] disabled:opacity-50"
+                          />
+                          <span>Mark In/Out (0m)</span>
+                        </label>
                         {isCheckedOut ? (
                           <span className="text-[11px] font-semibold text-emerald-600">Done</span>
                         ) : isUnlocked ? (

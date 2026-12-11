@@ -30,8 +30,9 @@ export const POST = handler(async (request: Request, { params }: { params: Promi
     return fail("Unauthorized", 403);
   }
 
-  // Enforce: Students CANNOT create internal notes
-  const isInternalNote = isStaff ? data.isInternalNote : false;
+  // Enforce: Ticket owners (including STUDENT_ADMIN/MENTOR writing on their own ticket) cannot create internal notes
+  const actingAsStaff = isStaff && ticket.userId !== user.id;
+  const isInternalNote = actingAsStaff ? data.isInternalNote : false;
 
   const message = await prisma.ticketMessage.create({
     data: {
@@ -49,7 +50,7 @@ export const POST = handler(async (request: Request, { params }: { params: Promi
     updatedAt: new Date(),
   };
 
-  if (isStaff) {
+  if (actingAsStaff) {
     // Record first response time if this is the first staff response
     if (!ticket.firstResponseAt && !isInternalNote) {
       ticketUpdates.firstResponseAt = new Date();

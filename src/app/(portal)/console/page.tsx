@@ -383,7 +383,10 @@ async function lowAttendanceStudents() {
       select: { userId: true, date: true, hour: true },
     }),
     prisma.checkInRecord.findMany({
-      where: { date: { gte: from, lte: to }, checkInAt: { not: null } },
+      where: {
+        date: { gte: from, lte: to },
+        OR: [{ checkInAt: { not: null } }, { status: "CHECKED_OUT" }],
+      },
       select: { userId: true, date: true },
     }),
   ]);

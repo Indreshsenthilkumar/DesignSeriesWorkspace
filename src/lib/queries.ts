@@ -140,7 +140,7 @@ export async function attendanceSummary(
       select: { date: true, hour: true, reason: true },
     }),
     prisma.checkInRecord.findMany({
-      where: { userId, date: { gte: previousWindow[0], lte: today }, checkInAt: { not: null } },
+      where: { userId, date: { gte: previousWindow[0], lte: today }, OR: [{ checkInAt: { not: null } }, { status: "CHECKED_OUT" }] },
       select: { date: true, checkOutAt: true },
     }),
   ]);
@@ -222,7 +222,7 @@ export async function attendanceMonth(userId: string, monthKey: string) {
       orderBy: [{ date: "asc" }, { hour: "asc" }],
     }),
     prisma.checkInRecord.findMany({
-      where: { userId, date: { gte: from, lte: to }, checkInAt: { not: null } },
+      where: { userId, date: { gte: from, lte: to }, OR: [{ checkInAt: { not: null } }, { status: "CHECKED_OUT" }] },
       select: { date: true, checkOutAt: true },
     }),
   ]);
@@ -459,7 +459,7 @@ export async function consoleOverview() {
       select: { date: true, userId: true },
     }),
     prisma.checkInRecord.findMany({
-      where: { date: { gte: window[0], lte: today }, checkInAt: { not: null } },
+      where: { date: { gte: window[0], lte: today }, OR: [{ checkInAt: { not: null } }, { status: "CHECKED_OUT" }] },
       select: { date: true, userId: true },
     }),
     prisma.user.groupBy({
@@ -541,7 +541,7 @@ export async function cohortAttendance(
       select: { userId: true, date: true, hour: true, reason: true, status: true },
     }),
     prisma.checkInRecord.findMany({
-      where: { userId: { in: ids }, date: { gte: from, lte: to }, checkInAt: { not: null } },
+      where: { userId: { in: ids }, date: { gte: from, lte: to }, OR: [{ checkInAt: { not: null } }, { status: "CHECKED_OUT" }] },
       select: { userId: true, date: true, checkOutAt: true },
     }),
   ]);
