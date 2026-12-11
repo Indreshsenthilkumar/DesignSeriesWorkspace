@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, MessageSquarePlus, Send, X } from "lucide-react";
+import { ArrowLeft, MessageSquarePlus, RotateCcw, Send, X } from "lucide-react";
 
 import { CATEGORIES_CONFIG, STATUS_CONFIG, type TicketCategory, type TicketStatus } from "@/lib/support";
 import { useToast } from "@/components/ui/Toast";
@@ -15,8 +15,10 @@ type TicketSummary = {
   status: string;
   updatedAt: string;
   createdAt: string;
+  unreadCount?: number;
   messages: Array<{
     id: string;
+    senderId?: string;
     message: string;
     senderName: string;
     senderRole: string;
@@ -55,10 +57,10 @@ function SupportBubbleIcon({ className = "h-7 w-7" }: { className?: string }) {
           <stop offset="100%" stopColor="#ea4335" />
         </linearGradient>
       </defs>
-      {/* Top-right accent sparks matching user icon */}
+      {/* Top-right accent sparks */}
       <rect x="44" y="8" width="5.5" height="12" rx="2.75" transform="rotate(22 44 8)" fill="url(#dsSparkGrad)" />
       <rect x="49.5" y="18.5" width="12" height="5.5" rx="2.75" transform="rotate(-18 49.5 18.5)" fill="url(#dsSparkGrad)" />
-      {/* Speech bubble */}
+      {/* 4-color speech bubble */}
       <path
         d="M31 15C19.4 15 10 23.7 10 34.5C10 39.4 11.9 43.9 15.1 47.3L12.6 54.4C12.2 55.6 13.4 56.7 14.6 56.2L22.3 52.8C25 53.6 27.9 54 31 54C42.6 54 52 45.3 52 34.5C52 23.7 42.6 15 31 15Z"
         fill="url(#dsSupportGrad)"
@@ -76,12 +78,21 @@ function formatShortStamp(iso: string) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleString("en-IN", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
     minute: "2-digit",
-    hour12: false,
+    hour12: true,
+  });
+}
+
+function formatTimeOnly(iso: string) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("en-IN", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
   });
 }
 
@@ -100,9 +111,11 @@ export function SupportFloatingWidget({
   const [view, setView] = useState<"list" | "new" | "thread">("list");
   const [unreadCount, setUnreadCount] = useState(initialUnreadCount);
   const [tickets, setTickets] = useState<TicketSummary[]>([]);
+  const [hasFetchedOnce, setHasFetchedOnce] = useState(false);
   const [loadingList, setLoadingList] = useState(false);
   const [activeTicket, setActiveTicket] = useState<TicketDetail | null>(null);
   const [loadingThread, setLoadingThread] = useState(false);
+  const [reopening, setReopening] = useState(false);
 
   // New query state
   const [category, setCategory] = useState<TicketCategory>("GENERAL");
@@ -126,21 +139,19 @@ export function SupportFloatingWidget({
       const json = await res.json();
       if (json.ok && Array.isArray(json.data?.tickets)) {
         setTickets(json.data.tickets);
+        setHasFetchedOnce(true);
+        if (typeof json.data.unreadTotal === "number") {
+          setUnreadCount(json.data.unreadTotal);
+        }
       }
     } catch {
-      // ignore
+      // ignore transient error
     } finally {
       setLoadingList(false);
     }
   }, []);
 
-  useEffect(() => {
-    if (open) {
-      void loadMyTickets();
-    }
-  }, [open, loadMyTickets]);
-
-  const openThread = async (ticketId: string) => {
+  const openThread = useCallback(async (ticketId: string, knownTicketUnread = 0) => {
     setView("thread");
     setLoadingThread(true);
     try {
@@ -150,15 +161,53 @@ export function SupportFloatingWidget({
       const json = await res.json();
       if (json.ok && json.data?.ticket) {
         setActiveTicket(json.data.ticket);
-        // Opening ticket marks incoming admin replies read
-        setUnreadCount((c) => Math.max(0, c - 1));
+        // Subtract exact unread count for this opened conversation
+        setTickets((prev) =>
+          prev.map((t) => (t.id === ticketId ? { ...t, unreadCount: 0 } : t))
+        );
+        if (knownTicketUnread > 0) {
+          setUnreadCount((c) => Math.max(0, c - knownTicketUnread));
+        }
       }
     } catch {
       toast.error("Unable to open conversation");
     } finally {
       setLoadingThread(false);
     }
-  };
+  }, [toast]);
+
+  useEffect(() => {
+    if (open) {
+      void loadMyTickets();
+    }
+  }, [open, loadMyTickets]);
+
+  // Listen to live support events (from SupportNotificationListener or notification clicks)
+  useEffect(() => {
+    const onLiveUnread = (e: Event) => {
+      const detail = (e as CustomEvent<{ increment?: number }>).detail;
+      const inc = typeof detail?.increment === "number" && detail.increment > 0 ? detail.increment : 1;
+      setUnreadCount((c) => c + inc);
+      if (open) {
+        void loadMyTickets();
+      }
+    };
+    const onOpenSupport = (e: Event) => {
+      const detail = (e as CustomEvent<{ ticketId?: string }>).detail;
+      setOpen(true);
+      if (detail?.ticketId) {
+        void openThread(detail.ticketId);
+      } else {
+        setView("list");
+      }
+    };
+    window.addEventListener("ds:support-unread", onLiveUnread);
+    window.addEventListener("ds:open-support", onOpenSupport);
+    return () => {
+      window.removeEventListener("ds:support-unread", onLiveUnread);
+      window.removeEventListener("ds:open-support", onOpenSupport);
+    };
+  }, [open, loadMyTickets, openThread]);
 
   useEffect(() => {
     if (view === "thread" && activeTicket) {
@@ -169,7 +218,7 @@ export function SupportFloatingWidget({
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (subject.trim().length < 4 || description.trim().length < 5) {
-      toast.error("Please enter a short title and question details");
+      toast.error("Please enter a short subject and message");
       return;
     }
     setCreating(true);
@@ -230,11 +279,50 @@ export function SupportFloatingWidget({
     }
   };
 
+  const handleReopen = async () => {
+    if (!activeTicket) return;
+    setReopening(true);
+    try {
+      const res = await fetch(`/api/support/tickets/${encodeURIComponent(activeTicket.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "OPEN", reopenReason: "Follow-up query reopened by user" }),
+      });
+      const json = await res.json();
+      if (!json.ok) {
+        toast.error(json.error || "Could not reopen query");
+        return;
+      }
+      await openThread(activeTicket.id);
+      void loadMyTickets();
+    } catch {
+      toast.error("Network error");
+    } finally {
+      setReopening(false);
+    }
+  };
+
   const isClosed =
     activeTicket?.status === "RESOLVED" || activeTicket?.status === "CLOSED";
 
   // Hide on full /support page if visited directly
   if (pathname === "/support") return null;
+
+  const renderedMessages: ThreadMessage[] =
+    activeTicket?.messages && activeTicket.messages.length > 0
+      ? activeTicket.messages
+      : activeTicket?.description
+        ? [
+            {
+              id: `${activeTicket.id}-desc`,
+              senderId: activeTicket.userId,
+              senderName: "You",
+              senderRole: "STUDENT",
+              message: activeTicket.description,
+              createdAt: activeTicket.createdAt,
+            },
+          ]
+        : [];
 
   return (
     <>
@@ -243,10 +331,13 @@ export function SupportFloatingWidget({
         <div
           role="dialog"
           aria-label="Help and Support"
-          className="fixed left-3 right-3 bottom-[calc(env(safe-area-inset-bottom)+130px)] sm:left-auto sm:right-5 sm:bottom-20 z-[70] flex sm:w-[360px] max-h-[66dvh] sm:max-h-[520px] flex-col overflow-hidden rounded-[20px] border border-[var(--line-default)] bg-[var(--surface-raised)] shadow-2xl"
+          className="fixed left-3 right-3 bottom-[calc(env(safe-area-inset-bottom)+126px)] sm:left-auto sm:right-5 sm:bottom-20 z-[70] flex sm:w-[376px] max-h-[68dvh] sm:max-h-[540px] flex-col overflow-hidden rounded-[20px] border border-[var(--line-default)] bg-[var(--surface-raised)] shadow-[var(--shadow-pop)]"
         >
-          {/* Google Blue Header */}
-          <div className="flex items-center justify-between gap-2 bg-[#1a73e8] px-4 py-3 text-white">
+          {/* Google 4-color top accent strip */}
+          <div className="h-[3px] w-full shrink-0 brand-thread-bar" />
+
+          {/* Clean Google Surface Header (High contrast in both Light & Dark mode) */}
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--line-soft)] bg-[var(--surface-raised)] px-4 py-3">
             <div className="flex min-w-0 items-center gap-2.5">
               {view !== "list" ? (
                 <button
@@ -256,31 +347,48 @@ export function SupportFloatingWidget({
                     setActiveTicket(null);
                   }}
                   aria-label="Back to conversations"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 transition-colors"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-sunken)] transition-colors"
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </button>
-              ) : null}
+              ) : (
+                <SupportBubbleIcon className="h-6 w-6 shrink-0" />
+              )}
               <div className="min-w-0">
-                <p className="truncate text-[14.5px] font-semibold leading-tight">
+                <p className="truncate text-[14.5px] font-semibold leading-tight text-[var(--text-strong)]">
                   {view === "thread" && activeTicket
                     ? activeTicket.subject
                     : view === "new"
-                      ? "New Query"
-                      : "Support"}
+                      ? "New query"
+                      : "Help & Support"}
                 </p>
-                <p className="truncate text-[11.5px] text-white/80">
-                  {view === "thread" && activeTicket
-                    ? STATUS_CONFIG[activeTicket.status as TicketStatus]?.label || activeTicket.status
-                    : pageTitle}
-                </p>
+                <div className="flex items-center gap-1.5 text-[11.5px] text-[var(--text-muted)]">
+                  {view === "thread" && activeTicket ? (
+                    <>
+                      <span className="truncate font-mono text-[10.5px]">
+                        {activeTicket.ticketNumber}
+                      </span>
+                      <span>·</span>
+                      <span className="font-medium">
+                        {STATUS_CONFIG[activeTicket.status as TicketStatus]?.label || activeTicket.status}
+                      </span>
+                    </>
+                  ) : view === "new" ? (
+                    <span>Ask mentors or admin team</span>
+                  ) : (
+                    <span className="truncate">
+                      {pageTitle}
+                      {unreadCount > 0 ? ` · ${unreadCount} unread` : ""}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setOpen(false)}
               aria-label="Close support"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 transition-colors"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-sunken)] transition-colors"
             >
               <X className="h-4 w-4" />
             </button>
@@ -289,18 +397,19 @@ export function SupportFloatingWidget({
           {/* VIEW 1: Conversation List */}
           {view === "list" && (
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="border-b border-[var(--line-soft)] p-3">
+              <div className="border-b border-[var(--line-soft)] px-4 py-3">
                 <button
                   type="button"
                   onClick={() => setView("new")}
-                  className="flex w-full items-center justify-center gap-2 rounded-full bg-[#1a73e8] px-4 py-2.5 text-[13px] font-medium text-white shadow-sm hover:bg-[#1765cc] transition-colors"
+                  style={{ color: "#ffffff" }}
+                  className="flex w-full items-center justify-center gap-2 rounded-full bg-[#1a73e8] px-4 py-2.5 text-[13px] font-medium shadow-sm hover:bg-[#1765cc] active:scale-[0.99] transition-all"
                 >
-                  <MessageSquarePlus className="h-4 w-4" />
+                  <MessageSquarePlus className="h-4 w-4 shrink-0" />
                   <span>New conversation</span>
                 </button>
               </div>
               <div className="flex-1 overflow-y-auto divide-y divide-[var(--line-soft)]">
-                {loadingList && tickets.length === 0 ? (
+                {loadingList && !hasFetchedOnce ? (
                   <p className="p-6 text-center text-[12.5px] text-[var(--text-muted)]">
                     Loading your queries…
                   </p>
@@ -315,35 +424,55 @@ export function SupportFloatingWidget({
                       CATEGORIES_CONFIG[t.category as TicketCategory]?.label || t.category;
                     const stCfg = STATUS_CONFIG[t.status as TicketStatus];
                     const resolvedOrClosed = t.status === "RESOLVED" || t.status === "CLOSED";
+                    const ticketUnread = t.unreadCount ?? 0;
+                    const isMine = lastMsg?.senderId === userId;
                     return (
                       <button
                         key={t.id}
                         type="button"
-                        onClick={() => void openThread(t.id)}
-                        className="w-full px-4 py-3 text-left hover:bg-[var(--surface-sunken)] transition-colors"
+                        onClick={() => void openThread(t.id, ticketUnread)}
+                        className={`w-full px-4 py-3 text-left transition-colors hover:bg-[var(--surface-sunken)] ${
+                          ticketUnread > 0 ? "bg-[#e8f0fe]/60 dark:bg-[#1a73e8]/10" : ""
+                        }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="truncate text-[13px] font-semibold text-[var(--text-strong)]">
-                              {t.subject}
-                            </p>
+                            <div className="flex items-center gap-1.5">
+                              <p className="truncate text-[13px] font-semibold text-[var(--text-strong)]">
+                                {t.subject}
+                              </p>
+                              {ticketUnread > 0 ? (
+                                <span
+                                  style={{ color: "#ffffff" }}
+                                  className="inline-flex h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-[#ea4335] px-1.5 text-[10px] font-bold"
+                                >
+                                  {ticketUnread}
+                                </span>
+                              ) : null}
+                            </div>
                             <p className="truncate text-[11px] text-[var(--text-faint)]">
-                              {catLabel}
+                              {catLabel} · {t.ticketNumber}
                             </p>
                           </div>
                           <span
                             className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
                               resolvedOrClosed
-                                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                                : "bg-[#1a73e8]/12 text-[#1a73e8]"
+                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+                                : "bg-[#1a73e8]/12 text-[#1a73e8] dark:text-[#8ab4f8]"
                             }`}
                           >
                             {stCfg?.label || t.status}
                           </span>
                         </div>
                         {lastMsg ? (
-                          <p className="mt-1 truncate text-[12px] text-[#1a73e8]">
-                            {lastMsg.senderRole === "STUDENT" ? "You: " : "Support: "}
+                          <p
+                            className={`mt-1 truncate text-[12px] ${
+                              ticketUnread > 0
+                                ? "font-medium text-[#1a73e8] dark:text-[#8ab4f8]"
+                                : "text-[var(--text-muted)]"
+                            }`}
+                          >
+                            {isMine ? "You: " : "Support: "}
                             {lastMsg.message}
                           </p>
                         ) : null}
@@ -403,14 +532,15 @@ export function SupportFloatingWidget({
                   rows={4}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Describe your query clearly..."
+                  placeholder="Describe your query clearly…"
                   className="w-full rounded-[10px] border border-[var(--line-default)] bg-[var(--surface-sunken)] p-3 text-[12.5px] text-[var(--text-default)] focus:outline-none"
                 />
               </div>
               <button
                 type="submit"
                 disabled={creating}
-                className="rounded-full bg-[#1a73e8] py-2.5 text-[13px] font-medium text-white shadow-sm hover:bg-[#1765cc] disabled:opacity-60"
+                style={{ color: "#ffffff" }}
+                className="rounded-full bg-[#1a73e8] py-2.5 text-[13px] font-medium shadow-sm hover:bg-[#1765cc] disabled:opacity-60 transition-colors"
               >
                 {creating ? "Sending…" : "Start conversation"}
               </button>
@@ -420,36 +550,45 @@ export function SupportFloatingWidget({
           {/* VIEW 3: Thread Conversation */}
           {view === "thread" && (
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex-1 space-y-2.5 overflow-y-auto bg-[var(--surface-sunken)]/50 p-3.5">
+              <div className="flex-1 space-y-2.5 overflow-y-auto bg-[var(--surface-sunken)]/70 p-3.5">
                 {loadingThread || !activeTicket ? (
                   <p className="py-8 text-center text-[12.5px] text-[var(--text-muted)]">
                     Loading conversation…
                   </p>
                 ) : (
                   <>
-                    {/* Initial description bubble */}
-                    <div className="flex justify-end">
-                      <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[#1a73e8] px-3.5 py-2.5 text-[12.5px] text-white shadow-sm">
-                        <p className="whitespace-pre-wrap leading-relaxed">{activeTicket.description}</p>
-                      </div>
-                    </div>
-                    {activeTicket.messages.map((m) => {
+                    {renderedMessages.map((m) => {
                       const isMe = m.senderId === userId;
                       return (
-                        <div key={m.id} className={`flex ${isMe ? "justify-end" : "justify-start"}`}>
+                        <div key={m.id} className={`flex flex-col ${isMe ? "items-end" : "items-start"}`}>
                           <div
-                            className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[12.5px] shadow-sm ${
+                            className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[12.5px] shadow-xs ${
                               isMe
-                                ? "rounded-br-sm bg-[#1a73e8] text-white"
-                                : "rounded-bl-sm border border-[var(--line-soft)] bg-[var(--surface-raised)] text-[var(--text-default)]"
+                                ? "rounded-br-sm bg-[#1a73e8]"
+                                : "rounded-bl-sm border border-[var(--line-default)] bg-[var(--surface-raised)]"
                             }`}
                           >
                             {!isMe ? (
-                              <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
-                                Support
+                              <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[#1a73e8] dark:text-[#8ab4f8]">
+                                {m.senderName || "Support"}
                               </p>
                             ) : null}
-                            <p className="whitespace-pre-wrap leading-relaxed">{m.message}</p>
+                            <p
+                              style={isMe ? { color: "#ffffff" } : undefined}
+                              className={`whitespace-pre-wrap break-words leading-relaxed ${
+                                isMe ? "!text-white" : "text-[var(--text-default)]"
+                              }`}
+                            >
+                              {m.message}
+                            </p>
+                            <p
+                              style={isMe ? { color: "rgba(255,255,255,0.78)" } : undefined}
+                              className={`mt-1 text-right text-[10px] tabular-nums ${
+                                isMe ? "!text-white/80" : "text-[var(--text-faint)]"
+                              }`}
+                            >
+                              {formatTimeOnly(m.createdAt)}
+                            </p>
                           </div>
                         </div>
                       );
@@ -459,27 +598,45 @@ export function SupportFloatingWidget({
                 )}
               </div>
 
-              <form
-                onSubmit={handleSendReply}
-                className="flex items-center gap-2 border-t border-[var(--line-soft)] bg-[var(--surface-raised)] p-2.5"
-              >
-                <input
-                  type="text"
-                  disabled={Boolean(isClosed) || sending}
-                  value={replyText}
-                  onChange={(e) => setReplyText(e.target.value)}
-                  placeholder={isClosed ? "Conversation resolved" : "Write a reply…"}
-                  className="h-9 min-w-0 flex-1 rounded-full border border-[var(--line-default)] bg-[var(--surface-sunken)] px-3.5 text-[12.5px] text-[var(--text-default)] focus:outline-none disabled:opacity-60"
-                />
-                <button
-                  type="submit"
-                  disabled={Boolean(isClosed) || sending || !replyText.trim()}
-                  aria-label="Send message"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1a73e8] text-white disabled:opacity-45"
+              {isClosed ? (
+                <div className="flex items-center justify-between gap-2 border-t border-[var(--line-soft)] bg-[var(--surface-raised)] px-3.5 py-2.5">
+                  <span className="text-[12px] text-[var(--text-muted)]">
+                    Marked as {STATUS_CONFIG[activeTicket?.status as TicketStatus]?.label || "Resolved"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleReopen()}
+                    disabled={reopening}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line-default)] bg-[var(--surface-sunken)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--text-strong)] hover:bg-[var(--surface-inset)] disabled:opacity-60 transition-colors"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>{reopening ? "Reopening…" : "Reopen & reply"}</span>
+                  </button>
+                </div>
+              ) : (
+                <form
+                  onSubmit={handleSendReply}
+                  className="flex items-center gap-2 border-t border-[var(--line-soft)] bg-[var(--surface-raised)] p-2.5"
                 >
-                  <Send className="h-4 w-4" />
-                </button>
-              </form>
+                  <input
+                    type="text"
+                    disabled={sending}
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    placeholder="Write a reply…"
+                    className="h-9 min-w-0 flex-1 rounded-full border border-[var(--line-default)] bg-[var(--surface-sunken)] px-3.5 text-[12.5px] text-[var(--text-default)] focus:outline-none disabled:opacity-60"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sending || !replyText.trim()}
+                    aria-label="Send message"
+                    style={{ color: "#ffffff" }}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1a73e8] hover:bg-[#1765cc] disabled:opacity-45 transition-colors"
+                  >
+                    <Send className="h-4 w-4" />
+                  </button>
+                </form>
+              )}
             </div>
           )}
         </div>
@@ -491,15 +648,19 @@ export function SupportFloatingWidget({
         onClick={() => setOpen((v) => !v)}
         aria-label={open ? "Close Help and Support" : "Open Help and Support"}
         title="Help & Support"
-        className="fixed bottom-[calc(env(safe-area-inset-bottom)+72px)] left-3.5 md:left-auto md:bottom-5 md:right-5 z-[70] flex h-12 w-12 items-center justify-center rounded-full border border-[var(--line-default)] bg-white dark:bg-[#1e293b] shadow-[0_6px_18px_rgba(0,0,0,0.18)] hover:scale-105 active:scale-95 transition-transform"
+        className="fixed bottom-[calc(env(safe-area-inset-bottom)+72px)] left-3.5 md:left-auto md:bottom-5 md:right-5 z-[70] flex h-11 w-11 sm:h-12 sm:w-12 items-center justify-center rounded-full border border-[var(--line-default)] bg-white dark:bg-[#1e293b] shadow-[0_6px_18px_rgba(0,0,0,0.18)] hover:scale-105 active:scale-95 transition-transform"
       >
         {open ? (
-          <X className="h-5 w-5 text-[#1a73e8]" />
+          <X className="h-5 w-5 text-[var(--text-strong)]" />
         ) : (
-          <SupportBubbleIcon className="h-8 w-8" />
+          <SupportBubbleIcon className="h-7 w-7 sm:h-8 sm:w-8" />
         )}
         {unreadCount > 0 ? (
-          <span className="absolute -top-1 -right-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#ea4335] px-1 text-[10.5px] font-bold text-white shadow">
+          <span
+            style={{ color: "#ffffff" }}
+            aria-label={`${unreadCount} unread support replies`}
+            className="absolute -top-1.5 -right-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#ea4335] px-1.5 text-[10.5px] font-bold shadow ring-2 ring-[var(--surface-page)]"
+          >
             {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         ) : null}

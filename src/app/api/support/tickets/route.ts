@@ -68,6 +68,8 @@ export const GET = handler(async (request: Request) => {
     ];
   }
 
+  const ownerScoped = !isStaff || mine;
+
   const [tickets, stats] = await Promise.all([
     prisma.supportTicket.findMany({
       where,
@@ -76,10 +78,12 @@ export const GET = handler(async (request: Request) => {
         assignedTo: { select: { id: true, name: true, role: true } },
         _count: { select: { messages: true } },
         messages: {
+          ...(ownerScoped ? { where: { isInternalNote: false } } : {}),
           take: 1,
           orderBy: { createdAt: "desc" },
           select: {
             id: true,
+            senderId: true,
             message: true,
             senderName: true,
             senderRole: true,
@@ -90,7 +94,7 @@ export const GET = handler(async (request: Request) => {
       },
       take: 100,
     }),
-    (isStaff
+    (isStaff && !mine
       ? prisma.$queryRaw<
           Array<{
             total: number;
@@ -140,6 +144,31 @@ export const GET = handler(async (request: Request) => {
         `),
   ]);
 
+  let unreadTotal = 0;
+  const unreadByTicket = new Map<string, number>();
+  if (ownerScoped && tickets.length > 0) {
+    const unreadRows = await prisma.ticketMessage.groupBy({
+      by: ["ticketId"],
+      where: {
+        ticketId: { in: tickets.map((t) => t.id) },
+        senderId: { not: user.id },
+        isInternalNote: false,
+        readAt: null,
+      },
+      _count: { id: true },
+    });
+    for (const row of unreadRows) {
+      const cnt = Number(row._count.id ?? 0);
+      unreadByTicket.set(row.ticketId, cnt);
+      unreadTotal += cnt;
+    }
+  }
+
+  const enrichedTickets = tickets.map((t) => ({
+    ...t,
+    unreadCount: unreadByTicket.get(t.id) ?? 0,
+  }));
+
   const {
     total = 0,
     newCount = 0,
@@ -152,7 +181,8 @@ export const GET = handler(async (request: Request) => {
   } = stats[0] ?? {};
 
   return ok({
-    tickets,
+    tickets: enrichedTickets,
+    unreadTotal,
     stats: {
       total,
       newCount,

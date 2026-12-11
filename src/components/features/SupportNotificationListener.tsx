@@ -137,6 +137,15 @@ export function SupportNotificationListener({
         if (mounted && data.ok && Array.isArray(data.data.newReplies) && data.data.newReplies.length > 0) {
           const latestReply = data.data.newReplies[0];
 
+          // Update corner support icon badge live
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(
+              new CustomEvent("ds:support-unread", {
+                detail: { increment: data.data.newReplies.length, ticketId: latestReply.ticketId },
+              })
+            );
+          }
+
           // 1. Play WhatsApp chime
           playNotificationChime();
 
@@ -158,7 +167,7 @@ export function SupportNotificationListener({
                 });
                 notif.onclick = () => {
                   window.focus();
-                  router.push(`/support?ticket=${latestReply.ticketId}`);
+                  window.dispatchEvent(new CustomEvent("ds:open-support", { detail: { ticketId: latestReply.ticketId } }));
                 };
               });
             } else {
@@ -168,7 +177,7 @@ export function SupportNotificationListener({
               });
               notif.onclick = () => {
                 window.focus();
-                router.push(`/support?ticket=${latestReply.ticketId}`);
+                window.dispatchEvent(new CustomEvent("ds:open-support", { detail: { ticketId: latestReply.ticketId } }));
               };
             }
           }
@@ -257,7 +266,11 @@ export function SupportNotificationListener({
           onClick={() => {
             const ticketId = activeToast.ticketId;
             setActiveToast(null);
-            router.push(`/support?ticket=${ticketId}`);
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new CustomEvent("ds:open-support", { detail: { ticketId } }));
+            } else {
+              router.push(`/support?ticket=${ticketId}`);
+            }
           }}
           className="fixed right-4 top-4 z-[9999] flex w-[calc(100vw-32px)] max-w-[380px] cursor-pointer items-start gap-3 rounded-[16px] border border-[#25D366]/40 bg-white p-3.5 shadow-2xl transition-all duration-300 hover:scale-[1.02] dark:border-[#25D366]/30 dark:bg-[#1F2937]"
           style={{

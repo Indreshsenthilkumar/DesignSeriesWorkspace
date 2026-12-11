@@ -174,68 +174,70 @@
    Base
    --------------------------------------------------------------------------- */
 
-* {
-  border-color: var(--line-default);
-  -webkit-tap-highlight-color: transparent;
-}
-
-html {
-  -webkit-text-size-adjust: 100%;
-  scroll-behavior: smooth;
-  font-family: var(--font-sans);
-}
-
-body {
-  background: var(--surface-page);
-  color: var(--text-default); /* High contrast Google Sans body text */
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
-  overflow-x: clip;
-}
-
-/* App-like touch interaction: prevent text selection on buttons & tabs */
-button,
-[role="button"],
-[role="tab"] {
-  -webkit-user-select: none;
-  user-select: none;
-  touch-action: manipulation;
-}
-
-/* Prevent iOS Safari auto-zoom on input focus when font size is under 16px */
-@media (max-width: 640px) {
-  input:not([type="checkbox"]):not([type="radio"]),
-  select,
-  textarea {
-    font-size: 16px !important;
+@layer base {
+  * {
+    border-color: var(--line-default);
+    -webkit-tap-highlight-color: transparent;
   }
-}
 
-/* Ensure all interactive & form controls inherit Google Sans Text explicitly */
-input,
-button,
-select,
-textarea,
-optgroup,
-option,
-kbd {
-  font-family: inherit;
-}
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+  }
 
-/* Heading role: exact high contrast color with Google Sans */
-h1, h2, h3, h4, h5, h6 {
-  color: var(--text-strong);
-  font-family: var(--font-heading);
-  letter-spacing: -0.015em;
-  font-weight: 700;
-}
+  body {
+    background: var(--surface-page);
+    color: var(--text-default); /* High contrast Google Sans body text */
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    overflow-x: clip;
+  }
 
-/* Paragraphs & generic text: high contrast Google Sans text */
-p {
-  color: var(--text-default);
-  line-height: 1.6;
+  /* App-like touch interaction: prevent text selection on buttons & tabs */
+  button,
+  [role="button"],
+  [role="tab"] {
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation;
+  }
+
+  /* Prevent iOS Safari auto-zoom on input focus when font size is under 16px */
+  @media (max-width: 640px) {
+    input:not([type="checkbox"]):not([type="radio"]),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
+
+  /* Ensure all interactive & form controls inherit Google Sans Text explicitly */
+  input,
+  button,
+  select,
+  textarea,
+  optgroup,
+  option,
+  kbd {
+    font-family: inherit;
+  }
+
+  /* Heading role: exact high contrast color with Google Sans */
+  h1, h2, h3, h4, h5, h6 {
+    color: var(--text-strong);
+    font-family: var(--font-heading);
+    letter-spacing: -0.015em;
+    font-weight: 700;
+  }
+
+  /* Paragraphs & generic text: high contrast Google Sans text */
+  p {
+    color: var(--text-default);
+    line-height: 1.6;
+  }
 }
 
 ::selection {
