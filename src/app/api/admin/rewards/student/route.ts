@@ -53,6 +53,31 @@ export const GET = handler(async (request: NextRequest) => {
   wEnd.setUTCDate(wEnd.getUTCDate() + 6);
   const weekEnd = toDayKey(wEnd);
 
+  // Build clean Mon-Sun week options (last 8 weeks) and month options (last 6 months)
+  const weekOptions: Array<{ weekStart: string; label: string }> = [];
+  const fmtShort = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  for (let i = 0; i < 8; i++) {
+    const ws = new Date(`${defaultWeekStart}T00:00:00Z`);
+    ws.setUTCDate(ws.getUTCDate() - i * 7);
+    const we = new Date(ws);
+    we.setUTCDate(ws.getUTCDate() + 6);
+    const key = toDayKey(ws);
+    const range = `${fmtShort.format(ws)} – ${fmtShort.format(we)}`;
+    weekOptions.push({ weekStart: key, label: i === 0 ? `${range} (This week)` : range });
+  }
+
+  const monthOptions: Array<{ month: string; label: string }> = [];
+  const fmtMo = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+  const baseYear = istNow.getUTCFullYear();
+  const baseMonth = istNow.getUTCMonth();
+  for (let i = 0; i < 6; i++) {
+    const mDate = new Date(Date.UTC(baseYear, baseMonth - i, 1));
+    monthOptions.push({
+      month: `${mDate.getUTCFullYear()}-${String(mDate.getUTCMonth() + 1).padStart(2, "0")}`,
+      label: fmtMo.format(mDate),
+    });
+  }
+
   // Resolve Calculate From Date from active RewardPolicy / YearConfig
   const activePolicy = await prisma.rewardPolicy.findFirst({
     where: { isActive: true },
@@ -157,6 +182,8 @@ export const GET = handler(async (request: NextRequest) => {
     fromDate,
     weekStart,
     month: currentMonth,
+    weekOptions,
+    monthOptions,
     linkedin: {
       weekCount: linkedinPosts.filter((p) => p.reviewStatus !== "FLAGGED").length,
       target: WEEKLY_LINKEDIN_TARGET,
