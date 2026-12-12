@@ -9,6 +9,7 @@ import { computeDurationMinutes, extractQrTokenFromScan, formatSixDigitCode } fr
 import { doesHolidayApplyToUser } from "../src/lib/holidays";
 import { getAllowanceDaysByMonth, getMonthAllowanceSummary, isFreeAllowanceLeaveType } from "../src/lib/leave-allowance";
 import { parseEmbedSubmission } from "../src/lib/linkedin";
+import { isSundayDayKey, isWeekend } from "../src/lib/dates";
 import { can, canManageAccountRole, canOpenConsole, isAdminLike } from "../src/lib/permissions";
 import { getPsSlotDisplayState, hasSlotEnded } from "../src/lib/ps-slot";
 import { CORE_REWARD_RULES, parseYearRulesJson, resolvePolicyForYear, type PolicyWithRules } from "../src/lib/rewards-engine";
@@ -289,5 +290,87 @@ describe("Cache Revalidation Consistency", () => {
     }
 
     assert.deepEqual(staleMatches, []);
+  });
+});
+
+describe("CPU Optimization Invariants", () => {
+  it("evaluates isSundayDayKey and isWeekend identically via UTC arithmetic", () => {
+    // 2026-12-06 is Sunday, 2026-12-11 is Friday, 2026-12-12 is Saturday
+    assert.equal(isSundayDayKey("2026-12-06"), true);
+    assert.equal(isSundayDayKey("2026-12-11"), false);
+    assert.equal(isSundayDayKey("2026-12-12"), false);
+    assert.equal(isWeekend("2026-12-06"), true);
+    assert.equal(isWeekend("2026-12-11"), false);
+    assert.equal(isWeekend("2026-12-12"), true);
+  });
+
+  it("excludes both RESOLVED and CLOSED tickets from triggering student live polling", () => {
+    const src = fs.readFileSync(
+      path.join(process.cwd(), "src", "lib", "badge-tracking.ts"),
+      "utf8"
+    );
+    assert.match(src, /st\.status NOT IN \('RESOLVED', 'CLOSED'\)/);
+  });
+
+  it("keeps Middleware disabled in src/ to avoid Edge invocation/CPU amplification", () => {
+    assert.equal(fs.existsSync(path.join(process.cwd(), "src", "middleware.ts")), false);
+  });
+
+  it("uses nulls: 'last' ordering for bounded leave queries on dashboard and attendance", () => {
+    const dashSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "app", "(portal)", "dashboard", "page.tsx"),
+      "utf8"
+    );
+    const attSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "app", "(portal)", "attendance", "page.tsx"),
+      "utf8"
+    );
+    assert.match(dashSrc, /reviewedAt:\s*\{\s*sort:\s*"desc",\s*nulls:\s*"last"\s*\}/);
+    assert.match(attSrc, /toDate:\s*"desc"/);
+    assert.match(attSrc, /reviewedAt:\s*\{\s*sort:\s*"desc",\s*nulls:\s*"last"\s*\}/);
+  });
+
+  it("exposes reward syncStatus and blocks incomplete reward CSV exports explicitly", () => {
+    const engineSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "lib", "rewards-engine.ts"),
+      "utf8"
+    );
+    const exportSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "app", "api", "admin", "rewards", "export", "route.ts"),
+      "utf8"
+    );
+    assert.match(engineSrc, /syncStatus:\s*\{/);
+    assert.match(engineSrc, /remainingDirtyCount/);
+    assert.match(exportSrc, /remainingDirty > 0/);
+    assert.match(exportSrc, /Export aborted:/);
+  });
+
+  it("preserves requested historical ?week= context across LinkedIn feed and pagination", () => {
+    const lqSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "lib", "linkedin-queries.ts"),
+      "utf8"
+    );
+    const apiSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "app", "api", "linkedin", "route.ts"),
+      "utf8"
+    );
+    const uiSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "components", "features", "StudentLinkedinSection.tsx"),
+      "utf8"
+    );
+    assert.match(lqSrc, /fetchPeerFeedRows\(userId,\s*PEER_FEED_INITIAL_TAKE,\s*0,\s*week\)/);
+    assert.match(apiSrc, /getPeerLinkedinFeedBatch\(user\.id,\s*skip,\s*take,\s*week\)/);
+    assert.match(uiSrc, /&week=\$\{encodeURIComponent\(week\.sunday\)\}/);
+  });
+
+  it("guards AdminTicketDrawer against duplicate refreshes and stale responses", () => {
+    const drawerSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "app", "(portal)", "console", "support", "AdminTicketDrawer.tsx"),
+      "utf8"
+    );
+    assert.match(drawerSrc, /requestSeqRef/);
+    assert.match(drawerSrc, /latestTicketIdRef/);
+    assert.match(drawerSrc, /loadedTicketIdRef/);
+    assert.match(drawerSrc, /new AbortController\(\)/);
   });
 });

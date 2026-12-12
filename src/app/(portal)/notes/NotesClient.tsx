@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -137,7 +136,6 @@ function formatShortUpdated(iso: string): string {
 const BLANK_DRAFT = { title: "", body: "", color: "peach" as NoteColor };
 
 export function NotesClient({ notes: initialNotes }: { notes: NoteRow[] }) {
-  const router = useRouter();
   const toast = useToast();
 
   const [notes, setNotes] = useState<NoteRow[]>(initialNotes);
@@ -199,7 +197,6 @@ export function NotesClient({ notes: initialNotes }: { notes: NoteRow[] }) {
                 : n
             )
           );
-          router.refresh();
         }
       } catch {
         /* ignore transient autosave failure */
@@ -209,7 +206,7 @@ export function NotesClient({ notes: initialNotes }: { notes: NoteRow[] }) {
     return () => {
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
     };
-  }, [draft, editing, router]);
+  }, [draft, editing]);
 
   const openNew = () => {
     setDraft(BLANK_DRAFT);
@@ -244,9 +241,22 @@ export function NotesClient({ notes: initialNotes }: { notes: NoteRow[] }) {
         toast.error("Could not save the note", payload.error);
         return;
       }
+      if (payload.data) {
+        const created = payload.data as NoteRow & { updatedAt: string | Date };
+        setNotes((prev) => [
+          {
+            id: created.id,
+            title: created.title,
+            body: created.body,
+            color: created.color,
+            pinned: Boolean(created.pinned),
+            updatedAt: typeof created.updatedAt === "string" ? created.updatedAt : new Date(created.updatedAt).toISOString(),
+          },
+          ...prev,
+        ]);
+      }
       toast.success("Note saved");
       setCreating(false);
-      router.refresh();
     } catch {
       toast.error("Network problem");
     } finally {
@@ -267,8 +277,21 @@ export function NotesClient({ notes: initialNotes }: { notes: NoteRow[] }) {
       });
       const payload = await response.json();
       if (payload.ok) {
+        if (payload.data) {
+          const created = payload.data as NoteRow & { updatedAt: string | Date };
+          setNotes((prev) => [
+            {
+              id: created.id,
+              title: created.title,
+              body: created.body,
+              color: created.color,
+              pinned: Boolean(created.pinned),
+              updatedAt: typeof created.updatedAt === "string" ? created.updatedAt : new Date(created.updatedAt).toISOString(),
+            },
+            ...prev,
+          ]);
+        }
         toast.success("Note duplicated");
-        router.refresh();
       }
     } catch {
       toast.error("Could not duplicate note");
@@ -277,15 +300,17 @@ export function NotesClient({ notes: initialNotes }: { notes: NoteRow[] }) {
 
   const quickUpdateColor = async (note: NoteRow, nextColor: PastelKey) => {
     setColorMenuId(null);
+    const prevColor = note.color;
     setNotes((prev) => prev.map((n) => (n.id === note.id ? { ...n, color: nextColor } : n)));
     try {
-      await fetch("/api/notes", {
+      const res = await fetch("/api/notes", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: note.id, color: nextColor }),
       });
-      router.refresh();
+      if (!res.ok) throw new Error("Failed");
     } catch {
+      setNotes((prev) => prev.map((n) => (n.id === note.id ? { ...n, color: prevColor } : n)));
       toast.error("Could not change color");
     }
   };
@@ -299,29 +324,33 @@ export function NotesClient({ notes: initialNotes }: { notes: NoteRow[] }) {
       (_, pre, mark, post) => `${pre}${mark.toLowerCase() === "x" ? " " : "x"}${post}`
     );
     const nextBody = lines.join("\n");
+    const prevBody = note.body;
     setNotes((prev) => prev.map((n) => (n.id === note.id ? { ...n, body: nextBody } : n)));
     try {
-      await fetch("/api/notes", {
+      const res = await fetch("/api/notes", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: note.id, body: nextBody }),
       });
-      router.refresh();
+      if (!res.ok) throw new Error("Failed");
     } catch {
+      setNotes((prev) => prev.map((n) => (n.id === note.id ? { ...n, body: prevBody } : n)));
       toast.error("Could not update checklist");
     }
   };
 
   const togglePin = async (note: NoteRow) => {
+    const prevPinned = note.pinned;
     setNotes((prev) => prev.map((n) => (n.id === note.id ? { ...n, pinned: !n.pinned } : n)));
     try {
-      await fetch("/api/notes", {
+      const res = await fetch("/api/notes", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: note.id, pinned: !note.pinned }),
       });
-      router.refresh();
+      if (!res.ok) throw new Error("Failed");
     } catch {
+      setNotes((prev) => prev.map((n) => (n.id === note.id ? { ...n, pinned: prevPinned } : n)));
       toast.error("Could not update the note");
     }
   };
@@ -330,16 +359,16 @@ export function NotesClient({ notes: initialNotes }: { notes: NoteRow[] }) {
     if (!deleting) return;
     setBusy(true);
     try {
-      await fetch("/api/notes", {
+      const res = await fetch("/api/notes", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: deleting.id }),
       });
+      if (!res.ok) throw new Error("Failed");
       toast.success("Note deleted");
       setNotes((prev) => prev.filter((n) => n.id !== deleting.id));
       setDeleting(null);
       setEditing(null);
-      router.refresh();
     } catch {
       toast.error("Network problem");
     } finally {

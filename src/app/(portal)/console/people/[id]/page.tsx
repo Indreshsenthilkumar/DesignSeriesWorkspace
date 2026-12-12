@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 
 import { requireUser } from "@/lib/auth";
@@ -6,6 +7,7 @@ import { PERMISSIONS, type Permission } from "@/lib/constants";
 import { can, isStaff, type PermissionSubject } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { attendanceSummary, filterOptions } from "@/lib/queries";
+import { getStudentComplianceDetail } from "@/lib/student-compliance";
 import { titleCase } from "@/lib/utils";
 
 import { type PersonRow } from "../PeopleClient";
@@ -13,26 +15,70 @@ import { PersonDetailClient } from "./PersonDetailClient";
 
 export const dynamic = "force-dynamic";
 
+const PERSON_SELECT = {
+  id: true,
+  name: true,
+  rollNo: true,
+  email: true,
+  department: true,
+  year: true,
+  mobile: true,
+  domain: true,
+  mentorName: true,
+  gender: true,
+  legend: true,
+  designation: true,
+  linkedin: true,
+  github: true,
+  role: true,
+  systemStatus: true,
+  rewardPoints: true,
+  lastLoginAt: true,
+  createdAt: true,
+  mustChangePassword: true,
+  permOverview: true,
+  permLeaveRequests: true,
+  permUserManagement: true,
+  permMentorTasks: true,
+  permLinkedinTracker: true,
+  permWorklogs: true,
+  permNotifications: true,
+  permAttendanceLogs: true,
+  permExtensionRequest: true,
+  permAdminDatabase: true,
+  permActivityApproval: true,
+  permRewardManagement: true,
+  permCheckIn: true,
+  portalNavDisabled: true,
+} as const;
+
+const getPersonProfile = cache(async (rawParam: string) => {
+  const decodedId = decodeURIComponent(rawParam).trim();
+  const byPk = await prisma.user.findUnique({
+    where: { id: decodedId },
+    select: PERSON_SELECT,
+  });
+  if (byPk) return byPk;
+
+  return prisma.user.findFirst({
+    where: {
+      OR: [
+        { id: rawParam },
+        { rollNo: { equals: decodedId, mode: "insensitive" } },
+        { email: { equals: decodedId, mode: "insensitive" } },
+      ],
+    },
+    select: PERSON_SELECT,
+  });
+});
+
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const decodedId = decodeURIComponent(id).trim();
-
-  const person = await prisma.user.findFirst({
-    where: {
-      OR: [
-        { id: decodedId },
-        { id },
-        { rollNo: { equals: decodedId, mode: "insensitive" } },
-        { email: { equals: decodedId, mode: "insensitive" } },
-      ],
-    },
-    select: { name: true },
-  });
-
+  const person = await getPersonProfile(id);
   return { title: person?.name ? `${titleCase(person.name)} · People` : "Person" };
 }
 
@@ -45,55 +91,8 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
   }
 
   const { id } = await params;
-  const decodedId = decodeURIComponent(id).trim();
-
   const [person, options] = await Promise.all([
-    prisma.user.findFirst({
-      where: {
-        OR: [
-          { id: decodedId },
-          { id },
-          { rollNo: { equals: decodedId, mode: "insensitive" } },
-          { email: { equals: decodedId, mode: "insensitive" } },
-        ],
-      },
-      select: {
-        id: true,
-        name: true,
-        rollNo: true,
-        email: true,
-        department: true,
-        year: true,
-        mobile: true,
-        domain: true,
-        mentorName: true,
-        gender: true,
-        legend: true,
-        designation: true,
-        linkedin: true,
-        github: true,
-        role: true,
-        systemStatus: true,
-        rewardPoints: true,
-        lastLoginAt: true,
-        createdAt: true,
-        mustChangePassword: true,
-        permOverview: true,
-        permLeaveRequests: true,
-        permUserManagement: true,
-        permMentorTasks: true,
-        permLinkedinTracker: true,
-        permWorklogs: true,
-        permNotifications: true,
-        permAttendanceLogs: true,
-        permExtensionRequest: true,
-        permAdminDatabase: true,
-        permActivityApproval: true,
-        permRewardManagement: true,
-        permCheckIn: true,
-        portalNavDisabled: true,
-      },
-    }),
+    getPersonProfile(id),
     filterOptions(),
   ]);
 
@@ -102,7 +101,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
   const showAttendance = can(subject, "permAttendanceLogs") || isStaff(subject) || viewer.role === "STUDENT_ADMIN";
   const showWorklogs = can(subject, "permWorklogs") || isStaff(subject) || viewer.role === "STUDENT_ADMIN";
 
-  const [attendance, worklogs, tasks, passes, linkedin, rewards, checkIns] = await Promise.all([
+  const [attendance, worklogs, tasks, passes, linkedin, rewards, checkIns, initialRewardDetail] = await Promise.all([
     showAttendance
       ? attendanceSummary(person.id, { days: 30, joinedAt: person.createdAt })
       : Promise.resolve(null),
@@ -151,6 +150,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
         status: true,
       },
     }),
+    getStudentComplianceDetail(person.id, { preloadedUser: person }),
   ]);
 
   const mappedRewards = rewards.map((r) => ({
@@ -211,6 +211,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
       }))}
       createdAtStr={createdAtStr}
       mustChangePassword={person.mustChangePassword}
+      initialRewardDetail={initialRewardDetail}
     />
   );
 }

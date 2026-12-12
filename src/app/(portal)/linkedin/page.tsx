@@ -32,6 +32,7 @@ export default async function LinkedinTrackerPage({
         weeklyVerifiedCount={data.weeklyVerifiedCount}
         initialMyPosts={data.myPosts}
         initialOthersPosts={data.othersPosts}
+        initialHasMoreOthers={data.hasMoreOthers}
         analytics={data.analytics}
       />
     </div>

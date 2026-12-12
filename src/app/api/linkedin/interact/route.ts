@@ -26,10 +26,17 @@ const interactSchema = z.discriminatedUnion("action", [
 ]);
 
 async function getReactionSummary(postId: string, viewerId: string) {
-  const rows = await prisma.linkedinReaction.findMany({
-    where: { postId },
-    select: { userId: true, type: true },
-  });
+  const [grouped, mine] = await Promise.all([
+    prisma.linkedinReaction.groupBy({
+      by: ["type"],
+      where: { postId },
+      _count: { _all: true },
+    }),
+    prisma.linkedinReaction.findUnique({
+      where: { postId_userId: { postId, userId: viewerId } },
+      select: { type: true },
+    }),
+  ]);
 
   const byType: Record<string, number> = {
     LIKE: 0,
@@ -37,17 +44,17 @@ async function getReactionSummary(postId: string, viewerId: string) {
     INSIGHTFUL: 0,
     FIRE: 0,
   };
-  let myReaction: string | null = null;
-
-  for (const row of rows) {
-    byType[row.type] = (byType[row.type] ?? 0) + 1;
-    if (row.userId === viewerId) myReaction = row.type;
+  let total = 0;
+  for (const g of grouped) {
+    const count = g._count._all;
+    byType[g.type] = (byType[g.type] ?? 0) + count;
+    total += count;
   }
 
   return {
-    total: rows.length,
+    total,
     byType,
-    myReaction,
+    myReaction: mine?.type ?? null,
   };
 }
 

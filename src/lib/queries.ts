@@ -9,6 +9,7 @@ import {
   addDays,
   endOfMonth,
   fromDayKey,
+  isSundayDayKey,
   lastNDays,
   rangeOfDays,
   startOfMonth,
@@ -58,6 +59,25 @@ const getUserReadNotificationIds = cache(async (userId: string, key: string) => 
   return new Set(reads.map((r) => r.notificationId));
 });
 
+const getVisibleNotificationsCached = cache(
+  async (userId: string, year: string, domain: string, role: string) => {
+    const candidates = await getCachedRecentNotifications();
+    const user = { id: userId, year, domain, role };
+
+    const notifications = candidates
+      .map((n) => ({ ...n, createdAt: new Date(n.createdAt) }))
+      .filter((n) => doesUserMatchTargets(user, parseAudienceTargets(n)))
+      .slice(0, 60);
+
+    const readIds = await getUserReadNotificationIds(
+      userId,
+      notifications.map((n) => n.id).join(",")
+    );
+
+    return notifications.map((n) => ({ ...n, read: readIds.has(n.id) }));
+  }
+);
+
 /**
  * Announcements this user is allowed to see: everything addressed to ALL, plus
  * anything matching their year, domain, role, or direct user targeting (including multi-category targets).
@@ -69,19 +89,7 @@ export async function visibleNotifications(user: {
   domain: string;
   role: string;
 }) {
-  const candidates = await getCachedRecentNotifications();
-
-  const notifications = candidates
-    .map((n) => ({ ...n, createdAt: new Date(n.createdAt) }))
-    .filter((n) => doesUserMatchTargets(user, parseAudienceTargets(n)))
-    .slice(0, 60);
-
-  const readIds = await getUserReadNotificationIds(
-    user.id,
-    notifications.map((n) => n.id).join(",")
-  );
-
-  return notifications.map((n) => ({ ...n, read: readIds.has(n.id) }));
+  return getVisibleNotificationsCached(user.id, user.year, user.domain, user.role);
 }
 
 export async function unreadNotificationCount(user: {
@@ -121,27 +129,24 @@ export type AttendanceSummary = {
  * existed — otherwise a student who joined last week would show a punishing
  * percentage they had no way of earning.
  */
-export async function attendanceSummary(
-  userId: string,
+export function buildAttendanceSummaryFromRows(
+  rows: Array<{ date: string; hour: number; reason: string | null }>,
   options: { days?: number; joinedAt?: Date } = {}
-): Promise<AttendanceSummary> {
+): AttendanceSummary {
   const days = options.days ?? 30;
   const today = toDayKey();
 
   const window = lastNDays(days, today);
   const previousWindow = lastNDays(days, addDays(window[0], -1));
+  const minKey = previousWindow[0];
 
   const joinKey = options.joinedAt ? toDayKey(options.joinedAt) : window[0];
-  const trackable = (key: string) => new Date(key).getDay() !== 0 && key >= joinKey;
-
-  const rows = await prisma.attendance.findMany({
-    where: { userId, date: { gte: previousWindow[0], lte: today } },
-    select: { date: true, hour: true, reason: true },
-  });
+  const trackable = (key: string) => !isSundayDayKey(key) && key >= joinKey;
 
   const byDate = new Map<string, Set<number>>();
   let todayReason = "";
   for (const row of rows) {
+    if (row.date < minKey || row.date > today) continue;
     const set = byDate.get(row.date) ?? new Set<number>();
     set.add(row.hour);
     byDate.set(row.date, set);
@@ -194,6 +199,23 @@ export async function attendanceSummary(
       max: ATTENDANCE_HOURS.length,
     })),
   };
+}
+
+export async function attendanceSummary(
+  userId: string,
+  options: { days?: number; joinedAt?: Date } = {}
+): Promise<AttendanceSummary> {
+  const days = options.days ?? 30;
+  const today = toDayKey();
+  const window = lastNDays(days, today);
+  const previousWindow = lastNDays(days, addDays(window[0], -1));
+
+  const rows = await prisma.attendance.findMany({
+    where: { userId, date: { gte: previousWindow[0], lte: today } },
+    select: { date: true, hour: true, reason: true },
+  });
+
+  return buildAttendanceSummaryFromRows(rows, options);
 }
 
 /** Month grid for the attendance calendar. */
@@ -304,7 +326,7 @@ export async function studentDashboard(user: {
 }) {
   const today = toDayKey();
 
-  const [attendance, worklog, allOpenTasks, passes, notifications, rank] = await Promise.all([
+  const [attendance, worklog, allOpenTasks, allRelevantPasses, notifications, rank] = await Promise.all([
     attendanceSummary(user.id, { days: 30, joinedAt: user.createdAt }),
     worklogSummary(user.id),
     prisma.task.findMany({
@@ -313,9 +335,13 @@ export async function studentDashboard(user: {
       select: { id: true, title: true, status: true, priority: true, dueDate: true, points: true },
     }),
     prisma.activityPass.findMany({
-      where: { userId: user.id, date: { gte: today }, status: { not: "CANCELLED" } },
-      orderBy: { date: "asc" },
-      take: 3,
+      where: {
+        userId: user.id,
+        status: { not: "CANCELLED" },
+        OR: [{ date: { gte: today } }, { status: { in: ["BOOKED", "APPROVED"] } }],
+      },
+      orderBy: [{ date: "desc" }, { fromTime: "desc" }],
+      take: 60,
       select: { id: true, date: true, fromTime: true, toTime: true, destination: true, status: true, remark: true, passCode: true },
     }),
     visibleNotifications(user),
@@ -327,6 +353,14 @@ export async function studentDashboard(user: {
     ),
   ]);
 
+  const passes = allRelevantPasses
+    .filter((p) => p.date >= today)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 3);
+  const activePassesAll = allRelevantPasses
+    .filter((p) => p.status === "BOOKED" || p.status === "APPROVED")
+    .slice(0, 40);
+
   const tasks = allOpenTasks.slice(0, 6);
   const openTaskCount = allOpenTasks.length;
 
@@ -336,6 +370,7 @@ export async function studentDashboard(user: {
     tasks,
     openTaskCount,
     passes,
+    activePassesAll,
     notifications: notifications.slice(0, 4),
     unread: notifications.filter((n) => !n.read).length,
     rank,
@@ -611,4 +646,28 @@ export const filterOptions = unstable_cache(
   },
   ["filter-options"],
   { revalidate: 120, tags: ["roster-options"] }
+);
+
+/** Small cached staff directory used by student profile cards to resolve mentor contact details cleanly. */
+export const getCachedStaffMentorDirectory = unstable_cache(
+  async () => {
+    return prisma.user.findMany({
+      where: {
+        role: { in: ["MENTOR", "ADMIN", "SUPER_ADMIN"] },
+      },
+      select: {
+        id: true,
+        name: true,
+        rollNo: true,
+        department: true,
+        gender: true,
+        legend: true,
+        email: true,
+        mobile: true,
+        designation: true,
+      },
+    });
+  },
+  ["staff-mentor-directory"],
+  { revalidate: 300, tags: ["users"] }
 );

@@ -555,6 +555,7 @@ export function AdminSupportClient({
       {/* Ticket Drawer */}
       {activeTicket ? (
         <AdminTicketDrawer
+          key={activeTicket.id}
           ticket={activeTicket}
           staffList={staffList}
           currentUserId={currentUser.id}

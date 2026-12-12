@@ -55,20 +55,22 @@ type DetailPayload = {
 
 export function StudentRewardDetailCard({
   userId,
+  initialData,
   onAdjusted,
 }: {
   userId: string;
+  initialData?: DetailPayload | null;
   onAdjusted?: () => void;
 }) {
   const toast = useToast();
-  const [data, setData] = useState<DetailPayload | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<DetailPayload | null>(initialData ?? null);
+  const [loading, setLoading] = useState(!initialData);
   const [adjType, setAdjType] = useState<"CREDIT" | "DEDUCT">("DEDUCT");
   const [adjPoints, setAdjPoints] = useState("0.15");
   const [adjReason, setAdjReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [selectedWeek, setSelectedWeek] = useState("");
-  const [selectedMonth, setSelectedMonth] = useState("");
+  const [selectedWeek, setSelectedWeek] = useState(initialData?.weekStart ?? "");
+  const [selectedMonth, setSelectedMonth] = useState(initialData?.month ?? "");
 
   const load = async (wk = selectedWeek, mo = selectedMonth) => {
     setLoading(true);
@@ -91,6 +93,9 @@ export function StudentRewardDetailCard({
   };
 
   useEffect(() => {
+    if (initialData && initialData.user.id === userId) {
+      return;
+    }
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);

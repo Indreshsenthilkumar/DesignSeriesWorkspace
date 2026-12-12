@@ -571,6 +571,7 @@ function TaskActions({
       {task.status === "SUBMITTED" ? (
         <Link
           href={worklogHref}
+          prefetch={false}
           className={cn(
             "inline-flex h-8 items-center justify-center gap-1.5 rounded-[10px] px-3 text-[12px] font-semibold text-white transition-opacity hover:opacity-95 whitespace-nowrap",
             block && "flex-1"

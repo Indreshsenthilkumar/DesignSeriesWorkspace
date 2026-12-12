@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
@@ -81,7 +81,7 @@ export type AdminTicketDetail = {
 export function AdminTicketDrawer({
   ticket,
   staffList,
-  currentUserId,
+  currentUserId: _currentUserId,
   onClose,
   onUpdated,
 }: {
@@ -91,8 +91,13 @@ export function AdminTicketDrawer({
   onClose: () => void;
   onUpdated: () => void;
 }) {
+  void _currentUserId;
   const toast = useToast();
 
+  const [detailTicket, setDetailTicket] = useState<AdminTicketDetail>(ticket);
+  const [loadingThread, setLoadingThread] = useState(
+    !ticket.messages || ticket.messages.length === 0
+  );
   const [messageText, setMessageText] = useState("");
   const [isInternalNote, setIsInternalNote] = useState(false);
   const [sendingMessage, setSendingMessage] = useState(false);
@@ -102,27 +107,59 @@ export function AdminTicketDrawer({
   const [priority, setPriority] = useState<TicketPriority>(ticket.priority as TicketPriority);
   const [assignedToId, setAssignedToId] = useState<string>(ticket.assignedToId || "");
 
-  const categoryConfig = getCategoryMeta(ticket.category);
-  const moduleConfig = MODULES_CONFIG[ticket.module as TicketModule];
-  const isOverdue = ticket.slaDueAt && new Date(ticket.slaDueAt) < new Date() && ticket.status !== "RESOLVED" && ticket.status !== "CLOSED";
+  const activeTicket = detailTicket.id === ticket.id ? detailTicket : ticket;
+
+  const categoryConfig = getCategoryMeta(activeTicket.category);
+  const moduleConfig = MODULES_CONFIG[activeTicket.module as TicketModule];
+  const isOverdue = activeTicket.slaDueAt && new Date(activeTicket.slaDueAt) < new Date() && activeTicket.status !== "RESOLVED" && activeTicket.status !== "CLOSED";
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const latestTicketIdRef = useRef<string>(ticket.id);
+  const requestSeqRef = useRef<number>(0);
+  const loadedTicketIdRef = useRef<string | null>(
+    ticket.messages && ticket.messages.length > 0 ? ticket.id : null
+  );
+
+  const fetchFullTicket = useCallback(async (targetId = ticket.id, signal?: AbortSignal) => {
+    const reqSeq = ++requestSeqRef.current;
+    setLoadingThread(true);
+    try {
+      const res = await fetch(`/api/support/tickets/${encodeURIComponent(targetId)}`, {
+        cache: "no-store",
+        signal,
+      });
+      const json = await res.json();
+      if (
+        reqSeq === requestSeqRef.current &&
+        targetId === latestTicketIdRef.current &&
+        json.ok &&
+        json.data?.ticket
+      ) {
+        loadedTicketIdRef.current = targetId;
+        setDetailTicket(json.data.ticket as AdminTicketDetail);
+      }
+    } catch {
+      // ignore aborted/transient error and preserve current ticket state
+    } finally {
+      if (reqSeq === requestSeqRef.current && targetId === latestTicketIdRef.current) {
+        setLoadingThread(false);
+      }
+    }
+  }, [ticket.id]);
+
+  useEffect(() => {
+    latestTicketIdRef.current = ticket.id;
+    if (loadedTicketIdRef.current === ticket.id) {
+      return;
+    }
+    const controller = new AbortController();
+    void fetchFullTicket(ticket.id, controller.signal);
+    return () => controller.abort();
+  }, [ticket.id, fetchFullTicket]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [ticket.messages]);
-
-  // Auto-mark student unread messages as read when staff views the ticket
-  useEffect(() => {
-    const hasUnread = ticket.messages?.some(
-      (m) => m.senderId !== currentUserId && !m.readAt
-    );
-    if (hasUnread) {
-      fetch(`/api/support/tickets/${ticket.id}/read`, { method: "POST" })
-        .then(() => onUpdated())
-        .catch(() => {});
-    }
-  }, [ticket.id, ticket.messages, currentUserId, onUpdated]);
+  }, [activeTicket.messages]);
 
   // Send reply or internal note
   const handleSendMessage = async () => {
@@ -150,6 +187,7 @@ export function AdminTicketDrawer({
         isInternalNote ? "Internal Note Saved" : "Reply Sent to Student",
         isInternalNote ? "Visible only to staff." : "Student has been notified."
       );
+      await fetchFullTicket();
       onUpdated();
     } catch {
       toast.error("Network error");
@@ -179,6 +217,7 @@ export function AdminTicketDrawer({
       }
 
       toast.success("Ticket Updated");
+      await fetchFullTicket();
       onUpdated();
     } catch {
       toast.error("Network error");
@@ -192,12 +231,12 @@ export function AdminTicketDrawer({
       open
       onClose={onClose}
       size="xl"
-      title={`${ticket.ticketNumber} — ${ticket.subject}`}
-      description={`${categoryConfig?.label || ticket.category} · Opened by ${ticket.name} (${ticket.rollNo})`}
+      title={`${activeTicket.ticketNumber} — ${activeTicket.subject}`}
+      description={`${categoryConfig?.label || activeTicket.category} · Opened by ${activeTicket.name} (${activeTicket.rollNo})`}
       footer={
         <div className="flex w-full items-center justify-between">
           <div className="flex items-center gap-2">
-            {ticket.status !== "RESOLVED" && ticket.status !== "CLOSED" ? (
+            {activeTicket.status !== "RESOLVED" && activeTicket.status !== "CLOSED" ? (
               <Button
                 size="sm"
                 variant="success"
@@ -230,22 +269,22 @@ export function AdminTicketDrawer({
             }}
           >
             <div className="flex items-center gap-2">
-              <StatusBadge status={ticket.status} />
-              <Badge tone={PRIORITY_CONFIG[ticket.priority as TicketPriority]?.tone || "slate"}>
-                {ticket.priority} Priority
+              <StatusBadge status={activeTicket.status} />
+              <Badge tone={PRIORITY_CONFIG[activeTicket.priority as TicketPriority]?.tone || "slate"}>
+                {activeTicket.priority} Priority
               </Badge>
               {isOverdue ? (
                 <span className="font-bold text-red-700">⚠️ Overdue SLA Target</span>
-              ) : ticket.slaDueAt ? (
+              ) : activeTicket.slaDueAt ? (
                 <span className="text-[11px] text-[var(--text-faint)]">
-                  Target resolution: {formatDay(ticket.slaDueAt.slice(0, 10), "medium")}
+                  Target resolution: {formatDay(activeTicket.slaDueAt.slice(0, 10), "medium")}
                 </span>
               ) : null}
             </div>
 
             <div className="text-[11px] text-[var(--text-faint)]">
-              {ticket.firstResponseAt ? (
-                <span>First reply {relativeTime(ticket.firstResponseAt)}</span>
+              {activeTicket.firstResponseAt ? (
+                <span>First reply {relativeTime(activeTicket.firstResponseAt)}</span>
               ) : (
                 <span className="text-amber-600 font-medium">Awaiting First Response</span>
               )}
@@ -257,8 +296,11 @@ export function AdminTicketDrawer({
             className="flex max-h-[400px] flex-col gap-3 overflow-y-auto overflow-x-hidden min-w-0 rounded-[12px] border p-3.5"
             style={{ background: "var(--surface-sunken)", borderColor: "var(--line-soft)" }}
           >
-            {ticket.messages.map((msg) => {
-              const isStudentSender = msg.senderId === ticket.userId;
+            {loadingThread && activeTicket.messages.length === 0 ? (
+              <p className="py-6 text-center text-[12px] text-[var(--text-faint)]">Loading conversation…</p>
+            ) : null}
+            {activeTicket.messages.map((msg) => {
+              const isStudentSender = msg.senderId === activeTicket.userId;
               const isStaffMsg = !isStudentSender;
               const isInternal = msg.isInternalNote;
 
@@ -409,6 +451,7 @@ export function AdminTicketDrawer({
               <h4 className="font-semibold text-[13px] text-[var(--text-strong)]">Student Details</h4>
               <Link
                 href={`/console/people/${ticket.user.id}`}
+                prefetch={false}
                 target="_blank"
                 className="text-[11px] font-medium text-[var(--accent)] hover:underline"
               >
@@ -447,6 +490,7 @@ export function AdminTicketDrawer({
                 {ticket.module === "ATTENDANCE" ? (
                   <Link
                     href={`/console/attendance?search=${ticket.user.rollNo}`}
+                    prefetch={false}
                     target="_blank"
                     className="text-[11px] font-semibold text-[var(--accent)] hover:underline"
                   >
@@ -455,6 +499,7 @@ export function AdminTicketDrawer({
                 ) : ticket.module === "WORKLOG" ? (
                   <Link
                     href={`/console/worklogs?search=${ticket.user.rollNo}`}
+                    prefetch={false}
                     target="_blank"
                     className="text-[11px] font-semibold text-[var(--accent)] hover:underline"
                   >
@@ -544,23 +589,23 @@ export function AdminTicketDrawer({
             </div>
           </div>
 
-          {/* Satisfaction Rating if resolved */}
-          {ticket.rating ? (
-            <div
-              className="rounded-[10px] border p-3 text-[12px]"
-              style={{ background: "var(--surface-sunken)", borderColor: "var(--line-soft)" }}
-            >
-              <p className="font-semibold text-emerald-800">Student Satisfaction</p>
-              <div className="mt-1 flex items-center gap-1 text-amber-500">
-                {"★".repeat(ticket.rating)}
-                {"☆".repeat(5 - ticket.rating)}
-                <span className="ml-1 text-[11px] text-[var(--text-muted)]">({ticket.rating}/5)</span>
-              </div>
-              {ticket.feedback ? (
-                <p className="mt-1 text-[11.5px] text-[var(--text-default)] italic">"{ticket.feedback}"</p>
-              ) : null}
-            </div>
+      {/* Satisfaction Rating if resolved */}
+      {activeTicket.rating ? (
+        <div
+          className="rounded-[10px] border p-3 text-[12px]"
+          style={{ background: "var(--surface-sunken)", borderColor: "var(--line-soft)" }}
+        >
+          <p className="font-semibold text-emerald-800">Student Satisfaction</p>
+          <div className="mt-1 flex items-center gap-1 text-amber-500">
+            {"★".repeat(activeTicket.rating)}
+            {"☆".repeat(5 - activeTicket.rating)}
+            <span className="ml-1 text-[11px] text-[var(--text-muted)]">({activeTicket.rating}/5)</span>
+          </div>
+          {activeTicket.feedback ? (
+            <p className="mt-1 text-[11.5px] text-[var(--text-default)] italic">"{activeTicket.feedback}"</p>
           ) : null}
+        </div>
+      ) : null}
         </div>
       </div>
     </Modal>

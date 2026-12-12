@@ -128,7 +128,7 @@ export const getPortalBadgeSnapshot = cache(
           (SELECT COUNT(*)::int FROM "ActivityPass" p, th WHERE p."userId" = ${userId} AND p.status IN ('APPROVED', 'REJECTED') AND p."updatedAt" > th.passes_th) AS unread_my_passes,
           (SELECT COUNT(*)::int FROM "LinkedinPost" lp WHERE lp."userId" = ${userId} AND lp.verified = false AND lp."reviewStatus" = 'FLAGGED') AS flagged_linkedin_posts,
           (SELECT COUNT(*)::int FROM "TicketMessage" tm INNER JOIN "SupportTicket" st ON st.id = tm."ticketId" WHERE st."userId" = ${userId} AND tm."senderId" <> ${userId} AND tm."isInternalNote" = false AND tm."readAt" IS NULL) AS unread_support_messages,
-          (SELECT COUNT(*)::int FROM "SupportTicket" st WHERE st."userId" = ${userId} AND st.status <> 'CLOSED') AS open_student_ticket_count,
+          (SELECT COUNT(*)::int FROM "SupportTicket" st WHERE st."userId" = ${userId} AND st.status NOT IN ('RESOLVED', 'CLOSED')) AS open_student_ticket_count,
           th.console_leaves_viewed,
           th.console_tasks_viewed,
           th.console_worklogs_viewed,

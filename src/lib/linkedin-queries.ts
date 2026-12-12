@@ -1,4 +1,5 @@
 import "server-only";
+import { Prisma } from "@prisma/client";
 
 import { ROLE_LABEL, type Role } from "./constants";
 import { addDays, toDayKey } from "./dates";
@@ -266,38 +267,190 @@ async function fetchRawPosts(where: Record<string, unknown>, take = 200) {
   });
 }
 
-export async function getUserLinkedinTrackerData(userId: string, weekAnchor?: string) {
-  const week = getSundayWeekWindow(weekAnchor || toDayKey());
+const PEER_FEED_INITIAL_TAKE = 40;
 
-  const [myRaw, othersRaw, weekPosts] = await Promise.all([
-    fetchRawPosts({ userId }, 150),
-    fetchRawPosts({ userId: { not: userId } }, 150),
-    prisma.linkedinPost.findMany({
-      where: { postedOn: { gte: week.sunday, lte: week.saturday } },
-      select: { userId: true, verified: true, reviewStatus: true },
+async function fetchPeerFeedRows(
+  viewerId: string,
+  take: number,
+  skip = 0,
+  weekWindow?: ReturnType<typeof getSundayWeekWindow>
+): Promise<{ items: FeedPostItem[]; hasMore: boolean; weeklyCountsByUser: Map<string, number> }> {
+  const rows = await prisma.linkedinPost.findMany({
+    where: { userId: { not: viewerId } },
+    orderBy: [{ postedOn: "desc" }, { createdAt: "desc" }],
+    skip,
+    take: take + 1,
+    select: {
+      id: true,
+      userId: true,
+      url: true,
+      embedUrl: true,
+      caption: true,
+      postedOn: true,
+      verified: true,
+      reviewStatus: true,
+      adminRemark: true,
+      reviewedAt: true,
+      createdAt: true,
+      user: postSelect.user,
+      reviewer: postSelect.reviewer,
+      views: {
+        where: { userId: viewerId },
+        select: { userId: true },
+        take: 1,
+      },
+      portalReactions: {
+        where: { userId: viewerId },
+        select: { type: true },
+        take: 1,
+      },
+      portalComments: postSelect.portalComments,
+    },
+  });
+
+  const hasMore = rows.length > take;
+  const pageRows = hasMore ? rows.slice(0, take) : rows;
+  const postIds = pageRows.map((r) => r.id);
+
+  if (postIds.length === 0) {
+    return { items: [], hasMore: false, weeklyCountsByUser: new Map() };
+  }
+
+  const week = weekWindow ?? getSundayWeekWindow(toDayKey());
+  const authorIds = Array.from(new Set(pageRows.map((r) => r.userId)));
+
+  const [peerViewRows, reactionGroups, authorWeekGroups] = await Promise.all([
+    prisma.$queryRaw<Array<{ postId: string; cnt: number }>>`
+      SELECT v."postId", COUNT(*)::int AS cnt
+      FROM "LinkedinPostView" v
+      INNER JOIN "LinkedinPost" p ON p.id = v."postId"
+      WHERE v."postId" IN (${Prisma.join(postIds)})
+        AND v."userId" <> p."userId"
+      GROUP BY v."postId"
+    `,
+    prisma.linkedinReaction.groupBy({
+      by: ["postId", "type"],
+      where: { postId: { in: postIds } },
+      _count: { _all: true },
+    }),
+    prisma.linkedinPost.groupBy({
+      by: ["userId"],
+      where: {
+        userId: { in: authorIds },
+        postedOn: { gte: week.sunday, lte: week.saturday },
+      },
+      _count: { _all: true },
     }),
   ]);
 
-  const weeklyCountsByUser = new Map<string, number>();
+  const viewCountMap = new Map(peerViewRows.map((v) => [v.postId, Number(v.cnt)]));
+  const reactionMap = new Map<string, { total: number; byType: Record<string, number> }>();
+  for (const g of reactionGroups) {
+    const cur = reactionMap.get(g.postId) ?? {
+      total: 0,
+      byType: { LIKE: 0, CELEBRATE: 0, INSIGHTFUL: 0, FIRE: 0 },
+    };
+    const count = g._count._all;
+    cur.byType[g.type] = (cur.byType[g.type] ?? 0) + count;
+    cur.total += count;
+    reactionMap.set(g.postId, cur);
+  }
+  const weeklyCountsByUser = new Map(authorWeekGroups.map((w) => [w.userId, w._count._all]));
+
+  const items: FeedPostItem[] = pageRows.map((row) => {
+    const reactSummary = reactionMap.get(row.id) ?? {
+      total: 0,
+      byType: { LIKE: 0, CELEBRATE: 0, INSIGHTFUL: 0, FIRE: 0 },
+    };
+    const parsedFallback = row.embedUrl ? null : parseEmbedSubmission(row.url);
+    const resolvedEmbedUrl = row.embedUrl || parsedFallback?.embedUrl || row.url;
+    const resolvedStatus = row.verified ? "APPROVED" : row.reviewStatus || "PENDING";
+
+    return {
+      id: row.id,
+      userId: row.userId,
+      url: row.url,
+      embedUrl: resolvedEmbedUrl,
+      caption: row.caption,
+      postedOn: row.postedOn,
+      verified: row.verified,
+      reviewStatus: resolvedStatus,
+      adminRemark: row.adminRemark || "",
+      reviewerName: row.reviewer?.name ?? null,
+      reviewedAt: row.reviewedAt?.toISOString() ?? null,
+      createdAt: row.createdAt.toISOString(),
+      author: row.user,
+      authorWeeklyCount: weeklyCountsByUser.get(row.userId) ?? 0,
+      seenByMe: row.views.length > 0,
+      viewCount: viewCountMap.get(row.id) ?? 0,
+      reactions: {
+        total: reactSummary.total,
+        byType: reactSummary.byType,
+        myReaction: row.portalReactions[0]?.type ?? null,
+      },
+      comments: row.portalComments.map((c) => ({
+        id: c.id,
+        body: c.body,
+        createdAt: c.createdAt.toISOString(),
+        author: {
+          id: c.user.id,
+          name: c.user.name,
+          rollNo: c.user.rollNo,
+          role: c.user.role,
+        },
+      })),
+    };
+  });
+
+  return { items, hasMore, weeklyCountsByUser };
+}
+
+export async function getPeerLinkedinFeedBatch(
+  viewerId: string,
+  skip = 0,
+  take = PEER_FEED_INITIAL_TAKE,
+  weekAnchor?: string
+) {
+  const week = getSundayWeekWindow(weekAnchor || toDayKey());
+  const { items, hasMore } = await fetchPeerFeedRows(viewerId, take, skip, week);
+  items.sort((a, b) => {
+    if (a.seenByMe !== b.seenByMe) return a.seenByMe ? 1 : -1;
+    const cmpDate = b.postedOn.localeCompare(a.postedOn);
+    if (cmpDate !== 0) return cmpDate;
+    return b.createdAt.localeCompare(a.createdAt);
+  });
+  return { items, hasMore };
+}
+
+export async function getUserLinkedinTrackerData(userId: string, weekAnchor?: string) {
+  const week = getSundayWeekWindow(weekAnchor || toDayKey());
+
+  const [myRaw, peerFeed, myWeekPosts] = await Promise.all([
+    fetchRawPosts({ userId }, 150),
+    fetchPeerFeedRows(userId, PEER_FEED_INITIAL_TAKE, 0, week),
+    prisma.linkedinPost.findMany({
+      where: { userId, postedOn: { gte: week.sunday, lte: week.saturday } },
+      select: { verified: true, reviewStatus: true },
+    }),
+  ]);
+
+  const weeklyCountsByUser = new Map(peerFeed.weeklyCountsByUser);
+  weeklyCountsByUser.set(userId, myWeekPosts.length);
+
   let myWeeklyCount = 0;
   let myWeeklyVerified = 0;
 
-  for (const wp of weekPosts) {
-    weeklyCountsByUser.set(wp.userId, (weeklyCountsByUser.get(wp.userId) ?? 0) + 1);
-    if (wp.userId === userId) {
-      myWeeklyCount += 1;
-      if (wp.verified || wp.reviewStatus === "APPROVED") myWeeklyVerified += 1;
-    }
+  for (const wp of myWeekPosts) {
+    myWeeklyCount += 1;
+    if (wp.verified || wp.reviewStatus === "APPROVED") myWeeklyVerified += 1;
   }
 
-  const othersPosts = othersRaw
-    .map((r) => hydratePost(r, userId, weeklyCountsByUser))
-    .sort((a, b) => {
-      if (a.seenByMe !== b.seenByMe) return a.seenByMe ? 1 : -1;
-      const cmpDate = b.postedOn.localeCompare(a.postedOn);
-      if (cmpDate !== 0) return cmpDate;
-      return b.createdAt.localeCompare(a.createdAt);
-    });
+  const othersPosts = [...peerFeed.items].sort((a, b) => {
+    if (a.seenByMe !== b.seenByMe) return a.seenByMe ? 1 : -1;
+    const cmpDate = b.postedOn.localeCompare(a.postedOn);
+    if (cmpDate !== 0) return cmpDate;
+    return b.createdAt.localeCompare(a.createdAt);
+  });
 
   return {
     week,
@@ -306,6 +459,7 @@ export async function getUserLinkedinTrackerData(userId: string, weekAnchor?: st
     weeklyVerifiedCount: myWeeklyVerified,
     myPosts: myRaw.map((r) => hydratePost(r, userId, weeklyCountsByUser)),
     othersPosts,
+    hasMoreOthers: peerFeed.hasMore,
     analytics: buildDemographics(myRaw, userId),
   };
 }

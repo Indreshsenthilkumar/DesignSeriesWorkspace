@@ -4,6 +4,7 @@ import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiPermission, requireApiUser } from "@/lib/auth";
 import { toDayKey } from "@/lib/dates";
 import { parseEmbedSubmission } from "@/lib/linkedin";
+import { getPeerLinkedinFeedBatch } from "@/lib/linkedin-queries";
 import { prisma } from "@/lib/prisma";
 import { markUserRewardDirtyOp } from "@/lib/rewards-engine";
 
@@ -13,8 +14,16 @@ const submitSchema = z.object({
   postedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
 
-export const GET = handler(async () => {
+export const GET = handler(async (request: Request) => {
   const user = await requireApiUser();
+  const { searchParams } = new URL(request.url);
+  if (searchParams.get("feed") === "1") {
+    const skip = Math.max(0, Number(searchParams.get("skip") || "0") || 0);
+    const take = Math.min(60, Math.max(10, Number(searchParams.get("take") || "40") || 40));
+    const week = searchParams.get("week")?.trim() || undefined;
+    const batch = await getPeerLinkedinFeedBatch(user.id, skip, take, week);
+    return ok(batch);
+  }
   const posts = await prisma.linkedinPost.findMany({
     where: { userId: user.id },
     orderBy: [{ postedOn: "desc" }, { createdAt: "desc" }],

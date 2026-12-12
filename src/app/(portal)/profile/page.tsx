@@ -10,8 +10,7 @@ import { ProgressRing } from "@/components/ui/Progress";
 import { requirePortalModule } from "@/lib/auth";
 import { formatRewardPercent, ROLE_LABEL, type Role } from "@/lib/constants";
 import { isPortalModuleEnabled } from "@/lib/nav";
-import { prisma } from "@/lib/prisma";
-import { attendanceSummary, leaderboardRank } from "@/lib/queries";
+import { attendanceSummary, getCachedStaffMentorDirectory, leaderboardRank } from "@/lib/queries";
 import { matchesMentor } from "@/lib/leaves";
 import { getExportSummary, listUserExportJobs } from "@/lib/user-export";
 import { cn, titleCase } from "@/lib/utils";
@@ -25,13 +24,21 @@ export const dynamic = "force-dynamic";
 export default async function ProfilePage() {
   const user = await requirePortalModule("/profile");
 
-  const [attendance, rank, exportSummary, exportJobs] = await Promise.all([
+  const isStudentOrAdmin =
+    user.role === "STUDENT" ||
+    user.role === "STUDENT_ADMIN" ||
+    user.role === "ADMIN" ||
+    user.role === "SUPER_ADMIN";
+
+  const needsMentorDirectory = Boolean(isStudentOrAdmin && user.mentorName && user.mentorName.trim());
+
+  const [attendance, rank, exportSummary, exportJobs, potentialMentors] = await Promise.all([
     attendanceSummary(user.id, { days: 30, joinedAt: user.createdAt }),
     leaderboardRank(user.id),
-    getExportSummary(user.id),
+    getExportSummary(user.id, user),
     listUserExportJobs(user.id),
+    needsMentorDirectory ? getCachedStaffMentorDirectory() : Promise.resolve([]),
   ]);
-
 
   let academicMentor: {
     name: string;
@@ -44,31 +51,8 @@ export default async function ProfilePage() {
     designation: string;
   } | null = null;
 
-  const isStudentOrAdmin =
-    user.role === "STUDENT" ||
-    user.role === "STUDENT_ADMIN" ||
-    user.role === "ADMIN" ||
-    user.role === "SUPER_ADMIN";
-
-  if (isStudentOrAdmin && user.mentorName && user.mentorName.trim()) {
+  if (needsMentorDirectory) {
     const rawMentorName = user.mentorName.trim();
-    const potentialMentors = await prisma.user.findMany({
-      where: {
-        role: { in: ["MENTOR", "ADMIN", "SUPER_ADMIN"] },
-      },
-      select: {
-        id: true,
-        name: true,
-        rollNo: true,
-        department: true,
-        gender: true,
-        legend: true,
-        email: true,
-        mobile: true,
-        designation: true,
-      },
-    });
-
     const found = potentialMentors.find(
       (m) =>
         m.name.toLowerCase() === rawMentorName.toLowerCase() ||
@@ -201,6 +185,7 @@ export default async function ProfilePage() {
                   {showRewards ? (
                     <Link
                       href="/rewards"
+                      prefetch={false}
                       className="group flex flex-col justify-between rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-2.5 transition-all hover:border-[var(--color-brand-blue)] hover:shadow-xs active:scale-95"
                       title="View points history & score breakdown"
                     >
@@ -219,6 +204,7 @@ export default async function ProfilePage() {
                   {showLeaderboard ? (
                     <Link
                       href="/leaderboard"
+                      prefetch={false}
                       className="group flex flex-col justify-between rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-2.5 transition-all hover:border-[var(--color-brand-blue)] hover:shadow-xs active:scale-95"
                       title="View cohort rankings"
                     >
@@ -237,6 +223,7 @@ export default async function ProfilePage() {
                   {showNotes ? (
                     <Link
                       href="/notes"
+                      prefetch={false}
                       className="group flex flex-col justify-between rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-2.5 transition-all hover:border-[var(--color-brand-blue)] hover:shadow-xs active:scale-95"
                       title="Open private scratchpad"
                     >

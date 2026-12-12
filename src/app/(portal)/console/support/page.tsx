@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { after } from "next/server";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { requireUser } from "@/lib/auth";
@@ -23,7 +24,9 @@ export default async function ConsoleSupportPage() {
     throw new Error("You do not have permission to access the Support Operations Console.");
   }
 
-  await markSectionViewed(user.id, "console_support");
+  after(async () => {
+    await markSectionViewed(user.id, "console_support");
+  });
 
   const [tickets, staffList] = await Promise.all([
     prisma.supportTicket.findMany({
@@ -43,12 +46,6 @@ export default async function ConsoleSupportPage() {
           },
         },
         assignedTo: { select: { id: true, name: true, role: true, email: true } },
-        messages: {
-          orderBy: { createdAt: "asc" },
-        },
-        activities: {
-          orderBy: { createdAt: "desc" },
-        },
       },
       take: 200,
     }),
@@ -63,7 +60,6 @@ export default async function ConsoleSupportPage() {
   ]);
 
   const total = tickets.length;
-  const newCount = tickets.filter((t) => t.status === "NEW").length;
   const inProgress = tickets.filter((t) => t.status === "IN_PROGRESS" || t.status === "ASSIGNED").length;
   const waitingStudent = tickets.filter((t) => t.status === "WAITING_STUDENT").length;
   const resolved = tickets.filter((t) => t.status === "RESOLVED").length;
@@ -82,16 +78,8 @@ export default async function ConsoleSupportPage() {
     closedAt: t.closedAt?.toISOString() ?? null,
     reopenedAt: t.reopenedAt?.toISOString() ?? null,
     feedbackAt: t.feedbackAt?.toISOString() ?? null,
-    messages: t.messages.map((m) => ({
-      ...m,
-      createdAt: m.createdAt.toISOString(),
-      editedAt: m.editedAt?.toISOString() ?? null,
-      readAt: m.readAt?.toISOString() ?? null,
-    })),
-    activities: t.activities.map((a) => ({
-      ...a,
-      createdAt: a.createdAt.toISOString(),
-    })),
+    messages: [],
+    activities: [],
   }));
 
   return (

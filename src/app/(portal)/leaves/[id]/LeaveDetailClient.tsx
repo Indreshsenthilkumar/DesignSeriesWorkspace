@@ -130,6 +130,7 @@ export function LeaveDetailClient({
       <div className="flex items-center justify-between gap-3">
         <Link
           href={isStaff ? "/console/leaves" : "/leaves"}
+          prefetch={false}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-strong)] transition-colors"
         >
           <Icon name="chevron-left" className="h-4 w-4" />

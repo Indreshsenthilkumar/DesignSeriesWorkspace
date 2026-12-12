@@ -20,7 +20,9 @@ export const dynamic = "force-dynamic";
 
 export default async function LeaderboardPage() {
   const user = await requirePortalModule("/leaderboard");
-  await syncUserRewardsIfDirty(user.id).catch(() => {});
+  if (user.rewardDirty) {
+    await syncUserRewardsIfDirty(user.id).catch(() => {});
+  }
 
   const [rows, rank, myLedger, policy] = await Promise.all([
     leaderboard(60, user.year),

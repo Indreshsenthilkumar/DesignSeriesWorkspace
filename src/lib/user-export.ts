@@ -206,14 +206,30 @@ function redactUnsafeFields(obj: unknown): unknown {
   return obj;
 }
 
-export async function getExportSummary(userId: string) {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      id: true, name: true, rollNo: true, email: true, role: true, year: true, domain: true,
-      createdAt: true, lastLoginAt: true, rewardPoints: true,
-    },
-  });
+export async function getExportSummary(
+  userId: string,
+  preloadedUser?: {
+    id: string;
+    name: string;
+    rollNo: string;
+    email: string;
+    role: string;
+    year: string;
+    domain: string;
+    createdAt: Date;
+    lastLoginAt: Date | null;
+    rewardPoints: number;
+  }
+) {
+  const user =
+    preloadedUser ??
+    (await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true, name: true, rollNo: true, email: true, role: true, year: true, domain: true,
+        createdAt: true, lastLoginAt: true, rewardPoints: true,
+      },
+    }));
   if (!user) throw new Error("User not found");
 
   const [rawCounts, notifList, directAuditCount] = await Promise.all([

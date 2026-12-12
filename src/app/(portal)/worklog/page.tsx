@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
+import { after } from "next/server";
 
 import { PageHeader } from "@/components/shell/PageHeader";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { WORKLOG_CUTOFF_MINUTES } from "@/lib/constants";
 import { requirePortalModule } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { worklogSummary } from "@/lib/queries";
-import { minutesSinceMidnight, startOfWeek, toDayKey } from "@/lib/dates";
+import { minutesSinceMidnight, startOfMonth, startOfWeek, toDayKey } from "@/lib/dates";
 import { markSectionViewed } from "@/lib/badge-tracking";
 
 import { WorklogClient, type WorklogRow } from "./WorklogClient";
@@ -20,8 +20,12 @@ export default async function WorklogPage({
   searchParams?: Promise<{ write?: string; taskId?: string; date?: string }>;
 }) {
   const user = await requirePortalModule("/worklog");
-  await markSectionViewed(user.id, "worklog");
+  after(async () => {
+    await markSectionViewed(user.id, "worklog");
+  });
   const today = toDayKey();
+  const weekStart = startOfWeek(today);
+  const monthStart = startOfMonth(today);
   const sp = (await searchParams) ?? {};
   const rawDate = typeof sp.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : null;
   const initialAction =
@@ -33,14 +37,14 @@ export default async function WorklogPage({
         }
       : undefined;
 
-  const [summary, openTasks, reviewed, extensionRows, allRecentLogs] = await Promise.all([
-    worklogSummary(user.id),
+  const [openTasks, reviewed, flaggedCount, extensionRows, allRecentLogs] = await Promise.all([
     prisma.task.findMany({
       where: { assigneeId: user.id, status: { notIn: ["DONE"] } },
       select: { id: true, title: true },
       orderBy: { createdAt: "desc" },
     }),
     prisma.worklog.count({ where: { userId: user.id, status: "REVIEWED" } }),
+    prisma.worklog.count({ where: { userId: user.id, status: "FLAGGED" } }),
     prisma.extensionRequest.findMany({
       where: { userId: user.id, type: "WORKLOG" },
       orderBy: { date: "desc" },
@@ -53,6 +57,16 @@ export default async function WorklogPage({
       include: { task: { select: { id: true, title: true } } },
     }),
   ]);
+
+  let thisWeek = 0;
+  let thisMonth = 0;
+  for (const row of allRecentLogs) {
+    if (row.date <= today) {
+      if (row.date >= weekStart) thisWeek += 1;
+      if (row.date >= monthStart) thisMonth += 1;
+    }
+  }
+  const summary = { thisWeek, thisMonth, flagged: flaggedCount };
 
   const extensions = Object.fromEntries(extensionRows.map((row) => [row.date, row.status]));
   const todayClosed = minutesSinceMidnight() > WORKLOG_CUTOFF_MINUTES;
@@ -75,7 +89,6 @@ export default async function WorklogPage({
 
   // Six working days a week (Mon–Sat), so that is the weekly target.
   const weekTarget = 6;
-  const weekStart = startOfWeek(today);
 
   return (
     <div>

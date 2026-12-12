@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { after } from "next/server";
 
 import { PageHeader } from "@/components/shell/PageHeader";
 import { requirePortalModule } from "@/lib/auth";
@@ -14,7 +15,9 @@ export default async function AnnouncementsPage() {
   const user = await requirePortalModule("/announcements");
   const items = await visibleNotifications(user);
 
-  await markSectionViewed(user.id, "announcements");
+  after(async () => {
+    await markSectionViewed(user.id, "announcements");
+  });
 
   const rows: AnnouncementRow[] = items.map((item) => ({
     id: item.id,

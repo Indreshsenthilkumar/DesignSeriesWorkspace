@@ -105,6 +105,11 @@ type AdminData = {
   policy: Policy;
   availableYears?: string[];
   scheduledHolidays: ScheduledHoliday[];
+  syncStatus?: {
+    pendingCount: number;
+    syncedInRequest: number;
+    isFullySynced: boolean;
+  };
   summary: {
     totalStudents: number;
     averageScore: number;
@@ -153,6 +158,18 @@ export function AdminRewardsClient({
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportYear, setExportYear] = useState("ALL");
   const [exportType, setExportType] = useState<"summary" | "ledger">("summary");
+  const [syncingPending, setSyncingPending] = useState(false);
+
+  const handleSyncPendingBatch = async () => {
+    if (syncingPending || recalculating) return;
+    setSyncingPending(true);
+    try {
+      await refreshData();
+      toast.success("Pending reward batch synchronized");
+    } finally {
+      setSyncingPending(false);
+    }
+  };
   const [detailUserId, setDetailUserId] = useState<string | null>(null);
 
   // Student roster filters
@@ -759,6 +776,32 @@ export function AdminRewardsClient({
           </div>
         }
       />
+
+      {/* Pending Sync Warning Banner (shown only when >25 students were dirty concurrently) */}
+      {data.syncStatus && !data.syncStatus.isFullySynced ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50/90 px-4 py-3 text-[13px] text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/35 dark:text-amber-200"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Icon name="clock" className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>
+              <strong>{data.syncStatus.pendingCount}</strong> student reward{" "}
+              {data.syncStatus.pendingCount === 1 ? "ledger is" : "ledgers are"} still queued for synchronization.
+              Displayed averages and totals include unsynced balances until synced.
+            </span>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            icon="refresh"
+            loading={syncingPending}
+            onClick={() => void handleSyncPendingBatch()}
+          >
+            Sync Next Batch
+          </Button>
+        </div>
+      ) : null}
 
       {/* Metric Strip */}
       <StatGrid>

@@ -55,6 +55,30 @@ export function AppShell({
   const pathname = usePathname();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [badgeOverrides, setBadgeOverrides] = useState<NavBadges | null>(null);
+
+  useEffect(() => {
+    setBadgeOverrides(null);
+  }, [badges]);
+
+  useEffect(() => {
+    const onBadgeUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<{ href?: string; delta?: number; value?: number }>).detail;
+      const href = detail?.href;
+      if (!href) return;
+      setBadgeOverrides((prev) => {
+        const base = prev ?? badges;
+        const current = base[href] ?? 0;
+        const nextVal =
+          typeof detail.value === "number"
+            ? Math.max(0, detail.value)
+            : Math.max(0, current + (detail.delta ?? 0));
+        return { ...base, [href]: nextVal };
+      });
+    };
+    window.addEventListener("ds:badge-update", onBadgeUpdate);
+    return () => window.removeEventListener("ds:badge-update", onBadgeUpdate);
+  }, [badges]);
 
   const allNav = [...studentNav, ...consoleNav];
   const canSearchPeople = consoleNav.length > 0;
@@ -84,12 +108,12 @@ export function AppShell({
   }, [drawerOpen]);
 
   const activeBadges = useMemo(() => {
-    const next = { ...badges };
+    const next = { ...(badgeOverrides ?? badges) };
     if (pathname.startsWith("/announcements")) next["/announcements"] = 0;
     if (pathname.startsWith("/support")) next["/support"] = 0;
     if (pathname.startsWith("/console/support")) next["/console/support"] = 0;
     return next;
-  }, [badges, pathname]);
+  }, [badges, badgeOverrides, pathname]);
 
   const primary = (
     studentNav.length > 0
@@ -443,6 +467,7 @@ function MobileTabBar({
             <Link
               key={item.href}
               href={item.href}
+              prefetch={false}
               aria-current={active ? "page" : undefined}
               className="relative flex h-[58px] flex-col items-center justify-center gap-1"
               style={{ color: active ? "var(--accent)" : "var(--text-faint)" }}

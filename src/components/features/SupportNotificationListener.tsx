@@ -111,18 +111,44 @@ export function SupportNotificationListener({
     if (isStaff || !hasOpenTickets) return;
 
     let mounted = true;
-    let lastAttemptMs = Date.now();
+    const CROSS_TAB_KEY = "ds_support_live_check_ts";
     // Keep Vercel serverless invocations minimal: poll only while the tab is visible,
-    // and never faster than once every 5 minutes (plus a 60s debounced check on tab focus).
+    // coordinate across browser tabs via localStorage, and enforce a 5-minute cooldown
+    // for both interval ticks and tab-focus events.
     const POLL_INTERVAL_MS = 5 * 60 * 1000;
-    const MIN_FOCUS_GAP_MS = 60 * 1000;
+    const MIN_FOCUS_GAP_MS = 5 * 60 * 1000;
+    let lastAttemptMs = Date.now();
+
+    const readSharedLastCheckMs = (): number => {
+      try {
+        const raw = window.localStorage.getItem(CROSS_TAB_KEY);
+        const parsed = raw ? Number(raw) : 0;
+        return Number.isFinite(parsed) ? parsed : 0;
+      } catch {
+        return 0;
+      }
+    };
+
+    const writeSharedLastCheckMs = (ms: number) => {
+      try {
+        window.localStorage.setItem(CROSS_TAB_KEY, String(ms));
+      } catch {
+        // Ignore storage errors in restricted/private contexts
+      }
+    };
 
     // Check for new replies from mentors
     const checkLiveReplies = async () => {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") {
         return;
       }
-      lastAttemptMs = Date.now();
+      const nowMs = Date.now();
+      const latestCheckMs = Math.max(lastAttemptMs, readSharedLastCheckMs());
+      if (nowMs - latestCheckMs < MIN_FOCUS_GAP_MS - 10_000) {
+        return;
+      }
+      lastAttemptMs = nowMs;
+      writeSharedLastCheckMs(nowMs);
       try {
         const sinceParam = encodeURIComponent(lastCheckedRef.current);
         const res = await fetch(`/api/support/live-check?since=${sinceParam}`, {
@@ -195,7 +221,8 @@ export function SupportNotificationListener({
     };
 
     const onVisibilityChange = () => {
-      if (document.visibilityState === "visible" && Date.now() - lastAttemptMs >= MIN_FOCUS_GAP_MS) {
+      const latestCheckMs = Math.max(lastAttemptMs, readSharedLastCheckMs());
+      if (document.visibilityState === "visible" && Date.now() - latestCheckMs >= MIN_FOCUS_GAP_MS) {
         void checkLiveReplies();
       }
     };

@@ -76,8 +76,16 @@ export function addDays(key: string, days: number): string {
   return toDayKey(date);
 }
 
+export function isSundayDayKey(key: string): boolean {
+  const [y, m, d] = key.split("-").map(Number);
+  if (!y || !m || !d) return false;
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 0;
+}
+
 export function isWeekend(key: string): boolean {
-  const day = fromDayKey(key).getDay();
+  const [y, m, d] = key.split("-").map(Number);
+  if (!y || !m || !d) return false;
+  const day = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   return day === 0 || day === 6;
 }
 

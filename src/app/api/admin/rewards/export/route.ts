@@ -1,6 +1,11 @@
 import { fail, handler } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
+import { calculateUserRewardScore, ensureDefaultPolicyAndRules } from "@/lib/rewards-engine";
 import { requireRewardAdmin } from "../route";
+
+const EXPORT_SYNC_BATCH_SIZE = 15;
+const EXPORT_SYNC_MAX_BATCHES = 12;
+const EXPORT_SYNC_TIME_BUDGET_MS = 20_000;
 
 export const GET = handler(async (request: Request) => {
   try {
@@ -13,6 +18,69 @@ export const GET = handler(async (request: Request) => {
   const { searchParams } = new URL(request.url);
   const type = searchParams.get("type") || "summary"; // "summary" | "ledger"
   const year = searchParams.get("year")?.trim() || "ALL";
+
+  // Synchronize ALL dirty students in the exported scope cleanly in bounded batches.
+  // If any user fails or budget is reached before full sync, fail explicitly instead of exporting stale CSV.
+  const whereDirty = {
+    role: { in: ["STUDENT", "STUDENT_ADMIN"] },
+    systemStatus: "ACTIVE",
+    rewardPointsEnabled: true,
+    rewardDirty: true,
+    ...(year !== "ALL" ? { year } : {}),
+  };
+
+  const policy = await ensureDefaultPolicyAndRules();
+  const attemptedIds = new Set<string>();
+  const startedAt = Date.now();
+  let syncError: string | null = null;
+
+  for (let batch = 0; batch < EXPORT_SYNC_MAX_BATCHES; batch++) {
+    if (Date.now() - startedAt > EXPORT_SYNC_TIME_BUDGET_MS) {
+      break;
+    }
+
+    const dirtyStudents = await prisma.user.findMany({
+      where: {
+        ...whereDirty,
+        ...(attemptedIds.size > 0 ? { id: { notIn: Array.from(attemptedIds) } } : {}),
+      },
+      orderBy: [{ rewardVersion: "desc" }, { id: "asc" }],
+      select: { id: true },
+      take: EXPORT_SYNC_BATCH_SIZE,
+    });
+
+    if (dirtyStudents.length === 0) {
+      break;
+    }
+
+    for (const s of dirtyStudents) {
+      attemptedIds.add(s.id);
+    }
+
+    for (let i = 0; i < dirtyStudents.length; i += 5) {
+      await Promise.all(
+        dirtyStudents.slice(i, i + 5).map(async (s) => {
+          try {
+            await calculateUserRewardScore(s.id, { persist: true, policy });
+          } catch (err) {
+            syncError = err instanceof Error ? err.message : "Failed to synchronize student reward ledger";
+          }
+        })
+      );
+    }
+
+    if (syncError) {
+      break;
+    }
+  }
+
+  const remainingDirty = await prisma.user.count({ where: whereDirty });
+  if (syncError || remainingDirty > 0) {
+    return fail(
+      `Export aborted: ${remainingDirty} student reward record(s) still require synchronization${syncError ? ` (${syncError})` : ""}. Please retry or run Recalculate All first.`,
+      409
+    );
+  }
 
   if (type === "ledger") {
     const transactions = await prisma.rewardTransaction.findMany({

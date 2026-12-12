@@ -53,6 +53,7 @@ export default async function LeaveDetailPage({
           </p>
           <Link
             href="/leaves"
+            prefetch={false}
             className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-brand-blue)] px-4 py-2 text-xs font-semibold text-white"
           >
             Go to My Leaves
@@ -84,6 +85,7 @@ export default async function LeaveDetailPage({
           </p>
           <Link
             href="/leaves"
+            prefetch={false}
             className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-brand-blue)] px-4 py-2 text-xs font-semibold text-white"
           >
             Go to My Leaves
@@ -105,6 +107,7 @@ export default async function LeaveDetailPage({
             </p>
             <Link
               href="/console/leaves"
+              prefetch={false}
               className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-brand-blue)] px-4 py-2 text-xs font-semibold text-white"
             >
               Back to Leave Requests

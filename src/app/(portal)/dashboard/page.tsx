@@ -25,9 +25,9 @@ import { formatDurationMinutes, formatIstTime } from "@/lib/checkin";
 import {
   endOfSundayWeek,
   formatDay,
-  fromDayKey,
   greeting,
   isDayWithinRange,
+  isSundayDayKey,
   minutesSinceMidnight,
   relativeTime,
   startOfSundayWeek,
@@ -868,7 +868,6 @@ async function StudentDashboard({
     recentDeductions,
     thisWeekLinkedinCount,
     badgeSnap,
-    activePassesAll,
     recentTickets,
   ] = await Promise.all([
     studentDashboard(user),
@@ -877,7 +876,8 @@ async function StudentDashboard({
         userId: user.id,
         status: { in: ["APPROVED", "Approved", "approved"] },
       },
-      orderBy: { reviewedAt: "desc" },
+      orderBy: [{ reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+      take: 50,
       select: {
         id: true,
         leaveType: true,
@@ -927,15 +927,6 @@ async function StudentDashboard({
       },
     }),
     getPortalBadgeSnapshot(user.id, defaultThreshold.getTime()),
-    prisma.activityPass.findMany({
-      where: {
-        userId: user.id,
-        status: { in: ["BOOKED", "APPROVED"] },
-      },
-      orderBy: [{ date: "desc" }, { fromTime: "desc" }],
-      take: 40,
-      select: { id: true, date: true, fromTime: true, toTime: true, destination: true, status: true },
-    }),
     prisma.supportTicket.findMany({
       where: { userId: user.id, status: { not: "CLOSED" } },
       orderBy: { updatedAt: "desc" },
@@ -953,6 +944,7 @@ async function StudentDashboard({
       },
     }),
   ]);
+  const activePassesAll = data.activePassesAll;
   const approvedExtensions = extensionRows
     .filter((e) => e.status === "APPROVED")
     .slice(0, 10);
@@ -960,23 +952,35 @@ async function StudentDashboard({
     extensionRows.find((e) => e.date === today && e.type === "CHECKOUT") ?? null;
   const flaggedLinkedinCount = badgeSnap.flaggedLinkedinPosts;
 
-  // Check which approved WORKLOG extension dates already have a logged worklog
+  // Reuse recent worklogs fetched in studentDashboard(); only hit DB for extension dates older than that window.
   const worklogExtDates = approvedExtensions
     .filter((e) => (e.type || "WORKLOG") === "WORKLOG")
     .map((e) => e.date);
-  const existingExtWorklogs =
-    worklogExtDates.length > 0
+  const recentWorklogDates = new Set(data.worklog.recent.map((w) => w.date));
+  const nonFlaggedRecent = data.worklog.recent.filter((w) => w.status !== "FLAGGED");
+  const oldestRecentDate =
+    nonFlaggedRecent.length >= 30
+      ? nonFlaggedRecent[nonFlaggedRecent.length - 1]?.date ?? ""
+      : "";
+  const olderExtDatesToCheck = oldestRecentDate
+    ? worklogExtDates.filter((d) => d < oldestRecentDate && !recentWorklogDates.has(d))
+    : [];
+  const existingOlderExtWorklogs =
+    olderExtDatesToCheck.length > 0
       ? await prisma.worklog.findMany({
-        where: { userId: user.id, date: { in: worklogExtDates } },
+        where: { userId: user.id, date: { in: olderExtDatesToCheck } },
         select: { date: true },
       })
       : [];
-  const loggedExtWorklogDates = new Set(existingExtWorklogs.map((w) => w.date));
+  const loggedExtWorklogDates = new Set([
+    ...worklogExtDates.filter((d) => recentWorklogDates.has(d)),
+    ...existingOlderExtWorklogs.map((w) => w.date),
+  ]);
 
   const todayActiveLeave =
     userApprovedLeaves.find((l) => isDayWithinRange(today, l.fromDate, l.toDate)) || null;
   const todayIsHolidayOrSunday =
-    fromDayKey(today).getDay() === 0 ||
+    isSundayDayKey(today) ||
     todayHolidays.some((h) => doesHolidayApplyToUser(h, user));
 
   const nowMins = minutesSinceMidnight();

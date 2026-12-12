@@ -194,12 +194,16 @@ export function SupportFloatingWidget({
   const [replyText, setReplyText] = useState("");
   const [sending, setSending] = useState(false);
   const threadEndRef = useRef<HTMLDivElement>(null);
+  const lastFetchedAtRef = useRef<number>(0);
 
   useEffect(() => {
     setUnreadCount(initialUnreadCount);
   }, [initialUnreadCount]);
 
-  const loadMyTickets = useCallback(async () => {
+  const loadMyTickets = useCallback(async (force = false) => {
+    if (!force && lastFetchedAtRef.current > 0 && Date.now() - lastFetchedAtRef.current < 45_000) {
+      return;
+    }
     setLoadingList(true);
     try {
       const res = await fetch("/api/support/tickets?mine=1", { cache: "no-store" });
@@ -207,6 +211,7 @@ export function SupportFloatingWidget({
       if (json.ok && Array.isArray(json.data?.tickets)) {
         setTickets(json.data.tickets);
         setHasFetchedOnce(true);
+        lastFetchedAtRef.current = Date.now();
         if (typeof json.data.unreadTotal === "number") {
           setUnreadCount(json.data.unreadTotal);
         }
@@ -255,8 +260,9 @@ export function SupportFloatingWidget({
       const detail = (e as CustomEvent<{ increment?: number }>).detail;
       const inc = typeof detail?.increment === "number" && detail.increment > 0 ? detail.increment : 1;
       setUnreadCount((c) => c + inc);
+      lastFetchedAtRef.current = 0;
       if (open) {
-        void loadMyTickets();
+        void loadMyTickets(true);
       }
     };
     const onOpenSupport = (e: Event) => {
@@ -310,7 +316,7 @@ export function SupportFloatingWidget({
       }
       setSubject("");
       setDescription("");
-      await loadMyTickets();
+      await loadMyTickets(true);
       await openThread(json.data.ticket.id);
     } catch {
       toast.error("Network error");
@@ -338,7 +344,7 @@ export function SupportFloatingWidget({
       setActiveTicket((prev) =>
         prev ? { ...prev, messages: [...prev.messages, json.data.message] } : prev
       );
-      void loadMyTickets();
+      void loadMyTickets(true);
     } catch {
       toast.error("Network error");
     } finally {
@@ -361,7 +367,7 @@ export function SupportFloatingWidget({
         return;
       }
       await openThread(activeTicket.id);
-      void loadMyTickets();
+      void loadMyTickets(true);
     } catch {
       toast.error("Network error");
     } finally {

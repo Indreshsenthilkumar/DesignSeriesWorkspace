@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 
 import { AttachmentChipStrip, AttachmentGallery } from "@/components/features/AnnouncementAttachments";
 import { Button } from "@/components/ui/Button";
@@ -62,7 +61,6 @@ function formatMessageDate(iso: string): string {
 }
 
 export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
-  const router = useRouter();
   const toast = useToast();
 
   const [filter, setFilter] = useState<string>("ALL");
@@ -89,15 +87,18 @@ export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
 
     if (nextOpen && !item.read && !locallyRead.has(item.id)) {
       setLocallyRead((current) => new Set(current).add(item.id));
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("ds:badge-update", { detail: { href: "/announcements", delta: -1 } })
+        );
+      }
       fetch("/api/notifications", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: item.id }),
-      })
-        .then(() => router.refresh())
-        .catch(() => {
-          /* ignore silent read-receipt errors */
-        });
+      }).catch(() => {
+        /* ignore silent read-receipt errors */
+      });
     }
   };
 
@@ -115,8 +116,12 @@ export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
         return;
       }
       setLocallyRead(new Set(items.map((i) => i.id)));
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("ds:badge-update", { detail: { href: "/announcements", value: 0 } })
+        );
+      }
       toast.success("All caught up");
-      router.refresh();
     } catch {
       toast.error("Network problem");
     } finally {

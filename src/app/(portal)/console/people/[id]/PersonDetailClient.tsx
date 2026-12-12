@@ -16,6 +16,7 @@ import { ConfirmDialog } from "@/components/ui/Modal";
 import { MiniBars, ProgressRing } from "@/components/ui/Progress";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { useToast } from "@/components/ui/Toast";
+import type { StudentRewardDetailPayload } from "@/lib/student-compliance";
 import { ATTENDANCE_HOURS, formatRewardPercent, PERMISSION_LABEL, ROLE_LABEL, WORKLOG_SLOTS, type Permission, type Role } from "@/lib/constants";
 import { formatDay, relativeTime } from "@/lib/dates";
 import { cn, titleCase } from "@/lib/utils";
@@ -85,6 +86,7 @@ export type PersonDetailClientProps = {
   }>;
   createdAtStr: string;
   mustChangePassword: boolean;
+  initialRewardDetail?: StudentRewardDetailPayload | null;
 };
 
 export function PersonDetailClient({
@@ -101,6 +103,7 @@ export function PersonDetailClient({
   checkIns,
   createdAtStr,
   mustChangePassword,
+  initialRewardDetail,
 }: PersonDetailClientProps) {
   const router = useRouter();
   const toast = useToast();
@@ -153,6 +156,7 @@ export function PersonDetailClient({
       <div className="mb-3">
         <Link
           href="/console/people"
+          prefetch={false}
           className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-strong)] transition-colors font-sans"
         >
           <Icon name="chevron-left" className="h-3.5 w-3.5" />
@@ -658,7 +662,7 @@ export function PersonDetailClient({
           title="Compliance & Reward Breakdown"
           subtitle="LinkedIn progress, monthly free leave allowance, extensions, missing check-ins/worklogs, and manual adjustments"
         />
-        <StudentRewardDetailCard userId={person.id} onAdjusted={() => router.refresh()} />
+        <StudentRewardDetailCard userId={person.id} initialData={initialRewardDetail} onAdjusted={() => router.refresh()} />
       </Card>
 
       {/* Suspend Confirmation Dialog */}

@@ -9,7 +9,7 @@ import { requirePortalModule } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ATTENDANCE_CUTOFF_MINUTES } from "@/lib/constants";
 import { minutesSinceMidnight, toDayKey } from "@/lib/dates";
-import { attendanceSummary } from "@/lib/queries";
+import { buildAttendanceSummaryFromRows } from "@/lib/queries";
 import { can, isStaff } from "@/lib/permissions";
 
 export const metadata: Metadata = { title: "Missed OTP Attendance History" };
@@ -19,8 +19,7 @@ export default async function AttendancePage() {
   const user = await requirePortalModule("/attendance");
   const today = toDayKey();
 
-  const [summary, userRecords, activeLeaves] = await Promise.all([
-    attendanceSummary(user.id, { days: 30, joinedAt: user.createdAt }),
+  const [userRecords, activeLeaves] = await Promise.all([
     prisma.attendance.findMany({
       where: { userId: user.id },
       orderBy: [{ date: "desc" }, { hour: "asc" }],
@@ -38,6 +37,8 @@ export default async function AttendancePage() {
         userId: user.id,
         status: { in: ["APPROVED", "Approved", "approved"] },
       },
+      orderBy: [{ toDate: "desc" }, { reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+      take: 80,
       select: {
         id: true,
         leaveType: true,
@@ -49,6 +50,8 @@ export default async function AttendancePage() {
       },
     }),
   ]);
+
+  const summary = buildAttendanceSummaryFromRows(userRecords, { days: 30, joinedAt: user.createdAt });
 
   const closed = minutesSinceMidnight() > ATTENDANCE_CUTOFF_MINUTES;
 

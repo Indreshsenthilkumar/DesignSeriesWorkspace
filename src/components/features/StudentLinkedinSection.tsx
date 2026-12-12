@@ -78,6 +78,7 @@ export function StudentLinkedinSection({
   weeklyVerifiedCount: _weeklyVerifiedCount,
   initialMyPosts,
   initialOthersPosts,
+  initialHasMoreOthers = false,
   analytics,
 }: {
   viewerId: string;
@@ -88,6 +89,7 @@ export function StudentLinkedinSection({
   weeklyVerifiedCount: number;
   initialMyPosts: FeedPostItem[];
   initialOthersPosts: FeedPostItem[];
+  initialHasMoreOthers?: boolean;
   analytics: OwnerLinkedinAnalytics;
 }) {
   void _weeklyVerifiedCount;
@@ -99,6 +101,8 @@ export function StudentLinkedinSection({
   const [query, setQuery] = useState("");
   const [myPosts, setMyPosts] = useState<FeedPostItem[]>(initialMyPosts);
   const [othersPosts, setOthersPosts] = useState<FeedPostItem[]>(initialOthersPosts);
+  const [hasMoreOthers, setHasMoreOthers] = useState(initialHasMoreOthers);
+  const [loadingMoreOthers, setLoadingMoreOthers] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingPost, setEditingPost] = useState<FeedPostItem | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -115,7 +119,32 @@ export function StudentLinkedinSection({
 
   useEffect(() => {
     setOthersPosts(initialOthersPosts);
-  }, [initialOthersPosts]);
+    setHasMoreOthers(initialHasMoreOthers);
+  }, [initialOthersPosts, initialHasMoreOthers]);
+
+  const loadMorePeerPosts = async () => {
+    if (loadingMoreOthers || !hasMoreOthers) return;
+    setLoadingMoreOthers(true);
+    try {
+      const res = await fetch(
+        `/api/linkedin?feed=1&skip=${othersPosts.length}&take=40&week=${encodeURIComponent(week.sunday)}`,
+        { cache: "no-store" }
+      );
+      const json = await res.json();
+      if (json.ok && json.data) {
+        const nextItems = (json.data.items ?? []) as FeedPostItem[];
+        setOthersPosts((prev) => {
+          const seen = new Set(prev.map((p) => p.id));
+          return [...prev, ...nextItems.filter((p) => !seen.has(p.id))];
+        });
+        setHasMoreOthers(Boolean(json.data.hasMore));
+      }
+    } catch {
+      toast.error("Could not load older posts");
+    } finally {
+      setLoadingMoreOthers(false);
+    }
+  };
 
   const flushViews = useCallback(async () => {
     const ids = Array.from(pendingViewQueueRef.current);
@@ -527,6 +556,19 @@ export function StudentLinkedinSection({
                 viewerIsModerator={viewerIsModerator}
               />
             ))}
+
+            {hasMoreOthers ? (
+              <div className="flex justify-center pt-1">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={loadingMoreOthers}
+                  onClick={loadMorePeerPosts}
+                >
+                  Load older posts
+                </Button>
+              </div>
+            ) : null}
           </div>
         )
       ) : (

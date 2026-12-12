@@ -1440,29 +1440,56 @@ export async function getUserRewardSummary(
 }
 
 /**
+ * Syncs up to `batchSize` pending dirty active students cleanly.
+ * Returns the remaining dirty count so callers can render explicit sync status or paginate safely.
+ */
+export async function syncPendingDirtyRewardBatch(options: {
+  batchSize?: number;
+  year?: string;
+  policy?: PolicyWithRules;
+} = {}) {
+  const batchSize = Math.min(25, Math.max(1, options.batchSize ?? 25));
+  const policy = options.policy ?? (await ensureDefaultPolicyAndRules());
+  const whereDirty = {
+    role: { in: ["STUDENT", "STUDENT_ADMIN"] },
+    systemStatus: "ACTIVE",
+    rewardPointsEnabled: true,
+    rewardDirty: true,
+    ...(options.year && options.year !== "ALL" ? { year: options.year } : {}),
+  };
+
+  const dirtyStudents = await prisma.user.findMany({
+    where: whereDirty,
+    orderBy: [{ rewardVersion: "desc" }, { id: "asc" }],
+    select: { id: true },
+    take: batchSize,
+  });
+
+  for (let i = 0; i < dirtyStudents.length; i += 5) {
+    await Promise.all(
+      dirtyStudents.slice(i, i + 5).map((s) =>
+        calculateUserRewardScore(s.id, { persist: true, policy }).catch(() => {})
+      )
+    );
+  }
+
+  const remainingDirtyCount = await prisma.user.count({ where: whereDirty });
+  return {
+    syncedInBatch: dirtyStudents.length,
+    remainingDirtyCount,
+    isFullySynced: remainingDirtyCount === 0,
+  };
+}
+
+/**
  * Fetch comprehensive cohort analytics & deduction transaction feed for admin console.
  */
 export async function getAdminRewardAnalytics() {
   const policy = await ensureDefaultPolicyAndRules();
 
-  // Flush any pending dirty student reward ledgers cleanly before returning analytics
-  const dirtyStudents = await prisma.user.findMany({
-    where: {
-      role: { in: ["STUDENT", "STUDENT_ADMIN"] },
-      systemStatus: "ACTIVE",
-      rewardPointsEnabled: true,
-      rewardDirty: true,
-    },
-    select: { id: true },
-    take: 100,
-  });
-  for (let i = 0; i < dirtyStudents.length; i += 10) {
-    await Promise.all(
-      dirtyStudents.slice(i, i + 10).map((s) =>
-        calculateUserRewardScore(s.id, { persist: true, policy }).catch(() => {})
-      )
-    );
-  }
+  // Flush a bounded batch of pending dirty student ledgers cleanly without risking SSR timeout,
+  // and report exact remaining pending count so UI never masks partially synced analytics.
+  const syncResult = await syncPendingDirtyRewardBatch({ batchSize: 25, policy });
 
   const [users, allTransactions, scheduledHolidays, rosterYears] = await Promise.all([
     prisma.user.findMany({
@@ -1538,6 +1565,11 @@ export async function getAdminRewardAnalytics() {
     policy,
     availableYears,
     scheduledHolidays,
+    syncStatus: {
+      pendingCount: syncResult.remainingDirtyCount,
+      syncedInRequest: syncResult.syncedInBatch,
+      isFullySynced: syncResult.isFullySynced,
+    },
     summary: {
       totalStudents: totalUsers,
       averageScore: avgScore,
