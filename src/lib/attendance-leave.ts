@@ -11,13 +11,13 @@ export type LeaveWindowInput = {
   duration?: string | null;
 };
 
-type ParsedDateTime = {
+export type ParsedDateTime = {
   day: string;
   minutes: number;
   hasTime: boolean;
 };
 
-function parseDateTimeBoundary(raw: string, fallbackEndOfDay: boolean): ParsedDateTime | null {
+export function parseDateTimeBoundary(raw: string, fallbackEndOfDay: boolean): ParsedDateTime | null {
   const s = (raw || "").trim();
   if (!s) return null;
 

@@ -16,7 +16,11 @@ import {
   toDayKey,
 } from "@/lib/dates";
 import { doesHolidayApplyToUser } from "@/lib/holidays";
-import { getAllowanceDaysByMonth } from "@/lib/leave-allowance";
+import {
+  getAllowanceUsageByMonth,
+  parseNonWorkingWeekdays,
+  roundLeaveDays,
+} from "@/lib/leave-allowance";
 import { WEEKLY_LINKEDIN_TARGET } from "@/lib/linkedin";
 
 export type RewardCategory =
@@ -372,7 +376,7 @@ type EvaluationHoliday = {
   targetUserIds: string;
 };
 
-function evaluateUserCompliance(
+export function evaluateUserCompliance(
   user: EvaluationUser,
   policy: PolicyWithRules,
   scheduledHolidays: EvaluationHoliday[],
@@ -611,45 +615,57 @@ function evaluateUserCompliance(
       }
     }
 
-    // 5. Excess Monthly Leave Rule (Leave / Sick Leave / Emergency Leave > 3 free days/mo excluding Scheduled Holidays & Sundays)
+    // 5. Excess Monthly Leave Rule (Leave / Sick Leave / Emergency Leave > configured free days/mo excluding Scheduled Holidays & weekly off)
     if (excessLeaveRule && excessLeaveRule.isEnabled && excessLeaveRule.points > 0) {
       const freeLimit = Math.max(
         0,
         Math.round(excessLeaveRule.gracePeriodDays ?? DEFAULT_MONTHLY_FREE_LEAVE_ALLOWANCE)
       );
-      const allowanceByMonth = getAllowanceDaysByMonth({
+      const nonWorkingWeekdays = parseNonWorkingWeekdays(excessLeaveRule.configJson);
+      const allowanceByMonth = getAllowanceUsageByMonth({
         user,
         leaves: user.leaveRequests,
         scheduledHolidays,
         statuses: ["APPROVED"],
+        nonWorkingWeekdays,
       });
 
-      const pts = roundRewardScore(excessLeaveRule.points);
-      for (const [monthKey, sortedDates] of allowanceByMonth.entries()) {
-        if (sortedDates.length <= freeLimit) continue;
-        const excessDates = sortedDates.slice(freeLimit);
-        excessDates.forEach((excessDate, idx) => {
-          if (excessDate < windowStart || excessDate > windowEnd) return;
-          const ordinalInMonth = freeLimit + idx + 1;
+      const ratePerDay = roundRewardScore(excessLeaveRule.points);
+      for (const [monthKey, dayEntries] of allowanceByMonth.entries()) {
+        let runningTotal = 0;
+        for (const entry of dayEntries) {
+          const prevTotal = runningTotal;
+          runningTotal = roundLeaveDays(runningTotal + entry.units);
+          const excessBefore = Math.max(0, roundLeaveDays(prevTotal - freeLimit));
+          const excessAfter = Math.max(0, roundLeaveDays(runningTotal - freeLimit));
+          const dayExcessUnits = roundLeaveDays(excessAfter - excessBefore);
+          if (dayExcessUnits <= 0) continue;
+          if (entry.date < windowStart || entry.date > windowEnd) continue;
+
+          const deductPts = roundRewardScore(dayExcessUnits * ratePerDay);
+          if (deductPts <= 0) continue;
+
           candidates.push({
             ruleId: excessLeaveRule.id,
             ruleCode: excessLeaveRule.code,
             category: "LEAVE",
             type: "DEDUCTION",
-            points: -Math.abs(pts),
+            points: -Math.abs(deductPts),
             entityType: "LeaveRequest",
-            entityId: `excess_leave_${excessDate}`,
-            reason: `Excess personal/sick/emergency leave on ${excessDate} (day ${ordinalInMonth} of ${monthKey}; monthly free allowance: ${freeLimit})`,
+            entityId: `excess_leave_${entry.date}`,
+            reason: `Excess personal/sick/emergency leave on ${entry.date} (${dayExcessUnits} excess ${dayExcessUnits === 1 ? "day" : "days"}; ${runningTotal}/${freeLimit} in ${monthKey})`,
             meta: JSON.stringify({
-              date: excessDate,
+              date: entry.date,
               month: monthKey,
-              ordinalInMonth,
+              dayUnits: entry.units,
+              excessUnits: dayExcessUnits,
+              cumulativeMonthDays: runningTotal,
               freeAllowance: freeLimit,
             }),
-            sortMs: dateToSortMs(excessDate, 19),
-            createdAt: new Date(dateToSortMs(excessDate, 19)),
+            sortMs: dateToSortMs(entry.date, 19),
+            createdAt: new Date(dateToSortMs(entry.date, 19)),
           });
-        });
+        }
       }
     }
 

@@ -3,9 +3,14 @@ import { z } from "zod";
 import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { calculateDuration, getLeaveFieldGroup, LEAVE_TYPES, matchesMentor } from "@/lib/leaves";
+import { calculateDuration, getLeaveFieldGroup, matchesMentor } from "@/lib/leaves";
+import {
+  calculateAcademicLeaveBreakdown,
+  isFreeAllowanceLeaveType,
+  parseNonWorkingWeekdays,
+} from "@/lib/leave-allowance";
 import { isAdminLike, type PermissionSubject } from "@/lib/permissions";
-import { markUserRewardDirtyOp } from "@/lib/rewards-engine";
+import { ensureDefaultPolicyAndRules, markUserRewardDirtyOp, resolvePolicyForYear } from "@/lib/rewards-engine";
 
 const createLeaveSchema = z
   .object({
@@ -64,11 +69,66 @@ const createLeaveSchema = z
     }
   });
 
+async function computeServerLeaveDuration(params: {
+  leaveType: string;
+  fromDate: string;
+  toDate: string;
+  user: { id: string; year?: string | null; domain?: string | null };
+}) {
+  if (!isFreeAllowanceLeaveType(params.leaveType)) {
+    return calculateDuration(params.fromDate, params.toDate);
+  }
+
+  const [scheduledHolidays, rewardPolicy] = await Promise.all([
+    prisma.scheduledHoliday.findMany({
+      select: {
+        date: true,
+        targetType: true,
+        targetYears: true,
+        targetDomains: true,
+        targetUserIds: true,
+      },
+    }),
+    ensureDefaultPolicyAndRules(),
+  ]);
+  const effectivePolicy = resolvePolicyForYear(rewardPolicy, params.user.year);
+  const excessRule = effectivePolicy.rules.find((r) => r.code === "EXCESS_LEAVE_DEDUCTION");
+  const nonWorkingWeekdays = parseNonWorkingWeekdays(excessRule?.configJson);
+
+  return calculateAcademicLeaveBreakdown({
+    leaveType: params.leaveType,
+    fromDate: params.fromDate,
+    toDate: params.toDate,
+    user: params.user,
+    scheduledHolidays,
+    nonWorkingWeekdays,
+  }).formattedDuration;
+}
+
 export const POST = handler(async (request: Request) => {
   const user = await requireApiUser();
   const data = createLeaveSchema.parse(await request.json());
 
-  const duration = calculateDuration(data.fromDate, data.toDate);
+  const existingDuplicate = await prisma.leaveRequest.findFirst({
+    where: {
+      userId: user.id,
+      leaveType: data.leaveType,
+      fromDate: data.fromDate,
+      toDate: data.toDate,
+      status: { in: ["PENDING", "APPROVED"] },
+    },
+    select: { id: true },
+  });
+  if (existingDuplicate) {
+    return fail("A leave request with the same category and date range already exists.", 409);
+  }
+
+  const duration = await computeServerLeaveDuration({
+    leaveType: data.leaveType,
+    fromDate: data.fromDate,
+    toDate: data.toDate,
+    user: { id: user.id, year: user.year, domain: user.domain },
+  });
 
   // Normalize reason / remarks
   const reason = data.reason.trim() || data.remarks.trim();
@@ -107,20 +167,97 @@ export const POST = handler(async (request: Request) => {
 
 const reviewSchema = z.object({
   id: z.string().min(1),
-  status: z.enum(["APPROVED", "REJECTED", "CANCELLED"]),
+  status: z.enum(["APPROVED", "REJECTED", "CANCELLED"]).optional(),
+  action: z.enum(["REVIEW", "EDIT"]).optional(),
+  leaveType: z.string().min(1).optional(),
+  fromDate: z.string().min(1).optional(),
+  toDate: z.string().min(1).optional(),
+  reason: z.string().optional(),
+  remarks: z.string().optional(),
   reviewerRemark: z.string().trim().max(400).default(""),
 });
 
 export const PATCH = handler(async (request: Request) => {
   const user = await requireApiUser();
-  const { id, status, reviewerRemark } = reviewSchema.parse(await request.json());
+  const body = reviewSchema.parse(await request.json());
+  const { id, status, action, reviewerRemark } = body;
 
   const leave = await prisma.leaveRequest.findUnique({
     where: { id },
-    include: { user: { select: { mentorName: true } } },
+    include: { user: { select: { id: true, year: true, domain: true, mentorName: true } } },
   });
 
   if (!leave) return fail("Leave request not found.", 404);
+
+  const isModification =
+    action === "EDIT" ||
+    (!status && (body.fromDate !== undefined || body.toDate !== undefined || body.leaveType !== undefined));
+
+  if (isModification) {
+    const canAdminEdit =
+      user.role === "ADMIN" ||
+      user.role === "SUPER_ADMIN" ||
+      user.role === "STUDENT_ADMIN";
+    const isOwnerPending = leave.userId === user.id && leave.status === "PENDING";
+    if (!canAdminEdit && !isOwnerPending) {
+      return fail("Only administrators can modify approved requests, or owners while pending.", 403);
+    }
+    if (leave.status === "REJECTED" || leave.status === "CANCELLED") {
+      return fail(`Cannot modify a ${leave.status.toLowerCase()} leave request.`, 409);
+    }
+
+    const nextLeaveType = body.leaveType ?? leave.leaveType;
+    const nextFromDate = body.fromDate ?? leave.fromDate;
+    const nextToDate = body.toDate ?? leave.toDate;
+    const fromParsed = new Date(nextFromDate);
+    const toParsed = new Date(nextToDate);
+    if (isNaN(fromParsed.getTime()) || isNaN(toParsed.getTime()) || fromParsed.getTime() > toParsed.getTime()) {
+      return fail("Invalid leave date/time range.", 400);
+    }
+
+    const duration = await computeServerLeaveDuration({
+      leaveType: nextLeaveType,
+      fromDate: nextFromDate,
+      toDate: nextToDate,
+      user: {
+        id: leave.userId,
+        year: leave.user?.year || leave.year,
+        domain: leave.user?.domain || "",
+      },
+    });
+
+    const updateOp = prisma.leaveRequest.update({
+      where: { id },
+      data: {
+        leaveType: nextLeaveType,
+        fromDate: nextFromDate,
+        toDate: nextToDate,
+        duration,
+        ...(body.reason !== undefined ? { reason: body.reason.trim() } : {}),
+        ...(body.remarks !== undefined ? { remarks: body.remarks.trim() } : {}),
+      },
+    });
+
+    const [updated] =
+      leave.status === "APPROVED"
+        ? await prisma.$transaction([updateOp, markUserRewardDirtyOp(leave.userId)])
+        : [await updateOp];
+
+    await audit(user.id, "LEAVE_EDIT", "LeaveRequest", leave.id, {
+      previousFromDate: leave.fromDate,
+      previousToDate: leave.toDate,
+      nextFromDate,
+      nextToDate,
+      duration,
+      wasApproved: leave.status === "APPROVED",
+    });
+
+    return ok(updated);
+  }
+
+  if (!status) {
+    return fail("Status is required.", 400);
+  }
 
   // Student self-cancellation (or assigned mentor / global admin cancelling on behalf)
   if (status === "CANCELLED") {
@@ -130,14 +267,18 @@ export const PATCH = handler(async (request: Request) => {
     if (leave.userId !== user.id && !canCancelOthers) {
       return fail("You can only cancel your own leave requests.", 403);
     }
-    if (leave.status !== "PENDING") {
-      return fail("Only pending leave requests can be cancelled.", 400);
+    if (leave.status === "CANCELLED" || leave.status === "REJECTED") {
+      return fail(`This leave request has already been ${leave.status.toLowerCase()}.`, 409);
     }
-    const updated = await prisma.leaveRequest.update({
+    const wasApproved = leave.status === "APPROVED";
+    const cancelOp = prisma.leaveRequest.update({
       where: { id },
       data: { status: "CANCELLED" },
     });
-    await audit(user.id, "LEAVE_CANCEL", "LeaveRequest", leave.id);
+    const [updated] = wasApproved
+      ? await prisma.$transaction([cancelOp, markUserRewardDirtyOp(leave.userId)])
+      : [await cancelOp];
+    await audit(user.id, "LEAVE_CANCEL", "LeaveRequest", leave.id, { wasApproved });
     return ok(updated);
   }
 
@@ -155,10 +296,25 @@ export const PATCH = handler(async (request: Request) => {
     return fail(`This leave request has already been ${leave.status.toLowerCase()}.`, 409);
   }
 
+  const authoritativeDuration =
+    status === "APPROVED"
+      ? await computeServerLeaveDuration({
+          leaveType: leave.leaveType,
+          fromDate: leave.fromDate,
+          toDate: leave.toDate,
+          user: {
+            id: leave.userId,
+            year: leave.user?.year || leave.year,
+            domain: leave.user?.domain || "",
+          },
+        })
+      : leave.duration;
+
   const leaveUpdateOp = prisma.leaveRequest.update({
     where: { id },
     data: {
       status,
+      duration: authoritativeDuration,
       reviewerId: user.id,
       reviewerRemark,
       reviewedAt: new Date(),
@@ -172,6 +328,7 @@ export const PATCH = handler(async (request: Request) => {
 
   await audit(user.id, `LEAVE_${status}`, "LeaveRequest", leave.id, {
     status,
+    duration: authoritativeDuration,
     reviewerRemark,
   });
 

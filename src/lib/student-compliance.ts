@@ -2,7 +2,7 @@ import "server-only";
 
 import { toDayKey, rangeOfDays } from "@/lib/dates";
 import { doesHolidayApplyToUser } from "@/lib/holidays";
-import { getAllowanceDaysByMonth, getMonthAllowanceSummary } from "@/lib/leave-allowance";
+import { getAllowanceUsageByMonth, getMonthAllowanceSummary } from "@/lib/leave-allowance";
 import { WEEKLY_LINKEDIN_TARGET } from "@/lib/linkedin";
 import { prisma } from "@/lib/prisma";
 
@@ -200,7 +200,7 @@ export async function getStudentComplianceDetail(
     }),
   ]);
 
-  const byMonth = getAllowanceDaysByMonth({
+  const byMonth = getAllowanceUsageByMonth({
     user,
     leaves,
     scheduledHolidays: holidays,

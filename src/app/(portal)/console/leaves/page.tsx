@@ -8,7 +8,12 @@ import { DEFAULT_MONTHLY_FREE_LEAVE_ALLOWANCE } from "@/lib/constants";
 import { toDayKey, toDayKeyFromAny } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { isAdminLike, type PermissionSubject } from "@/lib/permissions";
-import { getAllowanceDaysByMonth, getMonthAllowanceSummary } from "@/lib/leave-allowance";
+import {
+  getAllowanceUsageByMonth,
+  getMonthAllowanceSummary,
+  parseNonWorkingWeekdays,
+  type AllowanceDayEntry,
+} from "@/lib/leave-allowance";
 import { matchesMentor } from "@/lib/leaves";
 import { ensureDefaultPolicyAndRules, resolvePolicyForYear } from "@/lib/rewards-engine";
 import { markSectionViewed } from "@/lib/badge-tracking";
@@ -76,7 +81,7 @@ export default async function ConsoleLeavesPage() {
   }
   const allowanceByUser = new Map<
     string,
-    { byMonth: Map<string, string[]>; limit: number }
+    { byMonth: Map<string, AllowanceDayEntry[]>; limit: number }
   >();
   const currentMonth = toDayKey().slice(0, 7);
   const allowanceByLeaveId: Record<
@@ -93,7 +98,8 @@ export default async function ConsoleLeavesPage() {
       );
       const limit =
         excessRule?.gracePeriodDays ?? DEFAULT_MONTHLY_FREE_LEAVE_ALLOWANCE;
-      const byMonth = getAllowanceDaysByMonth({
+      const nonWorkingWeekdays = parseNonWorkingWeekdays(excessRule?.configJson);
+      const byMonth = getAllowanceUsageByMonth({
         user: {
           id: l.userId,
           year: l.user?.year || l.year,
@@ -102,6 +108,7 @@ export default async function ConsoleLeavesPage() {
         leaves: leavesByUser.get(l.userId) ?? [],
         scheduledHolidays,
         statuses: ["APPROVED"],
+        nonWorkingWeekdays,
       });
       cached = { byMonth, limit };
       allowanceByUser.set(l.userId, cached);
@@ -193,6 +200,7 @@ export default async function ConsoleLeavesPage() {
       <ConsoleLeavesClient
         initialLeaves={formatted}
         allowanceByLeaveId={allowanceByLeaveId}
+        scheduledHolidays={scheduledHolidays}
         isStaff={isStaff}
         isGlobalAdmin={isGlobalAdmin}
         canApprove={isGlobalAdmin}

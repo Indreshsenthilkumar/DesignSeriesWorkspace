@@ -7,12 +7,25 @@ import { getBlockedHoursForDate, getLeaveMinutesOnDay } from "../src/lib/attenda
 import { normalizeBulkRole } from "../src/lib/bulk-import-schema";
 import { computeDurationMinutes, extractQrTokenFromScan, formatSixDigitCode } from "../src/lib/checkin";
 import { doesHolidayApplyToUser } from "../src/lib/holidays";
-import { getAllowanceDaysByMonth, getMonthAllowanceSummary, isFreeAllowanceLeaveType } from "../src/lib/leave-allowance";
+import {
+  calculateAcademicLeaveBreakdown,
+  getAllowanceDaysByMonth,
+  getAllowanceUsageByMonth,
+  getMonthAllowanceSummary,
+  isFreeAllowanceLeaveType,
+} from "../src/lib/leave-allowance";
+import { calculateDuration } from "../src/lib/leaves";
 import { parseEmbedSubmission } from "../src/lib/linkedin";
 import { isSundayDayKey, isWeekend } from "../src/lib/dates";
 import { can, canManageAccountRole, canOpenConsole, isAdminLike } from "../src/lib/permissions";
 import { getPsSlotDisplayState, hasSlotEnded } from "../src/lib/ps-slot";
-import { CORE_REWARD_RULES, parseYearRulesJson, resolvePolicyForYear, type PolicyWithRules } from "../src/lib/rewards-engine";
+import {
+  CORE_REWARD_RULES,
+  evaluateUserCompliance,
+  parseYearRulesJson,
+  resolvePolicyForYear,
+  type PolicyWithRules,
+} from "../src/lib/rewards-engine";
 
 describe("RBAC & Account Role Hierarchy (permissions.ts)", () => {
   it("enforces strict role hierarchy in canManageAccountRole", () => {
@@ -372,5 +385,443 @@ describe("CPU Optimization Invariants", () => {
     assert.match(drawerSrc, /latestTicketIdRef/);
     assert.match(drawerSrc, /loadedTicketIdRef/);
     assert.match(drawerSrc, /new AbortController\(\)/);
+  });
+});
+
+describe("Academic-Hours Leave Calculation & Rewards Integration", () => {
+  it("enforces 30-minute overlap threshold independently for Morning (8:45-12:30) and Afternoon (12:31-16:30)", () => {
+    // Morning < 30m (8:45 - 9:14 = 29m) -> 0
+    assert.equal(
+      calculateAcademicLeaveBreakdown({
+        leaveType: "Leave",
+        fromDate: "2026-12-14T08:45",
+        toDate: "2026-12-14T09:14",
+      }).totalDays,
+      0
+    );
+    // Morning == 30m (8:45 - 9:15) -> 0.5
+    assert.equal(
+      calculateAcademicLeaveBreakdown({
+        leaveType: "Leave",
+        fromDate: "2026-12-14T08:45",
+        toDate: "2026-12-14T09:15",
+      }).totalDays,
+      0.5
+    );
+    // Morning > 30m (10:00 - 11:30) -> 0.5
+    assert.equal(
+      calculateAcademicLeaveBreakdown({
+        leaveType: "Sick Leave",
+        fromDate: "2026-12-14T10:00",
+        toDate: "2026-12-14T11:30",
+      }).totalDays,
+      0.5
+    );
+
+    // Afternoon < 30m (16:01 - 16:30 = 29m) -> 0
+    assert.equal(
+      calculateAcademicLeaveBreakdown({
+        leaveType: "Emergency Leave",
+        fromDate: "2026-12-14T16:01",
+        toDate: "2026-12-14T16:30",
+      }).totalDays,
+      0
+    );
+    // Afternoon == 30m (16:00 - 16:30) -> 0.5
+    assert.equal(
+      calculateAcademicLeaveBreakdown({
+        leaveType: "Leave",
+        fromDate: "2026-12-14T16:00",
+        toDate: "2026-12-14T16:30",
+      }).totalDays,
+      0.5
+    );
+    // Afternoon > 30m (13:00 - 15:00) -> 0.5
+    assert.equal(
+      calculateAcademicLeaveBreakdown({
+        leaveType: "Leave",
+        fromDate: "2026-12-14T13:00",
+        toDate: "2026-12-14T15:00",
+      }).totalDays,
+      0.5
+    );
+
+    // Cross-session without 30m in either session (12:01 - 13:00 => 29m morning + 29m afternoon) -> 0
+    assert.equal(
+      calculateAcademicLeaveBreakdown({
+        leaveType: "Leave",
+        fromDate: "2026-12-14T12:01",
+        toDate: "2026-12-14T13:00",
+      }).totalDays,
+      0
+    );
+
+    // Both sessions independently >= 30m (12:00 - 13:01 => 30m morning + 30m afternoon) -> 1.0
+    assert.equal(
+      calculateAcademicLeaveBreakdown({
+        leaveType: "Leave",
+        fromDate: "2026-12-14T12:00",
+        toDate: "2026-12-14T13:01",
+      }).totalDays,
+      1
+    );
+
+    // Entirely outside academic hours -> 0
+    assert.equal(
+      calculateAcademicLeaveBreakdown({
+        leaveType: "Leave",
+        fromDate: "2026-12-14T04:30",
+        toDate: "2026-12-14T08:40",
+      }).totalDays,
+      0
+    );
+    assert.equal(
+      calculateAcademicLeaveBreakdown({
+        leaveType: "Leave",
+        fromDate: "2026-12-14T16:35",
+        toDate: "2026-12-14T22:00",
+      }).totalDays,
+      0
+    );
+
+    // Starting before / ending after academic hours
+    assert.equal(
+      calculateAcademicLeaveBreakdown({
+        leaveType: "Leave",
+        fromDate: "2026-12-14T04:30",
+        toDate: "2026-12-14T12:20",
+      }).totalDays,
+      0.5
+    );
+    assert.equal(
+      calculateAcademicLeaveBreakdown({
+        leaveType: "Leave",
+        fromDate: "2026-12-14T13:00",
+        toDate: "2026-12-14T20:00",
+      }).totalDays,
+      0.5
+    );
+  });
+
+  it("validates the December 12-16, 2026 multi-day scenario (total 3.5 days) and exclusions", () => {
+    const decScenario = calculateAcademicLeaveBreakdown({
+      leaveType: "Leave",
+      fromDate: "2026-12-12T04:30",
+      toDate: "2026-12-16T12:20",
+      scheduledHolidays: [],
+    });
+    assert.equal(decScenario.totalDays, 3.5);
+    assert.equal(decScenario.formattedDuration, "3.5 days");
+    assert.deepEqual(decScenario.eligibleWorkingDates, [
+      "2026-12-12",
+      "2026-12-14",
+      "2026-12-15",
+      "2026-12-16",
+    ]);
+    assert.deepEqual(decScenario.excludedWeeklyDates, ["2026-12-13"]);
+    assert.deepEqual(decScenario.excludedHolidayDates, []);
+    assert.deepEqual(
+      decScenario.dailyBreakdown.map((d) => ({ date: d.date, total: d.totalCount, status: d.status })),
+      [
+        { date: "2026-12-12", total: 1, status: "WORKING" },
+        { date: "2026-12-13", total: 0, status: "WEEKLY_OFF" },
+        { date: "2026-12-14", total: 1, status: "WORKING" },
+        { date: "2026-12-15", total: 1, status: "WORKING" },
+        { date: "2026-12-16", total: 0.5, status: "WORKING" },
+      ]
+    );
+
+    // Non-working Saturday configured via weekly nonWorkingWeekdays [0, 6]
+    const satOff = calculateAcademicLeaveBreakdown({
+      leaveType: "Sick Leave",
+      fromDate: "2026-12-12T04:30",
+      toDate: "2026-12-16T12:20",
+      nonWorkingWeekdays: [0, 6],
+    });
+    assert.equal(satOff.totalDays, 2.5);
+    assert.deepEqual(satOff.excludedWeeklyDates, ["2026-12-12", "2026-12-13"]);
+
+    // Multiple scheduled holidays (including Saturday holiday & weekday holiday)
+    const withHolidays = calculateAcademicLeaveBreakdown({
+      leaveType: "Emergency Leave",
+      fromDate: "2026-12-12T04:30",
+      toDate: "2026-12-16T12:20",
+      user: { id: "u1", year: "III Year", domain: "Product" },
+      scheduledHolidays: [
+        { date: "2026-12-12", targetType: "ALL", targetYears: "", targetDomains: "", targetUserIds: "" },
+        { date: "2026-12-15", targetType: "YEAR", targetYears: '["III Year"]', targetDomains: "", targetUserIds: "" },
+        { date: "2026-12-14", targetType: "YEAR", targetYears: '["I Year"]', targetDomains: "", targetUserIds: "" },
+      ],
+    });
+    assert.equal(withHolidays.totalDays, 1.5); // Dec 14 (1.0) + Dec 16 (0.5)
+    assert.deepEqual(withHolidays.excludedHolidayDates, ["2026-12-12", "2026-12-15"]);
+  });
+
+  it("applies academic calculation only to Leave, Sick Leave, and Emergency Leave while preserving OD/GP", () => {
+    assert.equal(isFreeAllowanceLeaveType("Leave"), true);
+    assert.equal(isFreeAllowanceLeaveType("Sick Leave"), true);
+    assert.equal(isFreeAllowanceLeaveType("Emergency Leave"), true);
+    assert.equal(isFreeAllowanceLeaveType("OnDuty - Events"), false);
+    assert.equal(isFreeAllowanceLeaveType("OnDuty - Internship"), false);
+    assert.equal(isFreeAllowanceLeaveType("GP"), false);
+
+    // Existing OnDuty duration behavior remains unchanged
+    assert.equal(calculateDuration("2026-12-14T09:00", "2026-12-14T13:00"), "4 hours");
+  });
+
+  it("integrates fractional academic leave with Reward Points policy rules, prevents duplicates, and handles modifications/cancellations", () => {
+    const policy: PolicyWithRules = {
+      id: "pol-1",
+      name: "Test Policy",
+      baseScore: 100,
+      maxScore: 100,
+      minScore: 0,
+      isActive: true,
+      periodType: "MONTHLY",
+      startDate: "2026-12-01",
+      endDate: "2026-12-31",
+      description: "",
+      createdAt: new Date("2026-12-01T00:00:00Z"),
+      updatedAt: new Date("2026-12-01T00:00:00Z"),
+      rules: [
+        {
+          id: "r-excess",
+          policyId: "pol-1",
+          code: "EXCESS_LEAVE_DEDUCTION",
+          name: "Excess Leave",
+          category: "LEAVE",
+          subCategory: null,
+          type: "DEDUCTION",
+          points: 3, // configured 3 pts/day
+          isPercentage: false,
+          isEnabled: true,
+          description: "",
+          maxDeductionsPerPeriod: null,
+          gracePeriodDays: 3, // configured 3 free days/month
+          effectiveFrom: "2026-12-12",
+          effectiveTo: "2026-12-16",
+          scheduledDates: "",
+          configJson: "{}",
+          createdAt: new Date("2026-12-01T00:00:00Z"),
+          updatedAt: new Date("2026-12-01T00:00:00Z"),
+        },
+        {
+          id: "r-wl",
+          policyId: "pol-1",
+          code: "WORKLOG_MISSED",
+          name: "Worklog Missed",
+          category: "WORKLOG",
+          subCategory: null,
+          type: "DEDUCTION",
+          points: 0.15,
+          isPercentage: true,
+          isEnabled: false,
+          description: "",
+          maxDeductionsPerPeriod: null,
+          gracePeriodDays: 0,
+          effectiveFrom: null,
+          effectiveTo: null,
+          scheduledDates: "",
+          configJson: "{}",
+          createdAt: new Date("2026-12-01T00:00:00Z"),
+          updatedAt: new Date("2026-12-01T00:00:00Z"),
+        },
+      ],
+      yearConfigs: [],
+    };
+
+    const baseUser = {
+      id: "u-test",
+      year: "II Year",
+      domain: "Product",
+      rewardPoints: 100,
+      rewardPointsEnabled: true,
+      createdAt: new Date("2026-12-01T00:00:00Z"),
+      checkInRecords: [],
+      worklogs: [],
+      extensions: [],
+      linkedinPosts: [],
+      rewardTransactions: [],
+    };
+
+    // 1. Below allowance (2.5 days <= 3) -> 0 deduction
+    const below = evaluateUserCompliance(
+      {
+        ...baseUser,
+        leaveRequests: [
+          {
+            id: "l-1",
+            leaveType: "Leave",
+            fromDate: "2026-12-12T04:30",
+            toDate: "2026-12-15T12:20",
+            status: "APPROVED",
+            reason: "",
+            duration: "2.5 days",
+          },
+        ],
+      },
+      policy,
+      [],
+      "2026-12-16"
+    );
+    assert.equal(below.score, 100);
+    assert.equal(below.breakdown.LEAVE.deductions, 0);
+
+    // 2. Exactly at allowance (3.0 days === 3) -> 0 deduction
+    const exact = evaluateUserCompliance(
+      {
+        ...baseUser,
+        leaveRequests: [
+          {
+            id: "l-1",
+            leaveType: "Leave",
+            fromDate: "2026-12-12T04:30",
+            toDate: "2026-12-15T16:30",
+            status: "APPROVED",
+            reason: "",
+            duration: "3 days",
+          },
+        ],
+      },
+      policy,
+      [],
+      "2026-12-16"
+    );
+    assert.equal(exact.score, 100);
+
+    // 3. December 12-16 scenario (3.5 days > 3) -> 0.5 excess * 3 pts = 1.5 pts deducted
+    const decExceed = evaluateUserCompliance(
+      {
+        ...baseUser,
+        leaveRequests: [
+          {
+            id: "l-dec",
+            leaveType: "Leave",
+            fromDate: "2026-12-12T04:30",
+            toDate: "2026-12-16T12:20",
+            status: "APPROVED",
+            reason: "",
+            duration: "3.5 days",
+          },
+          // Pending/Rejected requests must NOT trigger excess deduction
+          {
+            id: "l-pend",
+            leaveType: "Sick Leave",
+            fromDate: "2026-12-16T12:31",
+            toDate: "2026-12-16T16:30",
+            status: "PENDING",
+            reason: "",
+            duration: "0.5 day",
+          },
+        ],
+      },
+      policy,
+      [],
+      "2026-12-16"
+    );
+    assert.equal(decExceed.score, 98.5);
+    assert.equal(decExceed.breakdown.LEAVE.deductions, 1.5);
+    const excessTxs = decExceed.finalTransactions.filter((t) => t.ruleCode === "EXCESS_LEAVE_DEDUCTION");
+    assert.equal(excessTxs.length, 1);
+    assert.equal(excessTxs[0].entityId, "excess_leave_2026-12-16");
+
+    // 4. Multiple approved requests + overlapping date deduplication & custom configured allowance/rate
+    const customPolicy: PolicyWithRules = {
+      ...policy,
+      rules: [
+        {
+          ...policy.rules[0],
+          gracePeriodDays: 2, // 2 free days
+          points: 4, // 4 pts per excess day
+        },
+      ],
+    };
+    const multiAgg = evaluateUserCompliance(
+      {
+        ...baseUser,
+        leaveRequests: [
+          {
+            id: "l-a",
+            leaveType: "Leave",
+            fromDate: "2026-12-12T08:45",
+            toDate: "2026-12-12T16:30",
+            status: "APPROVED",
+            reason: "",
+            duration: "1 day",
+          },
+          {
+            id: "l-b",
+            leaveType: "Sick Leave",
+            fromDate: "2026-12-14T08:45",
+            toDate: "2026-12-14T16:30",
+            status: "APPROVED",
+            reason: "",
+            duration: "1 day",
+          },
+          {
+            id: "l-c",
+            leaveType: "Emergency Leave",
+            fromDate: "2026-12-15T08:45",
+            toDate: "2026-12-15T12:30",
+            status: "APPROVED",
+            reason: "",
+            duration: "0.5 day",
+          },
+        ],
+      },
+      customPolicy,
+      [],
+      "2026-12-16"
+    );
+    // Total 2.5 days - 2 free = 0.5 excess * 4 = 2.0 deduction => score 98
+    assert.equal(multiAgg.score, 98);
+
+    // 5. Cancellation restores allowance & score
+    const cancelled = evaluateUserCompliance(
+      {
+        ...baseUser,
+        leaveRequests: [
+          {
+            id: "l-dec",
+            leaveType: "Leave",
+            fromDate: "2026-12-12T04:30",
+            toDate: "2026-12-16T12:20",
+            status: "CANCELLED",
+            reason: "",
+            duration: "3.5 days",
+          },
+        ],
+      },
+      policy,
+      [],
+      "2026-12-16"
+    );
+    assert.equal(cancelled.score, 100);
+    assert.equal(cancelled.finalTransactions.filter((t) => t.ruleCode === "EXCESS_LEAVE_DEDUCTION").length, 0);
+  });
+
+  it("aggregates monthly allowance usage fractionally and preserves API lifecycle safeguards", () => {
+    const usage = getAllowanceUsageByMonth({
+      user: { id: "u1", year: "II Year", domain: "Product" },
+      leaves: [
+        {
+          id: "l1",
+          leaveType: "Leave",
+          fromDate: "2026-12-12T04:30",
+          toDate: "2026-12-16T12:20",
+          status: "APPROVED",
+        },
+      ],
+      scheduledHolidays: [],
+    });
+    const summary = getMonthAllowanceSummary("2026-12", usage, 3);
+    assert.equal(summary.used, 3.5);
+    assert.equal(summary.remaining, 0);
+    assert.equal(summary.excess, 0.5);
+
+    const apiSrc = fs.readFileSync(path.join(process.cwd(), "src", "app", "api", "leaves", "route.ts"), "utf8");
+    assert.match(apiSrc, /existingDuplicate/);
+    assert.match(apiSrc, /computeServerLeaveDuration/);
+    assert.match(apiSrc, /markUserRewardDirtyOp\(leave\.userId\)/);
   });
 });

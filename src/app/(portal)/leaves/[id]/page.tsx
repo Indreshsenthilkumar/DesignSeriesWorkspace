@@ -6,6 +6,8 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isAdminLike, type PermissionSubject } from "@/lib/permissions";
 import { matchesMentor } from "@/lib/leaves";
+import { parseNonWorkingWeekdays } from "@/lib/leave-allowance";
+import { ensureDefaultPolicyAndRules, resolvePolicyForYear } from "@/lib/rewards-engine";
 import { LeaveDetailClient } from "./LeaveDetailClient";
 
 export const metadata: Metadata = { title: "Leave Details" };
@@ -19,29 +21,42 @@ export default async function LeaveDetailPage({
   const user = await requireUser();
   const { id } = await params;
 
-  const leave = await prisma.leaveRequest.findUnique({
-    where: { id },
-    include: {
-      user: {
-        select: {
-          id: true,
-          name: true,
-          rollNo: true,
-          department: true,
-          year: true,
-          mentorName: true,
-          mobile: true,
+  const [leave, scheduledHolidays, rewardPolicy] = await Promise.all([
+    prisma.leaveRequest.findUnique({
+      where: { id },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            rollNo: true,
+            department: true,
+            year: true,
+            domain: true,
+            mentorName: true,
+            mobile: true,
+          },
+        },
+        reviewer: {
+          select: {
+            id: true,
+            name: true,
+            role: true,
+          },
         },
       },
-      reviewer: {
-        select: {
-          id: true,
-          name: true,
-          role: true,
-        },
+    }),
+    prisma.scheduledHoliday.findMany({
+      select: {
+        date: true,
+        targetType: true,
+        targetYears: true,
+        targetDomains: true,
+        targetUserIds: true,
       },
-    },
-  });
+    }),
+    ensureDefaultPolicyAndRules(),
+  ]);
 
   if (!leave) {
     return (
@@ -145,10 +160,16 @@ export default async function LeaveDetailPage({
     reviewer: leave.reviewer,
   };
 
+  const effectivePolicy = resolvePolicyForYear(rewardPolicy, leave.user?.year || leave.year);
+  const excessRule = effectivePolicy.rules.find((r) => r.code === "EXCESS_LEAVE_DEDUCTION");
+  const nonWorkingWeekdays = parseNonWorkingWeekdays(excessRule?.configJson);
+
   return (
     <div className="py-2">
       <LeaveDetailClient
         initialLeave={formatted}
+        scheduledHolidays={scheduledHolidays}
+        nonWorkingWeekdays={nonWorkingWeekdays}
         currentUser={{
           id: user.id,
           role: user.role,

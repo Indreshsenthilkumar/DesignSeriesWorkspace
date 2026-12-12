@@ -9,7 +9,11 @@ import {
   formatRewardPercent,
 } from "@/lib/constants";
 import { monthLabel, toDayKey } from "@/lib/dates";
-import { getAllowanceDaysByMonth, getMonthAllowanceSummary } from "@/lib/leave-allowance";
+import {
+  getAllowanceUsageByMonth,
+  getMonthAllowanceSummary,
+  parseNonWorkingWeekdays,
+} from "@/lib/leave-allowance";
 import { prisma } from "@/lib/prisma";
 import { ensureDefaultPolicyAndRules, resolvePolicyForYear } from "@/lib/rewards-engine";
 import { markSectionViewed } from "@/lib/badge-tracking";
@@ -59,11 +63,14 @@ export default async function LeavesPage() {
   const excessPenaltyPct =
     excessRule?.points ?? DEFAULT_EXCESS_LEAVE_DEDUCTION;
 
-  const daysByMonth = getAllowanceDaysByMonth({
+  const nonWorkingWeekdays = parseNonWorkingWeekdays(excessRule?.configJson);
+
+  const daysByMonth = getAllowanceUsageByMonth({
     user: { id: user.id, year: user.year, domain: user.domain },
     leaves,
     scheduledHolidays,
     statuses: ["APPROVED"],
+    nonWorkingWeekdays,
   });
   const monthAllowance = getMonthAllowanceSummary(
     currentMonthKey,
@@ -233,12 +240,15 @@ export default async function LeavesPage() {
 
       <LeavesClient
         initialLeaves={formatted}
+        scheduledHolidays={scheduledHolidays}
+        nonWorkingWeekdays={nonWorkingWeekdays}
         currentUser={{
           id: user.id,
           name: user.name,
           rollNo: user.rollNo,
           department: user.department,
           year: user.year,
+          domain: user.domain,
           mentorName: user.mentorName,
         }}
       />

@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { useToast } from "@/components/ui/Toast";
 import { formatLeaveDateTime, isLeaveTypeOnDuty } from "@/lib/leaves";
+import type { HolidayWithDate } from "@/lib/leave-allowance";
+import { AcademicLeaveBreakdownCard } from "./AcademicLeaveBreakdownCard";
 
 export type LeaveRecord = {
   id: string;
@@ -34,6 +36,7 @@ export type LeaveRecord = {
     rollNo: string;
     department?: string;
     year?: string;
+    domain?: string;
     mentorName?: string;
     mobile?: string;
   };
@@ -49,12 +52,16 @@ export function LeaveDetailsModal({
   onClose,
   canReview = false,
   isOwner = false,
+  scheduledHolidays = [],
+  nonWorkingWeekdays = [0],
   onReviewed,
 }: {
   leave: LeaveRecord;
   onClose: () => void;
   canReview?: boolean;
   isOwner?: boolean;
+  scheduledHolidays?: HolidayWithDate[];
+  nonWorkingWeekdays?: number[];
   onReviewed?: (updated: LeaveRecord) => void;
 }) {
   const toast = useToast();
@@ -233,6 +240,21 @@ export function LeaveDetailsModal({
                 <p className="mt-0.5 text-xs sm:text-sm font-semibold text-[var(--text-strong)] break-words leading-tight">
                   {leave.createdAt ? formatLeaveDateTime(leave.createdAt) : "—"}
                 </p>
+              </div>
+
+              <div className="col-span-2">
+                <AcademicLeaveBreakdownCard
+                  leaveType={leave.leaveType}
+                  fromDate={leave.fromDate}
+                  toDate={leave.toDate}
+                  user={{
+                    id: leave.userId,
+                    year: leave.user?.year || leave.year,
+                    domain: leave.user?.domain,
+                  }}
+                  scheduledHolidays={scheduledHolidays}
+                  nonWorkingWeekdays={nonWorkingWeekdays}
+                />
               </div>
 
               <div className="col-span-2 pt-2.5 border-t border-[var(--line-soft)] min-w-0">

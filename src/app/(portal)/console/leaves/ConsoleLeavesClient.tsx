@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
 import { formatLeaveDateTime, isLeaveTypeOnDuty } from "@/lib/leaves";
 import { LeaveDetailsModal, type LeaveRecord } from "@/components/leaves/LeaveDetailsModal";
+import type { HolidayWithDate } from "@/lib/leave-allowance";
 import { MobileFAB } from "@/components/ui/MobileFAB";
 
 export type LeaveAllowanceInfo = {
@@ -17,6 +18,7 @@ export type LeaveAllowanceInfo = {
 export function ConsoleLeavesClient({
   initialLeaves,
   allowanceByLeaveId = {},
+  scheduledHolidays = [],
   isStaff,
   isGlobalAdmin = false,
   canApprove = false,
@@ -24,6 +26,7 @@ export function ConsoleLeavesClient({
 }: {
   initialLeaves: LeaveRecord[];
   allowanceByLeaveId?: Record<string, LeaveAllowanceInfo>;
+  scheduledHolidays?: HolidayWithDate[];
   isStaff: boolean;
   isGlobalAdmin?: boolean;
   canApprove?: boolean;
@@ -290,6 +293,7 @@ export function ConsoleLeavesClient({
       {selectedLeave && (
         <LeaveDetailsModal
           leave={selectedLeave}
+          scheduledHolidays={scheduledHolidays}
           isOwner={false}
           canReview={canApprove}
           onClose={() => setSelectedLeave(null)}

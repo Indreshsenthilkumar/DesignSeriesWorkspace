@@ -6,14 +6,20 @@ import { Icon } from "@/components/ui/Icon";
 import { useToast } from "@/components/ui/Toast";
 import { formatLeaveDateTime, isLeaveTypeOnDuty } from "@/lib/leaves";
 import type { LeaveRecord } from "@/components/leaves/LeaveDetailsModal";
+import { AcademicLeaveBreakdownCard } from "@/components/leaves/AcademicLeaveBreakdownCard";
+import type { HolidayWithDate } from "@/lib/leave-allowance";
 
 export function LeaveDetailClient({
   initialLeave,
+  scheduledHolidays = [],
+  nonWorkingWeekdays = [0],
   currentUser,
   isStaff,
   canApprove = false,
 }: {
   initialLeave: LeaveRecord;
+  scheduledHolidays?: HolidayWithDate[];
+  nonWorkingWeekdays?: number[];
   currentUser: {
     id: string;
     role: string;
@@ -242,6 +248,21 @@ export function LeaveDetailClient({
                 <p className="mt-0.5 text-xs sm:text-sm font-bold text-[#202124] dark:text-white break-words leading-tight">
                   {leave.createdAt ? formatLeaveDateTime(leave.createdAt) : "—"}
                 </p>
+              </div>
+
+              <div className="col-span-2">
+                <AcademicLeaveBreakdownCard
+                  leaveType={leave.leaveType}
+                  fromDate={leave.fromDate}
+                  toDate={leave.toDate}
+                  user={{
+                    id: leave.userId,
+                    year: leave.user?.year || leave.year,
+                    domain: leave.user?.domain,
+                  }}
+                  scheduledHolidays={scheduledHolidays}
+                  nonWorkingWeekdays={nonWorkingWeekdays}
+                />
               </div>
 
               <div className="col-span-2 pt-2.5 border-t border-[var(--line-soft)] min-w-0">

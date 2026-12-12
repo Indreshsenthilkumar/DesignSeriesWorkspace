@@ -6,19 +6,25 @@ import { useToast } from "@/components/ui/Toast";
 import { formatLeaveDateTime, isLeaveTypeOnDuty } from "@/lib/leaves";
 import { LeaveDetailsModal, type LeaveRecord } from "@/components/leaves/LeaveDetailsModal";
 import { ApplyLeaveModal } from "@/components/leaves/ApplyLeaveModal";
+import type { HolidayWithDate } from "@/lib/leave-allowance";
 import { MobileFAB } from "@/components/ui/MobileFAB";
 
 export function LeavesClient({
   initialLeaves,
+  scheduledHolidays = [],
+  nonWorkingWeekdays = [0],
   currentUser,
 }: {
   initialLeaves: LeaveRecord[];
+  scheduledHolidays?: HolidayWithDate[];
+  nonWorkingWeekdays?: number[];
   currentUser: {
     id: string;
     name: string;
     rollNo: string;
     department?: string;
     year?: string;
+    domain?: string;
     mentorName?: string;
   };
 }) {
@@ -209,6 +215,13 @@ export function LeavesClient({
       {/* Apply Leave Modal */}
       {isApplyOpen && (
         <ApplyLeaveModal
+          scheduledHolidays={scheduledHolidays}
+          nonWorkingWeekdays={nonWorkingWeekdays}
+          currentUser={{
+            id: currentUser.id,
+            year: currentUser.year,
+            domain: currentUser.domain,
+          }}
           onClose={() => setIsApplyOpen(false)}
           onSuccess={(newLeave) => {
             setLeaves((prev) => [newLeave, ...prev]);
@@ -228,9 +241,12 @@ export function LeavesClient({
               rollNo: currentUser.rollNo,
               department: currentUser.department,
               year: currentUser.year,
+              domain: currentUser.domain,
               mentorName: currentUser.mentorName,
             },
           }}
+          scheduledHolidays={scheduledHolidays}
+          nonWorkingWeekdays={nonWorkingWeekdays}
           isOwner={true}
           canReview={false}
           onClose={() => setSelectedLeave(null)}

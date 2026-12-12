@@ -3,14 +3,26 @@
 import { useState, useEffect } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { getLeaveFieldGroup, LEAVE_TYPES, calculateDuration } from "@/lib/leaves";
+import {
+  calculateAcademicLeaveBreakdown,
+  isFreeAllowanceLeaveType,
+  type HolidayWithDate,
+} from "@/lib/leave-allowance";
+import { AcademicLeaveBreakdownCard } from "./AcademicLeaveBreakdownCard";
 import type { LeaveRecord } from "./LeaveDetailsModal";
 
 export function ApplyLeaveModal({
   onClose,
   onSuccess,
+  scheduledHolidays = [],
+  nonWorkingWeekdays = [0],
+  currentUser,
 }: {
   onClose: () => void;
   onSuccess: (newLeave: LeaveRecord) => void;
+  scheduledHolidays?: HolidayWithDate[];
+  nonWorkingWeekdays?: number[];
+  currentUser?: { id: string; year?: string | null; domain?: string | null };
 }) {
   const [leaveType, setLeaveType] = useState<string>("Leave");
   const [fromDate, setFromDate] = useState<string>("");
@@ -24,7 +36,24 @@ export function ApplyLeaveModal({
   const [error, setError] = useState<string | null>(null);
 
   const fieldGroup = getLeaveFieldGroup(leaveType);
-  const estimatedDuration = fromDate && toDate ? calculateDuration(fromDate, toDate) : "";
+  const isAcademicType = isFreeAllowanceLeaveType(leaveType);
+  const academicBreakdown =
+    isAcademicType && fromDate && toDate
+      ? calculateAcademicLeaveBreakdown({
+          leaveType,
+          fromDate,
+          toDate,
+          user: currentUser,
+          scheduledHolidays,
+          nonWorkingWeekdays,
+        })
+      : null;
+  const estimatedDuration =
+    fromDate && toDate
+      ? academicBreakdown
+        ? academicBreakdown.formattedDuration
+        : calculateDuration(fromDate, toDate)
+      : "";
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -164,9 +193,21 @@ export function ApplyLeaveModal({
           </div>
 
           {estimatedDuration && (
-            <div className="rounded-md bg-[var(--surface-sunken)] px-3 py-2 text-xs text-[var(--text-muted)] flex items-center justify-between">
-              <span>Estimated Duration:</span>
-              <span className="font-semibold text-[var(--text-strong)]">{estimatedDuration}</span>
+            <div className="space-y-2">
+              <div className="rounded-md bg-[var(--surface-sunken)] px-3 py-2 text-xs text-[var(--text-muted)] flex items-center justify-between">
+                <span>{isAcademicType ? "Calculated Academic Leave:" : "Estimated Duration:"}</span>
+                <span className="font-semibold text-[var(--text-strong)]">{estimatedDuration}</span>
+              </div>
+              {isAcademicType && (
+                <AcademicLeaveBreakdownCard
+                  leaveType={leaveType}
+                  fromDate={fromDate}
+                  toDate={toDate}
+                  user={currentUser}
+                  scheduledHolidays={scheduledHolidays}
+                  nonWorkingWeekdays={nonWorkingWeekdays}
+                />
+              )}
             </div>
           )}
 
