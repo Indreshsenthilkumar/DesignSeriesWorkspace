@@ -115,7 +115,7 @@ export function Modal({
         aria-labelledby="modal-title"
         onClick={(e) => e.stopPropagation()}
         className={cn(
-          "animate-sheet relative flex max-h-[92vh] w-full flex-col overflow-hidden cursor-default",
+          "animate-sheet relative flex max-h-[92dvh] w-full flex-col overflow-hidden cursor-default",
           "rounded-t-[20px] sm:animate-scale-in sm:rounded-[16px]",
           widths
         )}
@@ -146,7 +146,7 @@ export function Modal({
           ) : null}
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">{children}</div>
+        <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-5", footer ? "pb-5" : "pb-[calc(env(safe-area-inset-bottom)+20px)] sm:pb-5")}>{children}</div>
 
         {footer ? (
           <footer

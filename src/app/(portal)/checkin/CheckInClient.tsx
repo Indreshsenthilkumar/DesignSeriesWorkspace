@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import jsQR from "jsqr";
 
+import { QrReaderModal, type QrScanResult } from "@/components/features/QrReaderModal";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { Field, Input, Textarea } from "@/components/ui/Field";
+import { Field, Textarea } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { TBody, TD, TH, THead, TR, Table, TableWrap } from "@/components/ui/Table";
@@ -74,6 +74,7 @@ export function CheckInClient({
   const [scannerOpen, setScannerOpen] = useState(openScannerInitially);
   const [manualToken, setManualToken] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [modalResult, setModalResult] = useState<QrScanResult | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [liveElapsedMins, setLiveElapsedMins] = useState<number | null>(null);
   const [scanFeedback, setScanFeedback] = useState<{
@@ -140,13 +141,28 @@ export function CheckInClient({
 
         if (!payload.ok) {
           const msg = payload.error || "Could not verify QR code.";
+          const lower = msg.toLowerCase();
           const isBlocked = res.status === 403;
-          setScanFeedback({
+          const specificTitle = isBlocked
+            ? lower.includes("cutoff") || lower.includes("4:45")
+              ? "Check-Out Cutoff Passed"
+              : "Check-Out Blocked — Check-In Required"
+            : lower.includes("already checked in")
+            ? "Already Checked In"
+            : lower.includes("already checked out")
+            ? "Already Checked Out"
+            : lower.includes("not today")
+            ? "Wrong Date QR Code"
+            : lower.includes("disabled")
+            ? "Check-In Disabled"
+            : "Expired or Invalid Code";
+          const resultObj: QrScanResult = {
             tone: isBlocked ? "red" : "amber",
-            title: isBlocked ? "Check-Out Blocked — Check-In Required" : "Invalid or Expired Code",
+            title: specificTitle,
             detail: msg,
-          });
-          toast.error(isBlocked ? "Check-Out Blocked" : "Verification failed", msg);
+          };
+          setModalResult(resultObj);
+          setScanFeedback(resultObj);
           if (isBlocked) {
             const rRes = await fetch("/api/checkin").then((r) => r.json()).catch(() => null);
             if (rRes?.ok) setRecords(rRes.data.records);
@@ -164,20 +180,25 @@ export function CheckInClient({
           }
           return [updated, ...prev];
         });
-        setScanFeedback({
+        const successResult: QrScanResult = {
           tone: "green",
-          title: payload.data.action === "CHECK_IN" ? "Checked In Successfully" : "Checked Out Successfully",
+          title:
+            payload.data.action === "CHECK_IN"
+              ? "Checked In Successfully!"
+              : "Checked Out Successfully!",
           detail: payload.data.message,
-        });
-        toast.success(
-          payload.data.action === "CHECK_IN" ? "Checked In" : "Checked Out",
-          payload.data.message
-        );
-        setScannerOpen(false);
+        };
+        setModalResult(successResult);
+        setScanFeedback(successResult);
         setManualToken("");
         router.refresh();
       } catch {
-        toast.error("Network error", "Could not verify check-in code.");
+        const netErr: QrScanResult = {
+          tone: "red",
+          title: "Network Error",
+          detail: "Could not verify check-in code. Check your internet connection and try again.",
+        };
+        setModalResult(netErr);
       } finally {
         setSubmitting(false);
       }
@@ -926,12 +947,17 @@ export function CheckInClient({
       {/* ------------------------------------------------------------------ */}
       {/* QR Scanner Modal (Camera + 6-Digit Numeric Code)                    */}
       {/* ------------------------------------------------------------------ */}
-      <QrScanModal
+      <QrReaderModal
         open={scannerOpen}
         submitting={submitting}
         manualToken={manualToken}
+        result={modalResult}
         onChangeManualToken={setManualToken}
-        onClose={() => setScannerOpen(false)}
+        onClearResult={() => setModalResult(null)}
+        onClose={() => {
+          setModalResult(null);
+          setScannerOpen(false);
+        }}
         onDetected={submitScanToken}
       />
 
@@ -1030,212 +1056,6 @@ function CheckOutExtensionModal({
           placeholder="e.g. Stayed late in design critique session after 4:45 PM and missed the live QR."
         />
       </Field>
-    </Modal>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Live Camera + 6-Digit Numeric Code Modal
-// ---------------------------------------------------------------------------
-
-function QrScanModal({
-  open,
-  submitting,
-  manualToken,
-  onChangeManualToken,
-  onClose,
-  onDetected,
-}: {
-  open: boolean;
-  submitting: boolean;
-  manualToken: string;
-  onChangeManualToken: (v: string) => void;
-  onClose: () => void;
-  onDetected: (token: string) => Promise<void>;
-}) {
-  const [scanTab, setScanTab] = useState<"camera" | "code">("camera");
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  const [cameraReady, setCameraReady] = useState(false);
-  const detectedOnceRef = useRef(false);
-
-  useEffect(() => {
-    if (!open || scanTab !== "camera") {
-      detectedOnceRef.current = false;
-      setCameraError(null);
-      setCameraReady(false);
-      return;
-    }
-
-    let cancelled = false;
-    let stream: MediaStream | null = null;
-    let timerId: number | null = null;
-
-    const startCamera = async () => {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setCameraError("Camera access is unavailable on this browser. Enter the 6-Digit Code below.");
-        return;
-      }
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" } },
-          audio: false,
-        });
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        const video = videoRef.current;
-        if (!video) return;
-        video.srcObject = stream;
-        await video.play();
-        setCameraReady(true);
-
-        const scanFrame = () => {
-          if (cancelled || detectedOnceRef.current) return;
-          const v = videoRef.current;
-          const c = canvasRef.current;
-          if (v && c && v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0) {
-            c.width = v.videoWidth;
-            c.height = v.videoHeight;
-            const ctx = c.getContext("2d", { willReadFrequently: true });
-            if (ctx) {
-              ctx.drawImage(v, 0, 0, c.width, c.height);
-              const imgData = ctx.getImageData(0, 0, c.width, c.height);
-              const code = jsQR(imgData.data, imgData.width, imgData.height, {
-                inversionAttempts: "dontInvert",
-              });
-              if (code?.data) {
-                detectedOnceRef.current = true;
-                void onDetected(code.data);
-                return;
-              }
-            }
-          }
-          timerId = window.setTimeout(scanFrame, 220);
-        };
-        timerId = window.setTimeout(scanFrame, 300);
-      } catch {
-        if (!cancelled) {
-          setCameraError("Camera blocked or unavailable. Enter the 6-Digit Code below.");
-        }
-      }
-    };
-
-    void startCamera();
-
-    return () => {
-      cancelled = true;
-      if (timerId !== null) window.clearTimeout(timerId);
-      if (stream) stream.getTracks().forEach((t) => t.stop());
-    };
-  }, [open, scanTab, onDetected]);
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="Studio Check-In / Check-Out"
-      description="Scan the live QR displayed on screen or enter the 6-digit numeric code."
-      size="md"
-    >
-      <div className="space-y-4">
-        {/* Clean 2-Mode Pill Switcher */}
-        <div className="grid grid-cols-2 gap-1 rounded-full border border-[var(--line-default)] bg-[var(--surface-sunken)] p-1">
-          <button
-            type="button"
-            onClick={() => setScanTab("camera")}
-            className={cn(
-              "rounded-full py-1.5 text-[12.5px] font-semibold transition-colors cursor-pointer",
-              scanTab === "camera"
-                ? "bg-[#1a73e8] text-white shadow-xs"
-                : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
-            )}
-          >
-            Camera Scan
-          </button>
-          <button
-            type="button"
-            onClick={() => setScanTab("code")}
-            className={cn(
-              "rounded-full py-1.5 text-[12.5px] font-semibold transition-colors cursor-pointer",
-              scanTab === "code"
-                ? "bg-[#1a73e8] text-white shadow-xs"
-                : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
-            )}
-          >
-            Enter 6-Digit Code
-          </button>
-        </div>
-
-        {scanTab === "camera" ? (
-          <div className="relative overflow-hidden rounded-2xl border border-[var(--line-soft)] bg-black/90 aspect-video flex items-center justify-center">
-            <video
-              ref={videoRef}
-              playsInline
-              muted
-              className={cn("h-full w-full object-cover", !cameraReady && "hidden")}
-            />
-            <canvas ref={canvasRef} className="hidden" />
-            {!cameraReady ? (
-              <div className="p-5 text-center text-white/80 space-y-2">
-                <Icon name="qr" className="mx-auto h-9 w-9 opacity-75" />
-                <p className="text-[12.5px]">{cameraError || "Starting camera scanner…"}</p>
-                {cameraError ? (
-                  <Button size="sm" variant="secondary" onClick={() => setScanTab("code")}>
-                    Enter 6-Digit Code instead
-                  </Button>
-                ) : null}
-              </div>
-            ) : (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <div className="h-44 w-44 rounded-2xl border-2 border-[#1a73e8] shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
-              </div>
-            )}
-          </div>
-        ) : null}
-
-        {/* Always-accessible 6-digit numeric entry */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void onDetected(manualToken);
-          }}
-          className={cn("space-y-3", scanTab === "camera" && "border-t pt-3")}
-          style={{ borderColor: "var(--line-soft)" }}
-        >
-          <Field
-            label="6-Digit Live Code"
-            htmlFor="manual-qr-code"
-            help="Numeric code shown directly below the admin QR (e.g. 482915)"
-          >
-            <div className="flex gap-2">
-              <Input
-                id="manual-qr-code"
-                inputMode="numeric"
-                maxLength={7}
-                autoComplete="one-time-code"
-                value={manualToken}
-                onChange={(e) => {
-                  const digits = e.target.value.replace(/\D/g, "").slice(0, 6);
-                  onChangeManualToken(digits);
-                }}
-                placeholder="482915"
-                className="text-center text-[17px] font-bold tracking-[0.25em] tabular-nums"
-              />
-              <Button
-                type="submit"
-                variant="primary"
-                loading={submitting}
-                disabled={manualToken.replace(/\D/g, "").length < 6}
-              >
-                Verify
-              </Button>
-            </div>
-          </Field>
-        </form>
-      </div>
     </Modal>
   );
 }

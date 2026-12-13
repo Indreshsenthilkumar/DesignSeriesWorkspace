@@ -169,6 +169,9 @@ export function AppShell({
       ) : null}
 
       <FlipkartMobileNavBar
+        studentNav={studentNav}
+        consoleNav={consoleNav}
+        portalNavDisabled={user.portalNavDisabled}
         badges={activeBadges}
         onMore={() => setDrawerOpen(true)}
         drawerOpen={drawerOpen}
@@ -215,7 +218,7 @@ function TopBar({
 }) {
   return (
     <header
-      className="sticky top-0 z-30 border-b backdrop-blur-xl"
+      className="sticky top-0 z-30 border-b pt-[env(safe-area-inset-top)] backdrop-blur-xl"
       style={{
         borderColor: "var(--line-default)",
         background: "color-mix(in srgb, var(--surface-raised) 92%, transparent)",
@@ -226,6 +229,7 @@ function TopBar({
         <div className="w-full lg:hidden">
           <GmailMobileSearch
             user={user}
+            title={title}
             unreadAnnouncements={unread}
             onOpenDrawer={onOpenDrawer}
           />
@@ -536,10 +540,10 @@ function MobileDrawer({
   };
 
   // Mobile Sections:
-  // Exclude primary bottom nav items: /dashboard, /attendance, /worklog, /tasks
+  // Exclude primary bottom nav items: /dashboard, /worklog, /tasks (/attendance is accessible via More & Dashboard)
   // Exclude personal account items moved to Profile section: /rewards, /leaderboard, /notes, /profile
   const mobileSections = useMemo(() => {
-    const bottomBarHrefs = new Set(["/dashboard", "/attendance", "/worklog", "/tasks"]);
+    const bottomBarHrefs = new Set(["/dashboard", "/worklog", "/tasks"]);
     const profileHrefs = new Set(["/rewards", "/leaderboard", "/notes", "/profile"]);
     return studentNav.filter(
       (item) => !bottomBarHrefs.has(item.href) && !profileHrefs.has(item.href)

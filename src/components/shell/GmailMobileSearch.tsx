@@ -93,6 +93,7 @@ const QUICK_SHORTCUTS = [
 
 interface GmailMobileSearchProps {
   user: ShellUser;
+  title?: string;
   unreadAnnouncements: number;
   onOpenDrawer: () => void;
 }
@@ -109,6 +110,7 @@ interface GmailMobileSearchProps {
  */
 export function GmailMobileSearch({
   user,
+  title = "DesignSeries",
   unreadAnnouncements,
   onOpenDrawer,
 }: GmailMobileSearchProps) {
@@ -223,14 +225,19 @@ export function GmailMobileSearch({
             <Icon name="menu" className="h-[18px] w-[18px]" />
           </button>
 
-          {/* Central Search Trigger Pill */}
+          {/* Central Search Trigger Pill — shows current screen title + search trigger */}
           <button
             type="button"
             onClick={() => setActive(true)}
-            className="flex flex-1 items-center gap-2.5 text-left text-[14px] text-[var(--text-faint)] select-none truncate"
+            className="flex flex-1 min-w-0 items-center gap-2 text-left select-none"
           >
             <Icon name="search" className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-            <span className="truncate">Search in DesignSeries…</span>
+            <span className="truncate text-[13.5px] font-semibold text-[var(--text-strong)]">
+              {title}
+            </span>
+            <span className="shrink-0 text-[12px] text-[var(--text-faint)]">
+              · Search
+            </span>
           </button>
 
           {/* Notifications Bell */}
@@ -278,7 +285,7 @@ export function GmailMobileSearch({
           aria-modal="true"
         >
           {/* Top Gmail Header: Back Arrow, Input, Clear */}
-          <div className="flex h-14 shrink-0 items-center gap-2 border-b border-[var(--line-soft)] px-3 bg-[var(--surface-raised)]">
+          <div className="flex min-h-14 pt-[env(safe-area-inset-top)] shrink-0 items-center gap-2 border-b border-[var(--line-soft)] px-3 bg-[var(--surface-raised)]">
             <button
               type="button"
               onClick={() => setActive(false)}

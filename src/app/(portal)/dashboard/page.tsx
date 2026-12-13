@@ -1447,7 +1447,7 @@ async function StudentDashboard({
               <Card className="animate-rise">
                 <CardHeader
                   icon="check-circle"
-                  title="Today's check-in"
+                  title="Missed OTP attendance"
                   subtitle={
                     attendanceDone
                       ? "All seven hours are in for today."

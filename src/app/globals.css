@@ -427,12 +427,26 @@
   }
 }
 
-/* Mobile viewport overflow protection & clean touch scrolling —
-   keeps app container flush with device screen and hides all horizontal/vertical scrollbars on mobile */
+/* Mobile viewport overflow protection, native-app touch feel & clean scrolling */
 @media (max-width: 768px) {
   html, body {
     max-width: 100vw;
     overflow-x: clip;
+    overscroll-behavior-x: none;
+    overscroll-behavior-y: contain;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+  }
+  a, button, [role="button"], summary, select {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button, nav {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  input, select, textarea {
+    font-size: 16px;
   }
   *, html, body {
     scrollbar-width: none !important;

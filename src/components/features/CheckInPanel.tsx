@@ -166,7 +166,7 @@ export function CheckInPanel({
       setReason("");
       router.refresh();
     } catch {
-      toast.error("Network problem", "Your check-in was not saved. Please check your connection and try again.");
+      toast.error("Network problem", "Your attendance was not saved. Please check your connection and try again.");
     } finally {
       setSaving(false);
     }
@@ -180,9 +180,6 @@ export function CheckInPanel({
           <Icon name="calendar" className="h-4 w-4 text-[var(--accent)]" />
           <span className="text-[13px] font-semibold text-[var(--text-strong)]">
             {formatDay(date, "long")}
-          </span>
-          <span className="rounded bg-[var(--surface-raised)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-faint)] border border-[var(--line-subtle)]">
-            Today • Locked
           </span>
         </div>
 
@@ -207,7 +204,7 @@ export function CheckInPanel({
             </Badge>
           ) : (
             <Badge tone="blue" icon="clock">
-              Open for Check-in
+              Open for Attendance
             </Badge>
           )}
         </div>
@@ -323,7 +320,7 @@ export function CheckInPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
               <Icon name="clock" className="h-5 w-5" />
-              <h4 className="text-[14px] font-bold">Check-in closed for today (4:00 PM cutoff)</h4>
+              <h4 className="text-[14px] font-bold">Missed OTP attendance closed for today (4:00 PM cutoff)</h4>
             </div>
             <Button
               size="sm"
@@ -529,7 +526,7 @@ export function CheckInPanel({
           title="Active Leave Notice"
           description={
             allHoursBlocked
-              ? "Attendance check-in is disabled during your active leave period."
+              ? "Missed OTP attendance is disabled during your active leave period."
               : "Hours overlapping your leave window are locked; remaining studio hours are open."
           }
           size="md"
@@ -591,7 +588,7 @@ export function CheckInPanel({
         open={delayedModalOpen}
         onClose={() => setDelayedModalOpen(false)}
         title="Delayed Attendance — Contact Admin"
-        description="Same-day self check-in closed at 4:00 PM."
+        description="Same-day Missed OTP attendance closed at 4:00 PM."
         size="sm"
         footer={
           <div className="flex justify-end w-full">
