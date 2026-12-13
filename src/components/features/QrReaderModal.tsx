@@ -223,7 +223,7 @@ export function QrReaderModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs sm:p-4"
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 backdrop-blur-xs sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={mode === "camera" ? "Scan QR Code" : "Use Code"}
@@ -252,7 +252,7 @@ export function QrReaderModal({
             />
 
             {/* Top Bar */}
-            <div className="relative z-10 flex items-center justify-between px-4 pt-4 pb-3 bg-gradient-to-b from-black/75 via-black/35 to-transparent">
+            <div className="relative z-20 flex items-center justify-between px-4 pt-4 pb-3 bg-gradient-to-b from-black/75 via-black/35 to-transparent">
               <div className="flex items-center gap-3">
                 <button
                   type="button"
@@ -313,7 +313,7 @@ export function QrReaderModal({
             </div>
 
             {/* Bottom USE CODE Pill Button (Website Theme Accent) */}
-            <div className="relative z-10 flex flex-col items-center justify-end px-6 pb-8 pt-4 bg-gradient-to-t from-black/80 via-black/40 to-transparent">
+            <div className="relative z-20 flex flex-col items-center justify-end px-6 pb-8 pt-4 bg-gradient-to-t from-black/80 via-black/40 to-transparent">
               <button
                 type="button"
                 onClick={() => {
@@ -322,7 +322,7 @@ export function QrReaderModal({
                   onClearResult();
                   setMode("code");
                 }}
-                className="w-full max-w-[260px] rounded-full border border-[#8ab4f8]/70 bg-[#1a73e8]/25 px-6 py-3 text-[13px] font-bold tracking-[0.08em] text-white uppercase backdrop-blur-sm transition hover:bg-[#1a73e8]/45 active:scale-[0.99] cursor-pointer"
+                className="w-full max-w-[260px] rounded-full border border-white bg-white px-6 py-3 text-[13px] font-bold tracking-[0.08em] text-[#1a73e8] uppercase shadow-md transition hover:bg-[#f0f4f9] active:scale-[0.99] cursor-pointer"
               >
                 USE CODE
               </button>
