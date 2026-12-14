@@ -5,11 +5,10 @@ import { useRouter } from "next/navigation";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Field, Input, Textarea } from "@/components/ui/Field";
+import { Field, Textarea } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
-import { toDayKey } from "@/lib/dates";
 import { parseEmbedSubmission, WEEKLY_LINKEDIN_TARGET } from "@/lib/linkedin";
 
 export type LinkedinPostItem = {
@@ -48,10 +47,8 @@ export function SubmitLinkedinModal({
   const router = useRouter();
   const toast = useToast();
 
-  const today = toDayKey();
   const isEditing = Boolean(editingPost);
   const [urlInput, setUrlInput] = useState(editingPost?.url || "");
-  const [postedOn, setPostedOn] = useState(editingPost?.postedOn || today);
   const [caption, setCaption] = useState(editingPost?.caption || "");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -60,21 +57,18 @@ export function SubmitLinkedinModal({
     if (!open) return;
     if (editingPost) {
       setUrlInput(editingPost.url || "");
-      setPostedOn(editingPost.postedOn || today);
       setCaption(editingPost.caption || "");
     } else {
       setUrlInput("");
-      setPostedOn(today);
       setCaption("");
     }
     setErrors({});
-  }, [open, editingPost, today]);
+  }, [open, editingPost]);
 
   const parsedPreview = useMemo(() => parseEmbedSubmission(urlInput), [urlInput]);
 
   const resetForm = () => {
     setUrlInput("");
-    setPostedOn(today);
     setCaption("");
     setErrors({});
   };
@@ -96,12 +90,6 @@ export function SubmitLinkedinModal({
       nextErrors.url = "Could not detect a valid URL or embed code. Check the link and try again.";
     }
 
-    if (!postedOn) {
-      nextErrors.postedOn = "Please pick the date of the post.";
-    } else if (postedOn > today) {
-      nextErrors.postedOn = "The post date cannot be in the future.";
-    }
-
     if (caption.length > 600) {
       nextErrors.caption = "Caption cannot exceed 600 characters.";
     }
@@ -117,7 +105,6 @@ export function SubmitLinkedinModal({
         body: JSON.stringify({
           ...(editingPost ? { id: editingPost.id } : {}),
           url: urlInput.trim(),
-          postedOn,
           caption: caption.trim() || undefined,
         }),
       });
@@ -215,28 +202,6 @@ export function SubmitLinkedinModal({
               </span>
             </div>
           ) : null}
-        </Field>
-
-        {/* Date posted */}
-        <Field
-          label="Date Published"
-          htmlFor="post-date"
-          required
-          error={errors.postedOn}
-          help="Counts toward the Sunday–Saturday week of this date."
-        >
-          <Input
-            id="post-date"
-            icon="calendar"
-            type="date"
-            max={today}
-            value={postedOn}
-            onChange={(e) => {
-              setPostedOn(e.target.value);
-              if (errors.postedOn) setErrors((prev) => ({ ...prev, postedOn: "" }));
-            }}
-            invalid={Boolean(errors.postedOn)}
-          />
         </Field>
 
         {/* Caption */}

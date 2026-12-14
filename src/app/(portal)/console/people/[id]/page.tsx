@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { PERMISSIONS, type Permission } from "@/lib/constants";
 import { can, isStaff, type PermissionSubject } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
-import { attendanceSummary, filterOptions } from "@/lib/queries";
+import { checkInAnalyticsSummary, filterOptions } from "@/lib/queries";
 import { getStudentComplianceDetail } from "@/lib/student-compliance";
 import { titleCase } from "@/lib/utils";
 
@@ -103,7 +103,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
 
   const [attendance, worklogs, tasks, passes, linkedin, rewards, checkIns, initialRewardDetail] = await Promise.all([
     showAttendance
-      ? attendanceSummary(person.id, { days: 30, joinedAt: person.createdAt })
+      ? checkInAnalyticsSummary(person.id, { days: 30, joinedAt: person.createdAt })
       : Promise.resolve(null),
     showWorklogs
       ? prisma.worklog.findMany({

@@ -972,7 +972,7 @@ function ExtensionDialog({ date, onClose }: { date: string; onClose: () => void 
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           rows={4}
-          placeholder="e.g. I was at the inter-college event all day and the studio wifi was down when I got back after 8:00 PM."
+          placeholder="e.g. I was at the inter-college event all day and the wifi was down when I got back after 8:00 PM."
         />
       </Field>
     </Modal>

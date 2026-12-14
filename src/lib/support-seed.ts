@@ -32,7 +32,7 @@ export const INITIAL_FAQS = [
     title: "How do I request an Activity Gate Pass?",
     category: "GENERAL",
     module: "PROFILE",
-    question: "What is the procedure for studio gate pass authorization?",
+    question: "What is the procedure for gate pass authorization?",
     answer:
       "Navigate to Activity Passes in the menu, select your departure and return time, destination, and rationale. Once approved by a mentor or faculty, your digital slip generates an authenticated pass code to present at security.",
     tags: "activity pass, gate pass, slip, mentor approval",

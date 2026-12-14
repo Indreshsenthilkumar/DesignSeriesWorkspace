@@ -71,7 +71,7 @@ export default async function CheckInPage({
     <div>
       <PageHeader
         title="Check-In / Out"
-        description="Scan the studio's dynamic Check-In and Check-Out QR codes before 4:45 PM IST to track daily studio hours."
+        description="Scan the dynamic Check-In and Check-Out QR codes before 4:45 PM IST to track daily hours."
       />
 
       <CheckInClient

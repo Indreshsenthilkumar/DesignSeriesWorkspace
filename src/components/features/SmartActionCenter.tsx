@@ -179,7 +179,7 @@ export function SmartActionCenter({ items }: { items: SmartActionItem[] }) {
                   swatch.hoverRing
                 )}
               >
-                <div className="min-w-0 space-y-1">
+                <div className="min-w-0 flex flex-1 flex-col justify-between gap-1.5">
                   <div className="flex items-center justify-between gap-1">
                     <span
                       className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white truncate min-w-0"
@@ -198,28 +198,24 @@ export function SmartActionCenter({ items }: { items: SmartActionItem[] }) {
                     ) : null}
                   </div>
 
-                  <h3
-                    className="text-[12.5px] font-bold leading-snug line-clamp-2"
-                    style={{ color: "#ffffff" }}
-                  >
-                    {item.title}
-                  </h3>
-                  <p
-                    className="text-[10.5px] leading-tight line-clamp-2"
-                    style={{ color: "rgba(255,255,255,0.88)" }}
-                  >
-                    {item.subtitle}
-                  </p>
+                  <div className="flex flex-1 items-center py-0.5">
+                    <h3
+                      className="text-[13.5px] sm:text-[14px] font-bold leading-[1.3] tracking-[-0.01em] line-clamp-2"
+                      style={{ color: "#ffffff" }}
+                    >
+                      {item.title}
+                    </h3>
+                  </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-0.5">
+                <div className="flex items-center justify-between gap-2 border-t border-white/15 pt-2">
                   <span
-                    className="text-[10.5px] font-semibold truncate"
-                    style={{ color: "rgba(255,255,255,0.92)" }}
+                    className="text-[11px] font-semibold truncate"
+                    style={{ color: "rgba(255,255,255,0.95)" }}
                   >
                     {item.ctaLabel}
                   </span>
-                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#16181d] text-white shadow-xs transition-transform group-hover:scale-105">
+                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-black/25 text-white transition-transform group-hover:scale-105 group-hover:bg-black/35">
                     <Icon name="arrow-up-right" className="h-3.5 w-3.5" />
                   </span>
                 </div>

@@ -89,7 +89,7 @@ export default async function ConsoleCheckInPage() {
     <div>
       <PageHeader
         title="Check-In QR & Roster"
-        description="Generate live dynamic Check-In and Check-Out QR codes for daily studio sessions, track hours, and unlock check-out for students who missed Check-In."
+        description="Generate live dynamic Check-In and Check-Out QR codes for daily sessions, track hours, and unlock check-out for students who missed Check-In."
       />
 
       <AdminCheckInConsole

@@ -236,7 +236,7 @@ export function CheckInPanel({
                   </span>
                 </div>
                 <p className="mt-1 text-[13px] leading-relaxed text-amber-900/80 dark:text-amber-200/90">
-                  Approved leave covers all studio hours ({formatLeaveWindowSummary(primaryLeave)}).
+                  Approved leave covers all hours ({formatLeaveWindowSummary(primaryLeave)}).
                 </p>
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-amber-200/60 dark:border-amber-800/40">
                   <span className="text-[12px] font-medium text-amber-800 dark:text-amber-300">
@@ -527,7 +527,7 @@ export function CheckInPanel({
           description={
             allHoursBlocked
               ? "Missed OTP attendance is disabled during your active leave period."
-              : "Hours overlapping your leave window are locked; remaining studio hours are open."
+              : "Hours overlapping your leave window are locked; remaining hours are open."
           }
           size="md"
           footer={
@@ -544,7 +544,7 @@ export function CheckInPanel({
                 <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                 <p className="font-medium text-[12.5px] leading-relaxed">
                   {allHoursBlocked
-                    ? "Your approved leave covers the entire studio day, so attendance hours are locked."
+                    ? "Your approved leave covers the entire day, so attendance hours are locked."
                     : `Hours ${blockedHourList.join(", ")} overlap your leave window and are disabled. Hours outside that window can still be logged.`}
                 </p>
               </div>
@@ -605,7 +605,7 @@ export function CheckInPanel({
               <div className="space-y-1">
                 <p className="font-semibold">4:00 PM deadline has passed</p>
                 <p className="text-[12.5px] leading-relaxed text-red-800/90 dark:text-red-200/90">
-                  Missed OTP attendance must be submitted before 4:00 PM on the same day. Please contact your studio mentor or admin to log delayed hours for {formatDay(date, "medium")}.
+                  Missed OTP attendance must be submitted before 4:00 PM on the same day. Please contact your mentor or admin to log delayed hours for {formatDay(date, "medium")}.
                 </p>
               </div>
             </div>

@@ -11,7 +11,6 @@ import { markUserRewardDirtyOp } from "@/lib/rewards-engine";
 const submitSchema = z.object({
   url: z.string().trim().min(1, "Please enter a post link or embed URL."),
   caption: z.string().trim().max(600).default(""),
-  postedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
 
 export const GET = handler(async (request: Request) => {
@@ -56,9 +55,7 @@ export const POST = handler(async (request: Request) => {
     return fail("Please enter a valid post link or LinkedIn embed URL / <iframe> code.", 422);
   }
 
-  if (data.postedOn > toDayKey()) {
-    return fail("The post date cannot be in the future.", 422);
-  }
+  const submittedOn = toDayKey();
 
   const duplicate = await prisma.linkedinPost.findFirst({
     where: {
@@ -78,7 +75,7 @@ export const POST = handler(async (request: Request) => {
         url: parsed.url,
         embedUrl: parsed.embedUrl,
         caption: data.caption,
-        postedOn: data.postedOn,
+        postedOn: submittedOn,
         reviewStatus: "PENDING",
         verified: false,
       },
@@ -193,7 +190,6 @@ const editSchema = z.object({
   id: z.string().min(1),
   url: z.string().trim().min(1, "Please enter a post link or embed URL."),
   caption: z.string().trim().max(600).default(""),
-  postedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
 
 export const PUT = handler(async (request: Request) => {
@@ -223,10 +219,6 @@ export const PUT = handler(async (request: Request) => {
     return fail("Please enter a valid post link or LinkedIn embed URL / <iframe> code.", 422);
   }
 
-  if (data.postedOn > toDayKey()) {
-    return fail("The post date cannot be in the future.", 422);
-  }
-
   const duplicate = await prisma.linkedinPost.findFirst({
     where: {
       id: { not: data.id },
@@ -246,7 +238,7 @@ export const PUT = handler(async (request: Request) => {
         url: parsed.url,
         embedUrl: parsed.embedUrl,
         caption: data.caption,
-        postedOn: data.postedOn,
+        postedOn: existing.postedOn,
         reviewStatus: "PENDING",
         verified: false,
         adminRemark: "",

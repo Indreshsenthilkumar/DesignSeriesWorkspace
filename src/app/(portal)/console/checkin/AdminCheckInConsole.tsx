@@ -18,6 +18,12 @@ import { formatDurationMinutes, formatIstTime, formatSixDigitCode } from "@/lib/
 import { formatRewardPercent } from "@/lib/constants";
 import { formatDay } from "@/lib/dates";
 import { cn, shortYear } from "@/lib/utils";
+import {
+  CheckInMonthlyGrid,
+  type CheckInGridLeave,
+  type CheckInGridRecord,
+  type CheckInGridStudent,
+} from "./CheckInMonthlyGrid";
 
 export type AdminQrSession = {
   id: string;
@@ -57,6 +63,35 @@ export type AdminCheckInRosterRow = {
 
 type RosterSegment = "ALL" | "CHECKED_IN" | "CHECKED_OUT" | "NEEDS_UNLOCK" | "NOT_CHECKED_IN";
 
+function filterCheckInRows<T extends AdminCheckInRosterRow>(
+  source: T[],
+  filters: {
+    search: string;
+    domainFilter: string;
+    yearFilter: string;
+    statusSegment: RosterSegment;
+  }
+): T[] {
+  const q = filters.search.trim().toLowerCase();
+  return source.filter((r) => {
+    if (filters.domainFilter !== "ALL" && r.student.domain !== filters.domainFilter) return false;
+    if (filters.yearFilter !== "ALL" && r.student.year !== filters.yearFilter) return false;
+    if (filters.statusSegment !== "ALL") {
+      const rec = r.record;
+      const done = Boolean(rec?.checkOutAt || rec?.status === "CHECKED_OUT");
+      if (filters.statusSegment === "CHECKED_OUT" && !done) return false;
+      if (filters.statusSegment === "CHECKED_IN" && (!rec?.checkInAt || done)) return false;
+      if (filters.statusSegment === "NEEDS_UNLOCK") {
+        const isAlert = Boolean(!rec?.checkInAt && !done && (rec?.blockedCheckoutAt || rec?.checkoutOverride));
+        if (!isAlert) return false;
+      }
+      if (filters.statusSegment === "NOT_CHECKED_IN" && Boolean(rec?.checkInAt || done)) return false;
+    }
+    if (!q) return true;
+    return `${r.student.name} ${r.student.rollNo} ${r.student.domain}`.toLowerCase().includes(q);
+  });
+}
+
 export function AdminCheckInConsole({
   today,
   initialSessions,
@@ -70,7 +105,7 @@ export function AdminCheckInConsole({
 }) {
   const toast = useToast();
 
-  const [tab, setTab] = useState<"qr" | "roster">("qr");
+  const [tab, setTab] = useState<"qr" | "roster" | "monthly">("qr");
   const [qrMode, setQrMode] = useState<"CHECK_IN" | "CHECK_OUT">("CHECK_IN");
   const [createdInTab, setCreatedInTab] = useState<{ CHECK_IN: boolean; CHECK_OUT: boolean }>({
     CHECK_IN: false,
@@ -98,8 +133,16 @@ export function AdminCheckInConsole({
   const [yearFilter, setYearFilter] = useState("ALL");
   const [statusSegment, setStatusSegment] = useState<RosterSegment>("ALL");
 
+  // Monthly View state
+  const [monthlyMonth, setMonthlyMonth] = useState(today.slice(0, 7));
+  const [monthlyStudents, setMonthlyStudents] = useState<CheckInGridStudent[]>([]);
+  const [monthlyRecords, setMonthlyRecords] = useState<CheckInGridRecord[]>([]);
+  const [monthlyLeaves, setMonthlyLeaves] = useState<CheckInGridLeave[]>([]);
+  const [loadingMonthly, setLoadingMonthly] = useState(false);
+
   // Unlock Check-Out Modal state
   const [unlockTarget, setUnlockTarget] = useState<AdminCheckInRosterRow | null>(null);
+  const [unlockTargetDate, setUnlockTargetDate] = useState<string>(today);
   const [unlockNote, setUnlockNote] = useState("");
   const [manualCheckInTime, setManualCheckInTime] = useState("");
   const [unlockSaving, setUnlockSaving] = useState(false);
@@ -343,6 +386,28 @@ export function AdminCheckInConsole({
     }
   };
 
+  const fetchMonthly = useCallback(async (targetMonth: string) => {
+    setLoadingMonthly(true);
+    try {
+      const res = await fetch(`/api/console/checkin/records?month=${encodeURIComponent(targetMonth)}`);
+      const json = await res.json();
+      if (json.ok) {
+        setMonthlyStudents(json.data.students ?? []);
+        setMonthlyRecords(json.data.records ?? []);
+        setMonthlyLeaves(json.data.leaves ?? []);
+      }
+    } catch {
+      toast.error("Could not load monthly check-in records");
+    } finally {
+      setLoadingMonthly(false);
+    }
+  }, [toast]);
+
+  const handleMonthlyMonthChange = (nextMonth: string) => {
+    setMonthlyMonth(nextMonth);
+    void fetchMonthly(nextMonth);
+  };
+
   const handleRosterDateChange = (nextDate: string) => {
     setRosterDate(nextDate);
     void fetchRoster(nextDate);
@@ -352,7 +417,8 @@ export function AdminCheckInConsole({
     row: AdminCheckInRosterRow,
     allowCheckout: boolean,
     note = "",
-    manualIn = ""
+    manualIn = "",
+    targetDate = rosterDate
   ) => {
     setUnlockSaving(true);
     try {
@@ -361,7 +427,7 @@ export function AdminCheckInConsole({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userId: row.student.id,
-          date: rosterDate,
+          date: targetDate,
           allowCheckout,
           note,
           manualCheckInTime: manualIn,
@@ -375,13 +441,17 @@ export function AdminCheckInConsole({
       toast.success(
         allowCheckout ? "Check-Out Unlocked" : "Unlock Revoked",
         allowCheckout
-          ? `${row.student.name} can now scan Check-Out QR for ${formatDay(rosterDate, "medium")}.`
+          ? `${row.student.name} can now scan Check-Out QR for ${formatDay(targetDate, "medium")}.`
           : `${row.student.name} requires Check-In before Check-Out again.`
       );
       setUnlockTarget(null);
       setUnlockNote("");
       setManualCheckInTime("");
-      await fetchRoster(rosterDate);
+      if (tab === "monthly") {
+        await fetchMonthly(monthlyMonth);
+      } else {
+        await fetchRoster(targetDate);
+      }
     } catch {
       toast.error("Network problem");
     } finally {
@@ -389,15 +459,20 @@ export function AdminCheckInConsole({
     }
   };
 
-  const handleToggleMarkPresent = async (row: AdminCheckInRosterRow, nextMarked: boolean) => {
-    setMarkingUserId(row.student.id);
+  const handleToggleMarkPresent = async (
+    row: AdminCheckInRosterRow,
+    nextMarked: boolean,
+    targetDate = rosterDate
+  ) => {
+    const key = `${row.student.id}::${targetDate}`;
+    setMarkingUserId(key);
     try {
       const res = await fetch("/api/console/checkin/records", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userId: row.student.id,
-          date: rosterDate,
+          date: targetDate,
           marked: nextMarked,
         }),
       });
@@ -406,14 +481,19 @@ export function AdminCheckInConsole({
         toast.error("Action blocked", json.error || "Unable to update check-in/out status");
         return;
       }
-      setRows((prev) =>
-        prev.map((r) =>
-          r.student.id === row.student.id ? { ...r, record: json.data.record } : r
-        )
-      );
+      if (targetDate === rosterDate) {
+        setRows((prev) =>
+          prev.map((r) =>
+            r.student.id === row.student.id ? { ...r, record: json.data.record } : r
+          )
+        );
+      }
+      if (tab === "monthly") {
+        await fetchMonthly(monthlyMonth);
+      }
       toast.success(
         nextMarked ? "Marked Check-In & Out (0m)" : "Check-In & Out mark removed",
-        `${row.student.name} · ${rosterDate}`
+        `${row.student.name} · ${targetDate}`
       );
     } catch {
       toast.error("Network error");
@@ -436,29 +516,16 @@ export function AdminCheckInConsole({
       ? Math.round(durationRows.reduce((a, b) => a + b, 0) / durationRows.length)
       : null;
 
-  const filteredRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return rows.filter((r) => {
-      if (domainFilter !== "ALL" && r.student.domain !== domainFilter) return false;
-      if (yearFilter !== "ALL" && r.student.year !== yearFilter) return false;
-      if (statusSegment !== "ALL") {
-        const rec = r.record;
-        const done = Boolean(rec?.checkOutAt || rec?.status === "CHECKED_OUT");
-        if (statusSegment === "CHECKED_OUT" && !done) return false;
-        if (statusSegment === "CHECKED_IN" && (!rec?.checkInAt || done)) return false;
-        if (statusSegment === "NEEDS_UNLOCK") {
-          const isAlert = Boolean(!rec?.checkInAt && !done && (rec?.blockedCheckoutAt || rec?.checkoutOverride));
-          if (!isAlert) return false;
-        }
-        if (statusSegment === "NOT_CHECKED_IN" && Boolean(rec?.checkInAt || done)) return false;
-      }
-      if (!q) return true;
-      return `${r.student.name} ${r.student.rollNo} ${r.student.domain}`.toLowerCase().includes(q);
-    });
-  }, [rows, search, domainFilter, yearFilter, statusSegment]);
+  const filteredRows = useMemo(
+    () => filterCheckInRows(rows, { search, domainFilter, yearFilter, statusSegment }),
+    [rows, search, domainFilter, yearFilter, statusSegment]
+  );
 
   const filtersActive = Boolean(
-    search.trim() || domainFilter !== "ALL" || yearFilter !== "ALL" || statusSegment !== "ALL"
+    search.trim() ||
+      domainFilter !== "ALL" ||
+      yearFilter !== "ALL" ||
+      statusSegment !== "ALL"
   );
 
   const resetRosterFilters = () => {
@@ -539,6 +606,24 @@ export function AdminCheckInConsole({
               </span>
             ) : null}
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTab("monthly");
+              if (monthlyStudents.length === 0 && !loadingMonthly) {
+                void fetchMonthly(monthlyMonth);
+              }
+            }}
+            className={cn(
+              "inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-[13px] font-semibold transition-colors cursor-pointer",
+              tab === "monthly"
+                ? "bg-[#1a73e8] text-white shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+            )}
+          >
+            <Icon name="calendar" className="h-4 w-4" />
+            Monthly View
+          </button>
         </div>
       </div>
 
@@ -552,7 +637,7 @@ export function AdminCheckInConsole({
             <CardHeader
               icon="qr"
               title="Dynamic QR Controls"
-              subtitle={`Today's studio session (${formatDay(today, "long")}). 6-digit numeric dynamic code updates automatically when rotated.`}
+              subtitle={`Today's session (${formatDay(today, "long")}). 6-digit numeric dynamic code updates automatically when rotated.`}
             />
 
             <div>
@@ -737,9 +822,23 @@ export function AdminCheckInConsole({
             )}
           </Card>
         </div>
+      ) : tab === "monthly" ? (
+        /* ------------------------------------------------------------------ */
+        /* TAB 3: MONTHLY MATRIX OVERVIEW (WORKLOG-STYLE GRID)                */
+        /* ------------------------------------------------------------------ */
+        <CheckInMonthlyGrid
+          students={monthlyStudents}
+          records={monthlyRecords}
+          leaves={monthlyLeaves}
+          month={monthlyMonth}
+          loading={loadingMonthly}
+          onMonthChange={handleMonthlyMonthChange}
+          onRefresh={() => void fetchMonthly(monthlyMonth)}
+          options={options}
+        />
       ) : (
         /* ------------------------------------------------------------------ */
-        /* TAB 2: DAILY ROSTER & CHECKOUT UNLOCK (PEOPLE-PAGE UI PATTERN)     */
+        /* TAB 2: DAILY ROSTER                                                */
         /* ------------------------------------------------------------------ */
         <div className="space-y-4">
           {/* Toolbar Card matching PeopleClient.tsx */}
@@ -910,7 +1009,7 @@ export function AdminCheckInConsole({
               <EmptyState
                 icon="users"
                 title="No students match these filters"
-                description="Try clearing the search query or changing the status tab."
+                description="Try clearing the search query, picking another date, or changing the status tab."
               />
             </Card>
           ) : (
@@ -934,14 +1033,16 @@ export function AdminCheckInConsole({
                     <TBody>
                       {filteredRows.map((row) => {
                         const rec = row.record;
+                        const rowDate = rosterDate;
                         const isCheckedOut = Boolean(rec?.checkOutAt || rec?.status === "CHECKED_OUT");
                         const isCheckedIn = Boolean(rec?.checkInAt && !isCheckedOut);
                         const isUnlocked = Boolean(!rec?.checkInAt && rec?.checkoutOverride && !isCheckedOut);
                         const isBlocked = Boolean(!rec?.checkInAt && rec?.blockedCheckoutAt && !rec?.checkoutOverride);
                         const hasScannedTimes = Boolean(rec?.checkInAt || rec?.checkOutAt);
+                        const rowKey = `${row.student.id}::${rowDate}`;
 
                         return (
-                          <TR key={row.student.id} interactive>
+                          <TR key={rowKey} interactive>
                             <TD className="px-3">
                               <PersonCell
                                 name={row.student.name}
@@ -958,8 +1059,8 @@ export function AdminCheckInConsole({
                               <input
                                 type="checkbox"
                                 checked={isCheckedOut}
-                                disabled={markingUserId === row.student.id || (isCheckedOut && hasScannedTimes)}
-                                onChange={(e) => void handleToggleMarkPresent(row, e.target.checked)}
+                                disabled={markingUserId === rowKey || (isCheckedOut && hasScannedTimes)}
+                                onChange={(e) => void handleToggleMarkPresent(row, e.target.checked, rowDate)}
                                 aria-label={`Mark check-in and check-out for ${row.student.name}`}
                                 title={
                                   isCheckedOut && hasScannedTimes
@@ -1013,7 +1114,7 @@ export function AdminCheckInConsole({
                                     size="sm"
                                     variant="ghost"
                                     disabled={unlockSaving}
-                                    onClick={() => void handleGrantOrRevokeOverride(row, false)}
+                                    onClick={() => void handleGrantOrRevokeOverride(row, false, "", "", rowDate)}
                                   >
                                     Lock Back
                                   </Button>
@@ -1023,6 +1124,7 @@ export function AdminCheckInConsole({
                                     variant={isBlocked ? "danger" : "secondary"}
                                     onClick={() => {
                                       setUnlockTarget(row);
+                                      setUnlockTargetDate(rowDate);
                                       setUnlockNote("");
                                       setManualCheckInTime("");
                                     }}
@@ -1048,14 +1150,16 @@ export function AdminCheckInConsole({
               <ul className="grid min-w-0 gap-2.5 sm:grid-cols-2 lg:hidden">
                 {filteredRows.map((row) => {
                   const rec = row.record;
+                  const rowDate = rosterDate;
                   const isCheckedOut = Boolean(rec?.checkOutAt || rec?.status === "CHECKED_OUT");
                   const isCheckedIn = Boolean(rec?.checkInAt && !isCheckedOut);
                   const isUnlocked = Boolean(!rec?.checkInAt && rec?.checkoutOverride && !isCheckedOut);
                   const isBlocked = Boolean(!rec?.checkInAt && rec?.blockedCheckoutAt && !rec?.checkoutOverride);
                   const hasScannedTimes = Boolean(rec?.checkInAt || rec?.checkOutAt);
+                  const rowKey = `${row.student.id}::${rowDate}`;
 
                   return (
-                    <li key={row.student.id} className="surface-flat min-w-0 overflow-hidden p-3.5 space-y-3">
+                    <li key={rowKey} className="surface-flat min-w-0 overflow-hidden p-3.5 space-y-3">
                       <div className="flex min-w-0 items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
                           <PersonCell
@@ -1109,8 +1213,8 @@ export function AdminCheckInConsole({
                           <input
                             type="checkbox"
                             checked={isCheckedOut}
-                            disabled={markingUserId === row.student.id || (isCheckedOut && hasScannedTimes)}
-                            onChange={(e) => void handleToggleMarkPresent(row, e.target.checked)}
+                            disabled={markingUserId === rowKey || (isCheckedOut && hasScannedTimes)}
+                            onChange={(e) => void handleToggleMarkPresent(row, e.target.checked, rowDate)}
                             className="h-4 w-4 rounded border-[var(--line-default)] accent-[#1a73e8] disabled:opacity-50"
                           />
                           <span>Mark In/Out (0m)</span>
@@ -1122,7 +1226,7 @@ export function AdminCheckInConsole({
                             size="sm"
                             variant="ghost"
                             disabled={unlockSaving}
-                            onClick={() => void handleGrantOrRevokeOverride(row, false)}
+                            onClick={() => void handleGrantOrRevokeOverride(row, false, "", "", rowDate)}
                           >
                             Lock Back
                           </Button>
@@ -1132,6 +1236,7 @@ export function AdminCheckInConsole({
                             variant={isBlocked ? "danger" : "secondary"}
                             onClick={() => {
                               setUnlockTarget(row);
+                              setUnlockTargetDate(rowDate);
                               setUnlockNote("");
                               setManualCheckInTime("");
                             }}
@@ -1156,7 +1261,7 @@ export function AdminCheckInConsole({
         open={Boolean(unlockTarget)}
         onClose={() => setUnlockTarget(null)}
         title={`Allow Check-Out — ${unlockTarget?.student.name ?? ""}`}
-        description={`Allow ${unlockTarget?.student.rollNo ?? ""} to scan Check-Out QR on ${formatDay(rosterDate, "medium")} without prior Check-In.`}
+        description={`Allow ${unlockTarget?.student.rollNo ?? ""} to scan Check-Out QR on ${formatDay(unlockTargetDate, "medium")} without prior Check-In.`}
         size="md"
       >
         {unlockTarget ? (
@@ -1164,7 +1269,7 @@ export function AdminCheckInConsole({
             <Field
               label="Optional Check-In Time (24h IST, e.g. 09:15)"
               htmlFor="unlock-time"
-              help="Leave blank to allow Check-Out without a Check-In timestamp, or enter arrival time to calculate studio hours."
+              help="Leave blank to allow Check-Out without a Check-In timestamp, or enter arrival time to calculate hours."
             >
               <Input
                 id="unlock-time"
@@ -1193,7 +1298,8 @@ export function AdminCheckInConsole({
                     unlockTarget,
                     true,
                     unlockNote.trim(),
-                    manualCheckInTime
+                    manualCheckInTime,
+                    unlockTargetDate
                   )
                 }
               >
@@ -1208,7 +1314,7 @@ export function AdminCheckInConsole({
       <Modal
         open={kioskOpen && Boolean(activeSession && qrSvgUrl)}
         onClose={() => setKioskOpen(false)}
-        title={activeSession?.type === "CHECK_IN" ? "Studio Check-In QR" : "Studio Check-Out QR"}
+        title={activeSession?.type === "CHECK_IN" ? "Check-In QR" : "Check-Out QR"}
         description={formatDay(today, "long")}
         size="lg"
       >

@@ -744,7 +744,7 @@ export function CheckInClient({
                   : `No matching logs in ${calendarMeta.label}`}
               </p>
               <p className="mt-1 text-[12px] text-[var(--text-faint)]">
-                Scan the studio Check-In QR when arriving to record your daily hours.
+                Scan the Check-In QR when arriving to record your daily hours.
               </p>
             </div>
           ) : (
@@ -1025,7 +1025,7 @@ function CheckOutExtensionModal({
       onClose={onClose}
       size="sm"
       title={`Check-Out Extension — ${formatDay(date, "medium")}`}
-      description="Studio QR Check-Out closes at 4:45 PM IST. Explain why you missed checking out on time — an admin will mark you checked out upon approval."
+      description="QR Check-Out closes at 4:45 PM IST. Explain why you missed checking out on time — an admin will mark you checked out upon approval."
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={saving}>

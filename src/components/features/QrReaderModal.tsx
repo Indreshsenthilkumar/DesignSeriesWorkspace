@@ -371,7 +371,7 @@ export function QrReaderModal({
                 Enter 6-digit code
               </h3>
               <p className="mt-1 text-center text-[13px] text-[var(--text-muted)]">
-                Type the code shown on the studio check-in screen.
+                Type the code shown on the check-in screen.
               </p>
 
               {/* 6 Individual Digit Boxes */}

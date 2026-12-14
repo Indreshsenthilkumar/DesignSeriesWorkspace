@@ -1006,7 +1006,10 @@ async function StudentDashboard({
   const showSupport = isPortalModuleEnabled(user.portalNavDisabled, "/support");
   const rewardsStatHref = showRewards ? "/rewards" : showLeaderboard ? "/leaderboard" : undefined;
 
-  const checkInDone = Boolean(todayCheckIn?.checkInAt || todayCheckIn?.status === "CHECKED_OUT");
+  const checkInDone = Boolean(
+    (todayCheckIn?.checkInAt && todayCheckIn?.checkOutAt) ||
+      todayCheckIn?.status === "CHECKED_OUT"
+  );
   const checkInDetail = todayCheckIn?.checkOutAt || todayCheckIn?.status === "CHECKED_OUT"
     ? `${formatDurationMinutes(todayCheckIn.totalMinutes ?? 0)} · Out`
     : todayCheckIn?.checkInAt
@@ -1024,8 +1027,8 @@ async function StudentDashboard({
       id: "action-checkin",
       group: "ACTION",
       categoryLabel: "Check-In",
-      title: "Studio Check-In Pending",
-      subtitle: "Remember to scan the Check-In QR code when arriving at the studio.",
+      title: "Check-In Pending",
+      subtitle: "Remember to scan the Check-In QR code when arriving.",
       ctaLabel: "Scan Check-In QR",
       href: "/checkin?scan=1",
       tone: "amber",
@@ -1041,7 +1044,7 @@ async function StudentDashboard({
         id: "action-checkout",
         group: "ACTION",
         categoryLabel: "Check-Out",
-        title: "Studio Check-Out Pending",
+        title: "Check-Out Pending",
         subtitle: `Checked in at ${formatIstTime(todayCheckIn.checkInAt)}. Scan Check-Out QR before 4:45 PM IST.`,
         ctaLabel: "Scan Check-Out QR",
         href: "/checkin?scan=1",
@@ -1088,7 +1091,7 @@ async function StudentDashboard({
       group: "ACTION",
       categoryLabel: "Worklog Reminder",
       title: "You haven't logged your worklog today",
-      subtitle: "Log today's studio worklog before the 8:00 PM IST daily lock.",
+      subtitle: "Log today's worklog before the 8:00 PM IST daily lock.",
       ctaLabel: "Write Worklog",
       href: "/worklog?write=1",
       tone: "amber",
@@ -1268,7 +1271,7 @@ async function StudentDashboard({
         group: "UPDATE",
         categoryLabel: "Extension Approved",
         title: "Check-Out Extension Approved",
-        subtitle: `Your studio check-out for ${formatDay(recentCheckoutExt.date, "medium")} was marked completed.`,
+        subtitle: `Your check-out for ${formatDay(recentCheckoutExt.date, "medium")} was marked completed.`,
         ctaLabel: "View Check-In",
         href: "/checkin",
         tone: "green",

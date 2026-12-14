@@ -279,7 +279,7 @@ export function StudentRewardDetailCard({
               ))}
             </div>
           ) : (
-            <p className="text-[var(--text-faint)]">All studio days checked in & out</p>
+            <p className="text-[var(--text-faint)]">All days checked in & out</p>
           )}
         </div>
         <div className="border-t border-[var(--line-soft)] pt-2.5">

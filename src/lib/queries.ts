@@ -201,6 +201,114 @@ export function buildAttendanceSummaryFromRows(
   };
 }
 
+export function buildCheckInAnalyticsSummaryFromRows(
+  rows: Array<{
+    date: string;
+    checkInAt: Date | null;
+    checkOutAt: Date | null;
+    totalMinutes: number | null;
+    status: string;
+  }>,
+  options: { days?: number; joinedAt?: Date } = {}
+): AttendanceSummary {
+  const days = options.days ?? 30;
+  const today = toDayKey();
+
+  const window = lastNDays(days, today);
+  const previousWindow = lastNDays(days, addDays(window[0], -1));
+  const minKey = previousWindow[0];
+
+  const joinKey = options.joinedAt ? toDayKey(options.joinedAt) : window[0];
+  const trackable = (key: string) => !isSundayDayKey(key) && key >= joinKey;
+
+  const byDate = new Map<string, { present: boolean; checkedOut: boolean; hours: number }>();
+  for (const row of rows) {
+    if (row.date < minKey || row.date > today) continue;
+    const checkedOut = row.status === "CHECKED_OUT" || Boolean(row.checkOutAt);
+    const present = checkedOut || Boolean(row.checkInAt);
+    let hours = 0;
+    if (row.totalMinutes != null && row.totalMinutes > 0) {
+      hours = Math.round((row.totalMinutes / 60) * 10) / 10;
+    } else if (row.checkInAt && !row.checkOutAt && row.date === today) {
+      hours = Math.max(0, Math.round(((Date.now() - row.checkInAt.getTime()) / 3_600_000) * 10) / 10);
+    }
+    byDate.set(row.date, { present, checkedOut, hours });
+  }
+
+  const countIn = (keys: string[]) => {
+    const trackedDays = keys.filter(trackable);
+    const presentDays = trackedDays.filter((key) => byDate.get(key)?.present).length;
+    const hours =
+      Math.round(
+        trackedDays.reduce((sum, key) => sum + (byDate.get(key)?.hours ?? 0), 0) * 10
+      ) / 10;
+    return {
+      presentDays,
+      hours,
+      possibleHours: trackedDays.length * ATTENDANCE_HOURS.length,
+      trackedDays,
+    };
+  };
+
+  const current = countIn(window);
+  const previous = countIn(previousWindow);
+
+  const fullDays = current.trackedDays.filter((key) => {
+    const entry = byDate.get(key);
+    return Boolean(entry?.checkedOut || (entry?.hours ?? 0) >= ATTENDANCE_HOURS.length);
+  }).length;
+  const daysPresent = current.presentDays;
+
+  let streak = 0;
+  for (let i = current.trackedDays.length - 1; i >= 0; i -= 1) {
+    const key = current.trackedDays[i];
+    if (key === today && !byDate.get(key)?.present) continue;
+    if (byDate.get(key)?.present) streak += 1;
+    else break;
+  }
+
+  return {
+    rate: pct(daysPresent, current.trackedDays.length),
+    previousRate: pct(previous.presentDays, previous.trackedDays.length),
+    hoursLogged: current.hours,
+    hoursPossible: current.possibleHours,
+    fullDays,
+    daysPresent,
+    daysTracked: current.trackedDays.length,
+    streak,
+    todayHours: [],
+    todayReason: "",
+    byDay: window.map((key) => ({
+      key,
+      value: Math.min(ATTENDANCE_HOURS.length, byDate.get(key)?.hours ?? 0),
+      max: ATTENDANCE_HOURS.length,
+    })),
+  };
+}
+
+export async function checkInAnalyticsSummary(
+  userId: string,
+  options: { days?: number; joinedAt?: Date } = {}
+): Promise<AttendanceSummary> {
+  const days = options.days ?? 30;
+  const today = toDayKey();
+  const window = lastNDays(days, today);
+  const previousWindow = lastNDays(days, addDays(window[0], -1));
+
+  const rows = await prisma.checkInRecord.findMany({
+    where: { userId, date: { gte: previousWindow[0], lte: today } },
+    select: {
+      date: true,
+      checkInAt: true,
+      checkOutAt: true,
+      totalMinutes: true,
+      status: true,
+    },
+  });
+
+  return buildCheckInAnalyticsSummaryFromRows(rows, options);
+}
+
 export async function attendanceSummary(
   userId: string,
   options: { days?: number; joinedAt?: Date } = {}
@@ -327,7 +435,7 @@ export async function studentDashboard(user: {
   const today = toDayKey();
 
   const [attendance, worklog, allOpenTasks, allRelevantPasses, notifications, rank] = await Promise.all([
-    attendanceSummary(user.id, { days: 30, joinedAt: user.createdAt }),
+    checkInAnalyticsSummary(user.id, { days: 30, joinedAt: user.createdAt }),
     worklogSummary(user.id),
     prisma.task.findMany({
       where: { assigneeId: user.id, status: { not: "DONE" } },

@@ -44,7 +44,7 @@ export function ScanConsole({ students }: { students: ScanStudent[] }) {
   const [code, setCode] = useState("");
   const [selected, setSelected] = useState<ScanStudent | null>(null);
   const [hours, setHours] = useState<Set<number>>(new Set());
-  const [reason, setReason] = useState("Checked in at the studio door.");
+  const [reason, setReason] = useState("Checked in at the door.");
   const [saving, setSaving] = useState(false);
   const [recent, setRecent] = useState<Array<{ name: string; rollNo: string; hours: number[]; at: string }>>([]);
 
@@ -108,7 +108,7 @@ export function ScanConsole({ students }: { students: ScanStudent[] }) {
           date: today,
           hours: [...hours],
           status: "PRESENT",
-          reason: reason.trim() || "Checked in at the studio door.",
+          reason: reason.trim() || "Checked in at the door.",
         }),
       });
       const payload = await response.json();

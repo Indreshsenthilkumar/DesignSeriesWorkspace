@@ -331,10 +331,10 @@ export function PersonDetailClient({
               <CardHeader
                 icon="chart"
                 title="Attendance Shape"
-                subtitle={`${attendance.hoursLogged} of ${attendance.hoursPossible} hours logged over 30 days.`}
+                subtitle={`${attendance.rate}% attended · ${attendance.hoursLogged} of ${attendance.hoursPossible} hrs over 30 days.`}
                 action={
-                  <LinkButton href="/console/attendance" size="sm" variant="ghost" iconRight="chevron-right">
-                    Matrix
+                  <LinkButton href="/console/checkin" size="sm" variant="ghost" iconRight="chevron-right">
+                    Check-In Roster
                   </LinkButton>
                 }
               />
@@ -342,7 +342,7 @@ export function PersonDetailClient({
                 data={attendance.byDay}
                 tone="blue"
                 height={72}
-                formatLabel={(key, value) => `${formatDay(key, "medium")} — ${value}/${ATTENDANCE_HOURS.length}`}
+                formatLabel={(key, value) => `${formatDay(key, "medium")} — ${value} hrs`}
               />
             </Card>
           ) : null}
@@ -628,7 +628,7 @@ export function PersonDetailClient({
       <Card>
         <CardHeader
           title="Check-In / Out Logs"
-          subtitle="Recent daily studio QR check-in and check-out sessions"
+          subtitle="Recent daily QR check-in and check-out sessions"
           action={
             checkIns.length > 6 ? (
               <Button size="sm" variant="ghost" onClick={() => setShowAllCheckIns((v) => !v)}>

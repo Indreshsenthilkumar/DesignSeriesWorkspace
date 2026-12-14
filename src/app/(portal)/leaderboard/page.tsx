@@ -249,7 +249,7 @@ export default async function LeaderboardPage() {
                   Scheduled holidays &amp; approved leaves exempt
                 </p>
                 <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  Post 2x/week on LinkedIn and log studio hours cleanly to stay at 100%.
+                  Post 2x/week on LinkedIn and log hours cleanly to stay at 100%.
                 </p>
               </div>
               <SubmitLinkedinButton size="sm" label="Submit Post" />

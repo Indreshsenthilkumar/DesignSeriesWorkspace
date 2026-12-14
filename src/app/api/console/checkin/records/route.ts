@@ -4,13 +4,86 @@ import { z } from "zod";
 import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiPermission } from "@/lib/auth";
 import { computeDurationMinutes } from "@/lib/checkin";
-import { toDayKey } from "@/lib/dates";
+import { endOfMonth, toDayKey } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { markUserRewardDirtyOp } from "@/lib/rewards-engine";
 
 export const GET = handler(async (request: Request) => {
   await requireApiPermission("permCheckIn");
   const { searchParams } = new URL(request.url);
+  const month = searchParams.get("month");
+
+  if (month && /^\d{4}-\d{2}$/.test(month)) {
+    const monthStart = `${month}-01`;
+    const monthEnd = endOfMonth(monthStart);
+
+    const [students, records, approvedLeaves] = await Promise.all([
+      prisma.user.findMany({
+        where: {
+          role: { in: ["STUDENT", "STUDENT_ADMIN", "ADMIN"] },
+          systemStatus: "ACTIVE",
+        },
+        orderBy: { name: "asc" },
+        select: {
+          id: true,
+          name: true,
+          rollNo: true,
+          role: true,
+          domain: true,
+          year: true,
+        },
+      }),
+      prisma.checkInRecord.findMany({
+        where: { date: { gte: monthStart, lte: monthEnd } },
+        orderBy: [{ date: "desc" }, { updatedAt: "desc" }],
+        include: {
+          unlocker: { select: { id: true, name: true } },
+        },
+      }),
+      prisma.leaveRequest.findMany({
+        where: {
+          status: { in: ["APPROVED", "Approved", "approved"] },
+          fromDate: { lte: monthEnd },
+          toDate: { gte: monthStart },
+          user: {
+            role: { in: ["STUDENT", "STUDENT_ADMIN", "ADMIN"] },
+            systemStatus: "ACTIVE",
+          },
+        },
+        select: {
+          id: true,
+          userId: true,
+          leaveType: true,
+          fromDate: true,
+          toDate: true,
+          duration: true,
+          reason: true,
+        },
+      }),
+    ]);
+
+    return ok({
+      month,
+      students,
+      records: records.map((rec) => ({
+        id: rec.id,
+        userId: rec.userId,
+        date: rec.date,
+        checkInAt: rec.checkInAt?.toISOString() ?? null,
+        checkOutAt: rec.checkOutAt?.toISOString() ?? null,
+        totalMinutes: rec.totalMinutes,
+        checkoutOverride: rec.checkoutOverride,
+        checkoutOverrideNote: rec.checkoutOverrideNote,
+        checkoutOverrideAt: rec.checkoutOverrideAt?.toISOString() ?? null,
+        unlockerName: rec.unlocker?.name ?? null,
+        blockedCheckoutAt: rec.blockedCheckoutAt?.toISOString() ?? null,
+        rewardPenalty: rec.rewardPenalty,
+        status: rec.status,
+      })),
+      leaves: approvedLeaves,
+    });
+  }
+
   const date = searchParams.get("date") || toDayKey();
 
   const [students, records] = await Promise.all([
@@ -71,6 +144,8 @@ const overrideSchema = z.object({
   note: z.string().trim().max(300).optional().default(""),
   /** Optional HH:MM (24h IST) manual check-in time when admin unlocks/grants check-in + checkout. */
   manualCheckInTime: z.string().regex(/^\d{2}:\d{2}$/).optional().or(z.literal("")),
+  /** Optional HH:MM (24h IST) manual check-out time when admin manually records check-out. */
+  manualCheckOutTime: z.string().regex(/^\d{2}:\d{2}$/).optional().or(z.literal("")),
 });
 
 export const PATCH = handler(async (request: Request) => {
@@ -92,6 +167,14 @@ export const PATCH = handler(async (request: Request) => {
     }
   }
 
+  let manualCheckOutAt: Date | undefined;
+  if (data.allowCheckout && data.manualCheckOutTime) {
+    manualCheckOutAt = new Date(`${data.date}T${data.manualCheckOutTime}:00+05:30`);
+    if (Number.isNaN(manualCheckOutAt.getTime())) {
+      return fail("Invalid manual check-out time.", 400);
+    }
+  }
+
   const existing = await prisma.checkInRecord.findUnique({
     where: { userId_date: { userId: data.userId, date: data.date } },
   });
@@ -101,11 +184,15 @@ export const PATCH = handler(async (request: Request) => {
   let record;
   if (data.allowCheckout) {
     const nextCheckInAt = manualCheckInAt ?? existing?.checkInAt ?? null;
+    const nextCheckOutAt = manualCheckOutAt ?? existing?.checkOutAt ?? null;
+    if (nextCheckInAt && nextCheckOutAt && nextCheckOutAt.getTime() < nextCheckInAt.getTime()) {
+      return fail("Check-out time cannot be earlier than check-in time.", 400);
+    }
     const nextTotal =
-      nextCheckInAt && existing?.checkOutAt
-        ? computeDurationMinutes(nextCheckInAt, existing.checkOutAt)
+      nextCheckInAt && nextCheckOutAt
+        ? computeDurationMinutes(nextCheckInAt, nextCheckOutAt)
         : existing?.totalMinutes ?? null;
-    const nextStatus = existing?.checkOutAt
+    const nextStatus = nextCheckOutAt
       ? "CHECKED_OUT"
       : nextCheckInAt
       ? "CHECKED_IN"
@@ -119,8 +206,11 @@ export const PATCH = handler(async (request: Request) => {
               checkoutOverride: true,
               checkoutOverrideBy: admin.id,
               checkoutOverrideAt: now,
-              checkoutOverrideNote: data.note || "Checkout unlocked by admin",
+              checkoutOverrideNote:
+                data.note ||
+                (manualCheckOutAt ? "Manual check-in/out by admin" : "Checkout unlocked by admin"),
               ...(manualCheckInAt ? { checkInAt: manualCheckInAt } : {}),
+              ...(manualCheckOutAt ? { checkOutAt: manualCheckOutAt } : {}),
               totalMinutes: nextTotal,
               status: nextStatus,
             },
@@ -133,10 +223,14 @@ export const PATCH = handler(async (request: Request) => {
               userId: data.userId,
               date: data.date,
               checkInAt: manualCheckInAt ?? null,
+              checkOutAt: manualCheckOutAt ?? null,
+              totalMinutes: nextTotal,
               checkoutOverride: true,
               checkoutOverrideBy: admin.id,
               checkoutOverrideAt: now,
-              checkoutOverrideNote: data.note || "Checkout unlocked by admin",
+              checkoutOverrideNote:
+                data.note ||
+                (manualCheckOutAt ? "Manual check-in/out by admin" : "Checkout unlocked by admin"),
               status: nextStatus,
             },
           }),
@@ -148,8 +242,11 @@ export const PATCH = handler(async (request: Request) => {
       userId: data.userId,
       date: data.date,
       manualCheckInTime: data.manualCheckInTime || null,
+      manualCheckOutTime: data.manualCheckOutTime || null,
       note: data.note,
     });
+    revalidateTag("dashboard", { expire: 0 });
+    revalidateTag("checkins", { expire: 0 });
   } else {
     if (!existing) {
       return ok({ record: null });
