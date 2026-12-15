@@ -6,6 +6,7 @@ import { requireApiPermission } from "@/lib/auth";
 import { generateDynamicQrToken } from "@/lib/checkin";
 import { toDayKey } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
+import { withRotatingSecret } from "@/lib/qr-rotation-server";
 
 async function allocateUniqueActiveCode(): Promise<string> {
   for (let i = 0; i < 12; i++) {
@@ -35,7 +36,7 @@ export const GET = handler(async (request: Request) => {
     },
   });
 
-  return ok({ date, sessions });
+  return ok({ date, sessions: sessions.map(withRotatingSecret), serverTime: Date.now() });
 });
 
 const createQrSchema = z.object({
@@ -78,7 +79,7 @@ export const POST = handler(async (request: Request) => {
     autoRotateSec: data.autoRotateSec,
   });
 
-  return ok({ session }, 201);
+  return ok({ session: withRotatingSecret(session), serverTime: Date.now() }, 201);
 });
 
 const updateQrSchema = z.object({
@@ -108,7 +109,7 @@ export const PATCH = handler(async (request: Request) => {
       include: { createdBy: { select: { id: true, name: true } } },
     });
     revalidateTag("checkin-qr", { expire: 0 });
-    return ok({ session: updated });
+    return ok({ session: withRotatingSecret(updated), serverTime: Date.now() });
   }
 
   if (body.action === "TOGGLE_ACTIVE") {
@@ -127,7 +128,7 @@ export const PATCH = handler(async (request: Request) => {
     await audit(admin.id, "CHECKIN_QR_TOGGLE", "CheckInQrSession", existing.id, {
       isActive: nextActive,
     });
-    return ok({ session: updated });
+    return ok({ session: withRotatingSecret(updated), serverTime: Date.now() });
   }
 
   if (body.action === "SET_AUTO_ROTATE") {
@@ -137,7 +138,7 @@ export const PATCH = handler(async (request: Request) => {
       include: { createdBy: { select: { id: true, name: true } } },
     });
     revalidateTag("checkin-qr", { expire: 0 });
-    return ok({ session: updated });
+    return ok({ session: withRotatingSecret(updated), serverTime: Date.now() });
   }
 
   return fail("Invalid action.", 400);

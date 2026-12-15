@@ -5,23 +5,45 @@ import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiUser } from "@/lib/auth";
 import { computeDurationMinutes, extractQrTokenFromScan, formatIstTime } from "@/lib/checkin";
 import { CHECKOUT_CUTOFF_MINUTES } from "@/lib/constants";
-import { minutesSinceMidnight, toDayKey } from "@/lib/dates";
+import { addDays, minutesSinceMidnight, toDayKey } from "@/lib/dates";
+import { findQrSessionForScan } from "@/lib/qr-rotation-server";
 import { isPortalModuleEnabled } from "@/lib/nav";
 import { prisma } from "@/lib/prisma";
 import { markUserRewardDirtyOp } from "@/lib/rewards-engine";
 
-const GRACE_WINDOW_MS = 12_000;
+type ActiveQrSession = {
+  id: string;
+  date: string;
+  type: string;
+  token: string;
+  previousToken: string | null;
+  rotatedAt: Date | string | null;
+  autoRotateSec: number;
+};
 
-const getCachedActiveQrSessions = unstable_cache(
-  async () => {
-    return prisma.checkInQrSession.findMany({
-      where: { isActive: true },
-      orderBy: { updatedAt: "desc" },
-    });
-  },
-  ["active-checkin-qr"],
-  { revalidate: 5, tags: ["checkin-qr"] }
-);
+// Only today's and yesterday's sessions can match (yesterday's exist solely to give a
+// clear "wrong date" message). Older sessions are never left active forever in the scan path.
+function loadActiveQrSessions(today: string): Promise<ActiveQrSession[]> {
+  return prisma.checkInQrSession.findMany({
+    where: { isActive: true, date: { gte: addDays(today, -1) } },
+    orderBy: { updatedAt: "desc" },
+    select: {
+      id: true,
+      date: true,
+      type: true,
+      token: true,
+      previousToken: true,
+      rotatedAt: true,
+      autoRotateSec: true,
+    },
+  });
+}
+
+// Keyed by `today` (function argument), so the cache naturally rolls over each day.
+const getCachedActiveQrSessions = unstable_cache(loadActiveQrSessions, ["active-checkin-qr-v2"], {
+  revalidate: 5,
+  tags: ["checkin-qr"],
+});
 
 export const GET = handler(async () => {
   const user = await requireApiUser();
@@ -79,46 +101,11 @@ export const POST = handler(async (request: Request) => {
   const today = toDayKey();
   const now = new Date();
 
-  // Match active today session via short-lived cache first; fall back to live DB on miss
-  const cachedActive = await getCachedActiveQrSessions();
-  const cutoffTime = now.getTime() - GRACE_WINDOW_MS;
-  let qrSession: Awaited<ReturnType<typeof prisma.checkInQrSession.findFirst>> =
-    cachedActive.find((s) => s.date === today && s.token === token) ??
-    cachedActive.find(
-      (s) =>
-        s.token === token ||
-        (s.previousToken === token &&
-          s.rotatedAt !== null &&
-          new Date(s.rotatedAt).getTime() >= cutoffTime)
-    ) ??
-    null;
-
-  if (!qrSession) {
-    qrSession = await prisma.checkInQrSession.findFirst({
-      where: {
-        date: today,
-        isActive: true,
-        token,
-      },
-      orderBy: { updatedAt: "desc" },
-    });
-  }
-
-  if (!qrSession) {
-    qrSession = await prisma.checkInQrSession.findFirst({
-      where: {
-        isActive: true,
-        OR: [
-          { token },
-          {
-            previousToken: token,
-            rotatedAt: { gte: new Date(cutoffTime) },
-          },
-        ],
-      },
-      orderBy: { updatedAt: "desc" },
-    });
-  }
+  // Match against the short-lived cache first; on a miss (e.g. a QR created seconds ago),
+  // re-check once against the live DB.
+  const qrSession =
+    (await findQrSessionForScan(await getCachedActiveQrSessions(today), token, today, now.getTime())) ??
+    (await findQrSessionForScan(await loadActiveQrSessions(today), token, today, now.getTime()));
 
   if (!qrSession) {
     return fail(
