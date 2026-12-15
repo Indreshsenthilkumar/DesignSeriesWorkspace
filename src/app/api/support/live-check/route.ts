@@ -71,6 +71,8 @@ export const GET = handler(async (request: Request) => {
     }));
   }
 
-  return ok({ unreadCount, newReplies });
+  // The client uses serverTime as its next `since`, so a phone with a wrong clock
+  // never skips (or repeats) replies.
+  return ok({ unreadCount, newReplies, serverTime: new Date().toISOString() });
 });
 

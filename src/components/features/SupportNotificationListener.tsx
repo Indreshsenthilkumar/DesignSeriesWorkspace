@@ -157,8 +157,9 @@ export function SupportNotificationListener({
         if (!res.ok) return;
         const data = await res.json();
 
-        // Update the timestamp anchor
-        lastCheckedRef.current = new Date().toISOString();
+        // Advance the anchor using the server's clock (device clocks can be minutes off)
+        lastCheckedRef.current =
+          typeof data?.data?.serverTime === "string" ? data.data.serverTime : new Date().toISOString();
 
         if (mounted && data.ok && Array.isArray(data.data.newReplies) && data.data.newReplies.length > 0) {
           const latestReply = data.data.newReplies[0];

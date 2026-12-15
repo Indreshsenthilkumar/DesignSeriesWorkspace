@@ -17,6 +17,7 @@ import { useToast } from "@/components/ui/Toast";
 import { formatDurationMinutes, formatIstTime, formatSixDigitCode } from "@/lib/checkin";
 import { formatRewardPercent } from "@/lib/constants";
 import { formatDay } from "@/lib/dates";
+import { rotatingCodeAt, rotationWindow, secondsUntilNextRotation } from "@/lib/qr-rotation";
 import { cn, shortYear } from "@/lib/utils";
 import {
   CheckInMonthlyGrid,
@@ -33,6 +34,8 @@ export type AdminQrSession = {
   label: string;
   isActive: boolean;
   autoRotateSec: number;
+  /** Present for auto-rotating sessions: the live code is derived from it in the browser. */
+  rotatingSecret: string | null;
   createdByName: string;
   updatedAt: string;
 };
@@ -94,11 +97,13 @@ function filterCheckInRows<T extends AdminCheckInRosterRow>(
 
 export function AdminCheckInConsole({
   today,
+  serverNow,
   initialSessions,
   initialRows,
   options,
 }: {
   today: string;
+  serverNow: number;
   initialSessions: AdminQrSession[];
   initialRows: AdminCheckInRosterRow[];
   options: { domains: string[]; years: string[] };
@@ -117,6 +122,14 @@ export function AdminCheckInConsole({
   const [kioskOpen, setKioskOpen] = useState(false);
   const [qrBusy, setQrBusy] = useState(false);
   const [countdown, setCountdown] = useState<number>(0);
+  // Live code for auto-rotating sessions, computed locally (no API call per rotation).
+  const [liveCode, setLiveCode] = useState<{ sessionId: string; code: string } | null>(null);
+  // Correct for a kiosk whose clock is off; ignore small offsets that are just render latency.
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  useEffect(() => {
+    const offset = serverNow - Date.now();
+    setClockOffsetMs(Math.abs(offset) > 5_000 ? offset : 0);
+  }, [serverNow]);
 
   // Roster state (People-page UI pattern)
   const [rosterDate, setRosterDate] = useState(today);
@@ -175,11 +188,20 @@ export function AdminCheckInConsole({
     return () => window.removeEventListener("pagehide", handleTabClose);
   }, [sessions, createdInTab]);
 
+  const isRotating = Boolean(activeSession?.autoRotateSec && activeSession.rotatingSecret);
+  const displayCode = !activeSession
+    ? ""
+    : isRotating
+      ? liveCode?.sessionId === activeSession.id
+        ? liveCode.code
+        : ""
+      : activeSession.token;
+
   const qrPayloadUrl = useMemo(() => {
-    if (!activeSession) return "";
-    if (typeof window === "undefined") return activeSession.token;
-    return `${window.location.origin}/checkin?qr=${encodeURIComponent(activeSession.token)}`;
-  }, [activeSession]);
+    if (!activeSession || !displayCode) return "";
+    if (typeof window === "undefined") return displayCode;
+    return `${window.location.origin}/checkin?qr=${encodeURIComponent(displayCode)}`;
+  }, [activeSession, displayCode]);
 
   useEffect(() => {
     if (!activeSession || !qrPayloadUrl) {
@@ -212,6 +234,7 @@ export function AdminCheckInConsole({
     label: string;
     isActive: boolean;
     autoRotateSec: number;
+    rotatingSecret?: string | null;
     createdBy?: { name: string };
     updatedAt: string;
   }): AdminQrSession => ({
@@ -222,6 +245,7 @@ export function AdminCheckInConsole({
     label: s.label,
     isActive: s.isActive,
     autoRotateSec: s.autoRotateSec,
+    rotatingSecret: s.rotatingSecret ?? null,
     createdByName: s.createdBy?.name ?? "Admin",
     updatedAt: s.updatedAt,
   });
@@ -252,7 +276,9 @@ export function AdminCheckInConsole({
       setQrMode(type);
       toast.success(
         type === "CHECK_IN" ? "Dynamic Check-In QR Ready" : "Dynamic Check-Out QR Ready",
-        `Live code: ${formatSixDigitCode(next.token)}`
+        next.autoRotateSec > 0
+          ? `Code rotates every ${next.autoRotateSec}s`
+          : `Live code: ${formatSixDigitCode(next.token)}`
       );
     } catch {
       toast.error("Network error");
@@ -277,7 +303,12 @@ export function AdminCheckInConsole({
         }
         const next = mapApiSession(json.data.session);
         setSessions((prev) => prev.map((s) => (s.id === next.id ? next : s)));
-        if (!silent) toast.success("6-digit code refreshed", formatSixDigitCode(next.token));
+        if (!silent) {
+          toast.success(
+            "6-digit code refreshed",
+            next.autoRotateSec > 0 ? "Previous codes are no longer valid" : formatSixDigitCode(next.token)
+          );
+        }
       } catch {
         if (!silent) toast.error("Network error");
       } finally {
@@ -348,28 +379,40 @@ export function AdminCheckInConsole({
     }
   };
 
-  // Auto-rotate timer while viewing an active QR with autoRotateSec > 0
-  // Pauses API calls while tab is hidden so minimized kiosk tabs don't consume serverless invocations.
+  // Auto-rotating codes are derived locally from the session secret every window.
+  // This replaces the old timer that PATCHed the API on every rotation.
+  const rotatingSessionId = activeSession?.id;
+  const rotatingSecret = activeSession?.rotatingSecret ?? null;
+  const rotatingPeriod = activeSession?.autoRotateSec ?? 0;
   useEffect(() => {
-    if (!activeSession?.isActive || !activeSession.autoRotateSec) {
+    if (!rotatingSessionId || !rotatingSecret || rotatingPeriod <= 0) {
       setCountdown(0);
       return;
     }
-    let remaining = activeSession.autoRotateSec;
-    setCountdown(remaining);
-    const id = window.setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
-        return;
-      }
-      remaining -= 1;
-      if (remaining <= 0) {
-        remaining = activeSession.autoRotateSec;
-        void handleRotateQr(activeSession, true);
-      }
-      setCountdown(remaining);
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [activeSession?.id, activeSession?.isActive, activeSession?.autoRotateSec, handleRotateQr]);
+    let cancelled = false;
+    let lastWindow: number | null = null;
+    const tick = () => {
+      const nowMs = Date.now() + clockOffsetMs;
+      setCountdown(secondsUntilNextRotation(rotatingPeriod, nowMs));
+      const w = rotationWindow(rotatingPeriod, nowMs);
+      if (w === lastWindow) return;
+      lastWindow = w;
+      rotatingCodeAt(rotatingSecret, rotatingPeriod, nowMs)
+        .then((code) => {
+          if (!cancelled) setLiveCode({ sessionId: rotatingSessionId, code });
+        })
+        .catch(() => {
+          // crypto.subtle needs HTTPS (or localhost); without it the code cannot be derived.
+          if (!cancelled) setLiveCode(null);
+        });
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [rotatingSessionId, rotatingSecret, rotatingPeriod, clockOffsetMs]);
 
   const fetchRoster = async (targetDate: string) => {
     setLoadingRoster(true);
@@ -787,7 +830,7 @@ export function AdminCheckInConsole({
                     data-qr-code
                     className="text-[28px] font-extrabold tracking-[0.2em] text-[var(--text-strong)] tabular-nums"
                   >
-                    {formatSixDigitCode(activeSession.token)}
+                    {formatSixDigitCode(displayCode)}
                   </p>
                 </div>
 
@@ -796,8 +839,8 @@ export function AdminCheckInConsole({
                     size="sm"
                     variant="secondary"
                     onClick={() => {
-                      navigator.clipboard?.writeText(activeSession.token);
-                      toast.success("Copied 6-digit code", formatSixDigitCode(activeSession.token));
+                      navigator.clipboard?.writeText(displayCode);
+                      toast.success("Copied 6-digit code", formatSixDigitCode(displayCode));
                     }}
                   >
                     Copy Code
@@ -1331,7 +1374,7 @@ export function AdminCheckInConsole({
               <img src={qrSvgUrl} alt="Fullscreen QR" className="h-80 w-80 sm:h-96 sm:w-96" />
             </div>
             <p className="text-[32px] font-extrabold tracking-[0.22em] text-[var(--text-strong)] tabular-nums">
-              {formatSixDigitCode(activeSession.token)}
+              {formatSixDigitCode(displayCode)}
             </p>
           </div>
         ) : null}

@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/auth";
 import { toDayKey } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { filterOptions } from "@/lib/queries";
+import { rotatingSecretFor } from "@/lib/qr-rotation-server";
 
 import {
   AdminCheckInConsole,
@@ -81,6 +82,7 @@ export default async function ConsoleCheckInPage() {
     label: s.label,
     isActive: s.isActive,
     autoRotateSec: s.autoRotateSec,
+    rotatingSecret: s.autoRotateSec > 0 ? rotatingSecretFor(s) : null,
     createdByName: s.createdBy.name,
     updatedAt: s.updatedAt.toISOString(),
   }));
@@ -94,6 +96,7 @@ export default async function ConsoleCheckInPage() {
 
       <AdminCheckInConsole
         today={today}
+        serverNow={Date.now()}
         initialSessions={initialSessions}
         initialRows={initialRows}
         options={options}
