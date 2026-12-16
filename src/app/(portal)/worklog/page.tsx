@@ -3,7 +3,7 @@ import { after } from "next/server";
 
 import { PageHeader } from "@/components/shell/PageHeader";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
-import { WORKLOG_CUTOFF_MINUTES } from "@/lib/constants";
+import { isWorklogExtensionActive, WORKLOG_CUTOFF_MINUTES } from "@/lib/constants";
 import { requirePortalModule } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { minutesSinceMidnight, startOfMonth, startOfWeek, toDayKey } from "@/lib/dates";
@@ -48,7 +48,7 @@ export default async function WorklogPage({
     prisma.extensionRequest.findMany({
       where: { userId: user.id, type: "WORKLOG" },
       orderBy: { date: "desc" },
-      select: { date: true, status: true, reason: true, remark: true },
+      select: { date: true, status: true, reason: true, remark: true, reviewedAt: true, createdAt: true },
     }),
     prisma.worklog.findMany({
       where: { userId: user.id },
@@ -68,7 +68,17 @@ export default async function WorklogPage({
   }
   const summary = { thisWeek, thisMonth, flagged: flaggedCount };
 
-  const extensions = Object.fromEntries(extensionRows.map((row) => [row.date, row.status]));
+  const nowMs = Date.now();
+  const normalizedExtensionRows = extensionRows.map((row) => {
+    const expired = row.status === "APPROVED" && !isWorklogExtensionActive(row, nowMs);
+    return {
+      date: row.date,
+      status: expired ? "EXPIRED" : row.status,
+      reason: row.reason,
+      remark: row.remark,
+    };
+  });
+  const extensions = Object.fromEntries(normalizedExtensionRows.map((row) => [row.date, row.status]));
   const todayClosed = minutesSinceMidnight() > WORKLOG_CUTOFF_MINUTES;
 
   const logs: WorklogRow[] = allRecentLogs.map((log) => ({
@@ -161,7 +171,7 @@ export default async function WorklogPage({
         tasks={openTasks}
         todayLog={todayLog}
         extensions={extensions}
-        extensionRequests={extensionRows}
+        extensionRequests={normalizedExtensionRows}
         todayClosed={todayClosed}
         initialAction={initialAction}
       />

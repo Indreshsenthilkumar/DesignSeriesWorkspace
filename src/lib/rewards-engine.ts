@@ -5,6 +5,7 @@ import {
   DEFAULT_EXCESS_LEAVE_DEDUCTION,
   DEFAULT_MONTHLY_FREE_LEAVE_ALLOWANCE,
   DEFAULT_REWARD_DEDUCTION,
+  isWorklogExtensionActive,
   roundRewardScore,
 } from "@/lib/constants";
 import {
@@ -349,6 +350,8 @@ type EvaluationUser = {
   extensions: Array<{
     date: string;
     type: string;
+    reviewedAt?: Date | null;
+    createdAt?: Date;
   }>;
   linkedinPosts: Array<{
     postedOn: string;
@@ -380,7 +383,8 @@ export function evaluateUserCompliance(
   user: EvaluationUser,
   policy: PolicyWithRules,
   scheduledHolidays: EvaluationHoliday[],
-  today: string
+  today: string,
+  nowMs: number = Date.now()
 ) {
   const effectivePolicy = resolvePolicyForYear(policy, user.year);
 
@@ -564,13 +568,15 @@ export function evaluateUserCompliance(
       cursor = addDays(cursor, 1);
     }
 
-    // 4a. Worklog Submitted via Extension Rule
+    // 4a. Worklog Submitted via Extension Rule (also deducted if approved 24h window expired unused)
     if (extensionRule && extensionRule.isEnabled && extensionRule.points > 0) {
+      const deductedExtDates = new Set<string>();
       for (const wl of user.worklogs) {
         if (wl.date < windowStart || wl.date > windowEnd) continue;
         if (holidayDateSet.has(wl.date)) continue;
         if (!approvedWorklogExtDates.has(wl.date)) continue;
 
+        deductedExtDates.add(wl.date);
         const pts = roundRewardScore(extensionRule.points);
         candidates.push({
           ruleId: extensionRule.id,
@@ -584,6 +590,37 @@ export function evaluateUserCompliance(
           meta: JSON.stringify({ date: wl.date, worklogId: wl.id }),
           sortMs: dateToSortMs(wl.date, 23),
           createdAt: wl.createdAt,
+        });
+      }
+
+      for (const ext of user.extensions) {
+        if ((ext.type || "WORKLOG") !== "WORKLOG") continue;
+        if (deductedExtDates.has(ext.date) || worklogByDate.has(ext.date)) continue;
+        if (ext.date < windowStart || ext.date > windowEnd) continue;
+        if (holidayDateSet.has(ext.date)) continue;
+        if (
+          isWorklogExtensionActive(
+            { status: "APPROVED", reviewedAt: ext.reviewedAt, createdAt: ext.createdAt },
+            nowMs
+          )
+        ) {
+          continue;
+        }
+
+        deductedExtDates.add(ext.date);
+        const pts = roundRewardScore(extensionRule.points);
+        candidates.push({
+          ruleId: extensionRule.id,
+          ruleCode: extensionRule.code,
+          category: "EXTENSION",
+          type: "DEDUCTION",
+          points: -Math.abs(pts),
+          entityType: "ExtensionRequest",
+          entityId: `extension_worklog_${ext.date}`,
+          reason: `Approved worklog extension for ${ext.date} expired unused (24h window missed)`,
+          meta: JSON.stringify({ date: ext.date, expiredUnused: true }),
+          sortMs: dateToSortMs(ext.date, 23),
+          createdAt: ext.reviewedAt ?? ext.createdAt ?? new Date(dateToSortMs(ext.date, 23)),
         });
       }
     }

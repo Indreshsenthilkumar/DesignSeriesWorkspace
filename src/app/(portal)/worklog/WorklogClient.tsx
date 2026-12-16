@@ -672,14 +672,16 @@ export function WorklogClient({
                       {selectedLog
                         ? "Showing worklog entry for this date below."
                         : selectedExtStatus === "APPROVED"
-                          ? "Extension approved — log your worklog for this date now."
-                          : selectedExtStatus === "PENDING"
-                            ? "Your extension request for this date is awaiting mentor approval."
-                            : selectedDate === today && !todayClosed
-                              ? "Today's window is open until 8:00 PM."
-                              : selectedWithinExtWindow
-                                ? "Window closed at 8:00 PM — raise an extension request before 12:00 AM tonight."
-                                : "Extension window closed after 12:00 AM midnight — this date can no longer be reopened."}
+                          ? "Extension approved — submit within 24 hours of approval."
+                          : selectedExtStatus === "EXPIRED"
+                            ? "Your 24-hour worklog extension window expired — this date is permanently locked."
+                            : selectedExtStatus === "PENDING"
+                              ? "Your extension request for this date is awaiting mentor approval."
+                              : selectedDate === today && !todayClosed
+                                ? "Today's window is open until 8:00 PM."
+                                : selectedWithinExtWindow
+                                  ? "Window closed at 8:00 PM — raise an extension request before 12:00 AM tonight."
+                                  : "Extension window closed after 12:00 AM midnight — this date can no longer be reopened."}
                     </p>
                   </div>
 
@@ -689,7 +691,7 @@ export function WorklogClient({
                         Log work
                       </Button>
                     ) : null}
-                    {selectedIsLockedDay && selectedWithinExtWindow && selectedExtStatus !== "APPROVED" && selectedExtStatus !== "PENDING" ? (
+                    {selectedIsLockedDay && selectedWithinExtWindow && selectedExtStatus !== "APPROVED" && selectedExtStatus !== "PENDING" && selectedExtStatus !== "EXPIRED" ? (
                       <Button
                         size="sm"
                         variant="primary"

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiPermission, requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { WORKLOG_CUTOFF_MINUTES } from "@/lib/constants";
+import { isWorklogExtensionActive, WORKLOG_CUTOFF_MINUTES } from "@/lib/constants";
 import { minutesSinceMidnight, toDayKey } from "@/lib/dates";
 import { markUserRewardDirtyOp } from "@/lib/rewards-engine";
 
@@ -35,16 +35,17 @@ export const POST = handler(async (request: Request) => {
     }),
     prisma.extensionRequest.findUnique({
       where: { userId_date_type: { userId: user.id, date: data.date, type: "WORKLOG" } },
-      select: { status: true },
+      select: { status: true, reviewedAt: true, createdAt: true },
     }),
   ]);
   const isFlaggedRevision = existing?.status === "FLAGGED";
-  const hasApprovedExtension = extension?.status === "APPROVED";
+  const hasApprovedExtension = isWorklogExtensionActive(extension);
+  const hasExpiredExtension = extension?.status === "APPROVED" && !hasApprovedExtension;
 
   const today = toDayKey();
   if (data.date > today) return fail("You cannot log work for a future date.", 422);
 
-  // Flagged worklogs and approved extensions stay open past the 8:00 PM daily cutoff.
+  // Flagged worklogs and active (<=24h) approved extensions stay open past the 8:00 PM daily cutoff.
   if (
     data.date === today &&
     minutesSinceMidnight() > WORKLOG_CUTOFF_MINUTES &&
@@ -52,9 +53,11 @@ export const POST = handler(async (request: Request) => {
     !hasApprovedExtension
   ) {
     return fail(
-      extension?.status === "PENDING"
-        ? "Worklog closed at 8:00 PM and your extension request is pending approval."
-        : "Worklog submission for today closed at 8:00 PM. Raise an extension request for today to reopen it.",
+      hasExpiredExtension
+        ? "Your 24-hour worklog extension window has expired. This date is now permanently locked."
+        : extension?.status === "PENDING"
+          ? "Worklog closed at 8:00 PM and your extension request is pending approval."
+          : "Worklog submission for today closed at 8:00 PM. Raise an extension request for today to reopen it.",
       422
     );
   }
@@ -62,12 +65,14 @@ export const POST = handler(async (request: Request) => {
   const daysOld = Math.round(
     (new Date(today).getTime() - new Date(data.date).getTime()) / 86_400_000
   );
-  // Lock ANY past date unless an approved extension exists or mentor flagged it for revision.
+  // Lock ANY past date unless an active (<=24h) approved extension exists or mentor flagged it for revision.
   if (daysOld > 0 && !isFlaggedRevision && !hasApprovedExtension) {
     return fail(
-      extension?.status === "PENDING"
-        ? "That date is locked and your extension request is still awaiting a decision."
-        : "This date is locked. Raise an extension request and your mentor can reopen it.",
+      hasExpiredExtension
+        ? "Your 24-hour worklog extension window has expired. This date is now permanently locked."
+        : extension?.status === "PENDING"
+          ? "That date is locked and your extension request is still awaiting a decision."
+          : "This date is locked. Raise an extension request and your mentor can reopen it.",
       422
     );
   }

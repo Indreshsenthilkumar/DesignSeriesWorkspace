@@ -129,6 +129,28 @@ export const CHECKOUT_CUTOFF_MINUTES = 16 * 60 + 45;
 /** Worklogs close at 8:00 PM (20:00) IST on the same day. */
 export const WORKLOG_CUTOFF_MINUTES = 20 * 60;
 
+/** Approved worklog extension requests stay open for 24 hours from approval time. */
+export const WORKLOG_EXTENSION_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export function isWorklogExtensionActive(
+  ext:
+    | {
+        status?: string | null;
+        reviewedAt?: Date | string | null;
+        createdAt?: Date | string | null;
+      }
+    | null
+    | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!ext || ext.status !== "APPROVED") return false;
+  const anchor = ext.reviewedAt ?? ext.createdAt;
+  if (!anchor) return false;
+  const approvedMs = anchor instanceof Date ? anchor.getTime() : new Date(anchor).getTime();
+  if (Number.isNaN(approvedMs)) return false;
+  return nowMs <= approvedMs + WORKLOG_EXTENSION_WINDOW_MS;
+}
+
 // ---------------------------------------------------------------------------
 // Worklog slots
 // ---------------------------------------------------------------------------
