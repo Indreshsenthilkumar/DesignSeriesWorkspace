@@ -1227,7 +1227,7 @@ export function AdminRewardsClient({
                   <Input
                     id="policy-base"
                     type="number"
-                    step="0.5"
+                    step="any"
                     min={1}
                     max={100}
                     value={baseScoreInput}
