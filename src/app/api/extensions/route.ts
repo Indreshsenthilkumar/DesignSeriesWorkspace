@@ -52,7 +52,13 @@ export const POST = handler(async (request: Request) => {
       return fail("You already checked out for that date.", 409);
     }
   } else {
-    if (date === today && minutesSinceMidnight() <= WORKLOG_CUTOFF_MINUTES) {
+    if (date !== today) {
+      return fail(
+        "Worklog extensions can only be requested on the same day before 12:00 AM midnight.",
+        422
+      );
+    }
+    if (minutesSinceMidnight() <= WORKLOG_CUTOFF_MINUTES) {
       return fail("Today's worklog is still open until 8:00 PM — you can submit directly.", 422);
     }
 

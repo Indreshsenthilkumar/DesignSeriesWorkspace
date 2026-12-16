@@ -13,7 +13,7 @@ import {
   type AdminQrSession,
 } from "./AdminCheckInConsole";
 
-export const metadata: Metadata = { title: "Check-In QR Console" };
+export const metadata: Metadata = { title: "Check-In/Out QR & log" };
 export const dynamic = "force-dynamic";
 
 export default async function ConsoleCheckInPage() {
@@ -90,7 +90,7 @@ export default async function ConsoleCheckInPage() {
   return (
     <div>
       <PageHeader
-        title="Check-In QR & Roster"
+        title="Check-In/Out QR & log"
         description="Generate live dynamic Check-In and Check-Out QR codes for daily sessions, track hours, and unlock check-out for students who missed Check-In."
       />
 

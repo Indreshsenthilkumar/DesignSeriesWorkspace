@@ -157,7 +157,7 @@ export function WorklogClient({
       !selectedLog &&
       (selectedDate < today || todayClosed)
   );
-  const selectedWithinExtWindow = Boolean(selectedDate && selectedDate >= minExtDate && selectedDate <= today);
+  const selectedWithinExtWindow = Boolean(selectedDate && selectedDate === today && todayClosed);
 
   useEffect(() => {
     if (consumedInitialRef.current || !initialAction?.write) return;
@@ -194,10 +194,10 @@ export function WorklogClient({
       setDraft({ date: targetDate, taskId: initialAction.taskId });
       setEditingMeta({ isRevision: false, mentorRemark: "" });
       setEditorOpen(true);
-    } else if (extensions[targetDate] !== "PENDING" && targetDate >= minExtDate) {
+    } else if (targetDate === today && todayClosed && extensions[targetDate] !== "PENDING") {
       setExtensionFor(targetDate);
     }
-  }, [initialAction, today, todayClosed, extensions, logByDate, minExtDate]);
+  }, [initialAction, today, todayClosed, extensions, logByDate]);
 
   const filteredLogs = logs.filter((log) => {
     if (selectedDate && log.date !== selectedDate) return false;
@@ -678,8 +678,8 @@ export function WorklogClient({
                             : selectedDate === today && !todayClosed
                               ? "Today's window is open until 8:00 PM."
                               : selectedWithinExtWindow
-                                ? "Window closed — raise an extension request to unlock logging for this date."
-                                : "Dates older than 30 days can no longer be reopened."}
+                                ? "Window closed at 8:00 PM — raise an extension request before 12:00 AM tonight."
+                                : "Extension window closed after 12:00 AM midnight — this date can no longer be reopened."}
                     </p>
                   </div>
 
@@ -868,7 +868,7 @@ export function WorklogClient({
                           <span className="text-[11.5px]" style={{ color: "var(--color-brand-amber-600)" }}>
                             Locked — extension request awaiting a decision.
                           </span>
-                        ) : (
+                        ) : log.date === today && todayClosed ? (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -877,6 +877,10 @@ export function WorklogClient({
                           >
                             Request an extension
                           </Button>
+                        ) : (
+                          <span className="text-[11.5px]" style={{ color: "var(--text-faint)" }}>
+                            Locked — same-day extension window closed at 12:00 AM.
+                          </span>
                         )}
                       </div>
                     </div>

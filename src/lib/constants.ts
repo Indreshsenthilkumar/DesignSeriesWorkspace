@@ -60,7 +60,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   permLinkedinTracker: "LinkedIn tracker",
   permAdminDatabase: "Data & audit",
   permRewardManagement: "Reward Points",
-  permCheckIn: "Check-In QR",
+  permCheckIn: "Check-In/Out QR & log",
 };
 
 export const PERMISSION_HINT: Record<Permission, string> = {

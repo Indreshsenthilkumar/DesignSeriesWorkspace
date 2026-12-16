@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
+import { safeGetItem, safeSetItem } from "@/lib/safe-storage";
 
 export type ReplyItem = {
   id: string;
@@ -75,7 +76,7 @@ export function SupportNotificationListener({
       // Only show push prompt contextually on the support desk page so other pages stay clean & uncluttered
       const isSupportDesk = pathname?.startsWith("/support") || pathname?.startsWith("/console/support");
       if ("Notification" in window && Notification.permission === "default" && !isStaff && isSupportDesk) {
-        const dismissed = sessionStorage.getItem("push_notif_prompt_dismissed");
+        const dismissed = safeGetItem("session", "push_notif_prompt_dismissed");
         if (!dismissed) {
           setShowPrompt(true);
         }
@@ -120,21 +121,13 @@ export function SupportNotificationListener({
     let lastAttemptMs = Date.now();
 
     const readSharedLastCheckMs = (): number => {
-      try {
-        const raw = window.localStorage.getItem(CROSS_TAB_KEY);
-        const parsed = raw ? Number(raw) : 0;
-        return Number.isFinite(parsed) ? parsed : 0;
-      } catch {
-        return 0;
-      }
+      const raw = safeGetItem("local", CROSS_TAB_KEY);
+      const parsed = raw ? Number(raw) : 0;
+      return Number.isFinite(parsed) ? parsed : 0;
     };
 
     const writeSharedLastCheckMs = (ms: number) => {
-      try {
-        window.localStorage.setItem(CROSS_TAB_KEY, String(ms));
-      } catch {
-        // Ignore storage errors in restricted/private contexts
-      }
+      safeSetItem("local", CROSS_TAB_KEY, String(ms));
     };
 
     // Check for new replies from mentors
@@ -276,7 +269,7 @@ export function SupportNotificationListener({
               type="button"
               onClick={() => {
                 setShowPrompt(false);
-                sessionStorage.setItem("push_notif_prompt_dismissed", "1");
+                safeSetItem("session", "push_notif_prompt_dismissed", "1");
               }}
               className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
               aria-label="Dismiss"

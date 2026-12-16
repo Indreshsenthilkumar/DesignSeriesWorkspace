@@ -15,13 +15,14 @@ export function isStaff(user: PermissionSubject): boolean {
 }
 
 /**
- * Super admins, admins and student+ admins bypass per-module flags.
+ * Super admins bypass per-module flags.
+ * Admins, student+ admins, mentors and delegated users respect their configured console permissions.
  * Suspended accounts hold no permissions at all.
  */
 export function can(user: PermissionSubject | null | undefined, permission: Permission): boolean {
   if (!user) return false;
   if (user.systemStatus === "SUSPENDED") return false;
-  if (user.role === "SUPER_ADMIN" || user.role === "ADMIN" || user.role === "STUDENT_ADMIN") return true;
+  if (user.role === "SUPER_ADMIN") return true;
   return user[permission] === true;
 }
 
@@ -33,7 +34,7 @@ export function canAny(user: PermissionSubject | null | undefined, permissions: 
 export function canOpenConsole(user: PermissionSubject | null | undefined): boolean {
   if (!user) return false;
   if (user.systemStatus === "SUSPENDED") return false;
-  if (user.role === "SUPER_ADMIN" || user.role === "ADMIN" || user.role === "STUDENT_ADMIN" || user.role === "MENTOR") return true;
+  if (user.role === "SUPER_ADMIN") return true;
   return canAny(user, [...PERMISSIONS]);
 }
 
@@ -52,17 +53,11 @@ export function grantedPermissions(user: PermissionSubject): Permission[] {
 }
 
 /**
- * Enforces strict role hierarchy for user-management mutations and backups:
- * - SUPER_ADMIN can manage all roles (including SUPER_ADMIN & ADMIN).
- * - ADMIN can manage STUDENT, MENTOR, STUDENT_ADMIN, ADMIN (never SUPER_ADMIN).
- * - STUDENT_ADMIN can manage STUDENT & MENTOR (never ADMIN or SUPER_ADMIN).
+ * Enforces role hierarchy for user-management mutations and backups:
+ * - SUPER_ADMIN, ADMIN, and STUDENT_ADMIN can manage all roles (including ADMIN & SUPER_ADMIN).
  * - MENTOR / delegated permUserManagement can manage STUDENT accounts only.
  */
 export function canManageAccountRole(actorRole: string, targetRole: string): boolean {
-  if (actorRole === "SUPER_ADMIN") return true;
-  if (targetRole === "SUPER_ADMIN") return false;
-  if (actorRole === "ADMIN") return true;
-  if (targetRole === "ADMIN") return false;
-  if (actorRole === "STUDENT_ADMIN") return targetRole === "STUDENT" || targetRole === "MENTOR" || targetRole === "STUDENT_ADMIN";
+  if (actorRole === "SUPER_ADMIN" || actorRole === "ADMIN" || actorRole === "STUDENT_ADMIN") return true;
   return targetRole === "STUDENT";
 }

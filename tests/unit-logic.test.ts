@@ -32,12 +32,12 @@ describe("RBAC & Account Role Hierarchy (permissions.ts)", () => {
     assert.equal(canManageAccountRole("SUPER_ADMIN", "SUPER_ADMIN"), true);
     assert.equal(canManageAccountRole("SUPER_ADMIN", "ADMIN"), true);
 
-    assert.equal(canManageAccountRole("ADMIN", "SUPER_ADMIN"), false);
+    assert.equal(canManageAccountRole("ADMIN", "SUPER_ADMIN"), true);
     assert.equal(canManageAccountRole("ADMIN", "ADMIN"), true);
     assert.equal(canManageAccountRole("ADMIN", "STUDENT_ADMIN"), true);
 
-    assert.equal(canManageAccountRole("STUDENT_ADMIN", "SUPER_ADMIN"), false);
-    assert.equal(canManageAccountRole("STUDENT_ADMIN", "ADMIN"), false);
+    assert.equal(canManageAccountRole("STUDENT_ADMIN", "SUPER_ADMIN"), true);
+    assert.equal(canManageAccountRole("STUDENT_ADMIN", "ADMIN"), true);
     assert.equal(canManageAccountRole("STUDENT_ADMIN", "STUDENT_ADMIN"), true);
     assert.equal(canManageAccountRole("STUDENT_ADMIN", "MENTOR"), true);
     assert.equal(canManageAccountRole("STUDENT_ADMIN", "STUDENT"), true);

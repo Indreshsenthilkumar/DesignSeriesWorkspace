@@ -218,10 +218,9 @@ function TopBar({
 }) {
   return (
     <header
-      className="sticky top-0 z-30 border-b pt-[env(safe-area-inset-top)] backdrop-blur-xl"
+      className="topbar-surface sticky top-0 z-30 border-b pt-[env(safe-area-inset-top)] backdrop-blur-xl"
       style={{
         borderColor: "var(--line-default)",
-        background: "color-mix(in srgb, var(--surface-raised) 92%, transparent)",
       }}
     >
       <div className="mx-auto flex w-full max-w-[1420px] items-center px-3 sm:px-4 lg:h-16 lg:px-6">

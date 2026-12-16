@@ -6,7 +6,7 @@ import { ApiError, hashPassword, requireApiUser } from "@/lib/auth";
 import { defaultConsolePermsForRole, normalizeBulkRole } from "@/lib/bulk-import-schema";
 import { PERMISSIONS, type Permission } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
-import { can, canManageAccountRole, type PermissionSubject } from "@/lib/permissions";
+import { can, canManageAccountRole, isAdminLike, type PermissionSubject } from "@/lib/permissions";
 
 const permSchemaFields = Object.fromEntries(
   PERMISSIONS.map((p) => [p, z.boolean().optional()])
@@ -144,12 +144,12 @@ export const POST = handler(async (request: Request) => {
       });
       continue;
     }
-    if (raw.permAdminDatabase === true && subject.role !== "SUPER_ADMIN") {
+    if (raw.permAdminDatabase === true && !isAdminLike(subject)) {
       errors.push({
         row: rowNum,
         email: normalizedEmail,
         rollNo: normalizedRollNo,
-        error: "Only a Super Admin can grant Database permission.",
+        error: "Only an Admin, Student+ Admin, or Super Admin can grant Database permission.",
       });
       continue;
     }
@@ -218,7 +218,7 @@ export const POST = handler(async (request: Request) => {
     }
     const next: Partial<Record<Permission, boolean>> = {};
     for (const p of PERMISSIONS) {
-      if (p === "permAdminDatabase" && subject.role !== "SUPER_ADMIN") continue;
+      if (p === "permAdminDatabase" && !isAdminLike(subject)) continue;
       next[p] = row.raw[p] ?? row.roleDefaults[p];
     }
     return next;

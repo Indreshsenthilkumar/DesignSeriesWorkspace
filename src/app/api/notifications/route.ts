@@ -171,7 +171,7 @@ export const POST = handler(async (request: Request) => {
     !targets.roles?.length &&
     !targets.userIds?.length
   ) {
-    return fail("Select Everyone or at least one cohort/student recipient.", 422);
+    return fail("Select Every Student or at least one cohort/student recipient.", 422);
   }
 
   const { audience, audienceValue, summary } = summarizeAudienceTargets(targets);

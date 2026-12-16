@@ -91,7 +91,20 @@ export function summarizeAudienceTargets(targets: NotificationAudienceTargets): 
     parts.push(norm.domains.length === 1 ? norm.domains[0] : `${norm.domains.length} domains`);
   }
   if (norm.roles?.length) {
-    parts.push(norm.roles.length === 1 ? norm.roles[0] : `${norm.roles.length} roles`);
+    const isEveryStudent =
+      !norm.years?.length &&
+      !norm.domains?.length &&
+      !norm.userIds?.length &&
+      norm.roles.length === 2 &&
+      norm.roles.includes("STUDENT") &&
+      norm.roles.includes("STUDENT_ADMIN");
+    parts.push(
+      isEveryStudent
+        ? "Every Student"
+        : norm.roles.length === 1
+          ? norm.roles[0]
+          : `${norm.roles.length} roles`
+    );
   }
   if (norm.userIds?.length) {
     parts.push(norm.userIds.length === 1 ? "1 specific student" : `${norm.userIds.length} students`);

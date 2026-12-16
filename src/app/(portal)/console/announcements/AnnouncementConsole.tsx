@@ -610,7 +610,17 @@ function AnnouncementEditorDialog({
   const [link, setLink] = useState(initial?.link ?? "");
   const [pinned, setPinned] = useState(initial?.pinned ?? false);
 
-  const [targetAll, setTargetAll] = useState<boolean>(initial ? Boolean(initialTargets.all) : true);
+  const isEveryStudentTarget =
+    !initialTargets.all &&
+    (initialTargets.years?.length ?? 0) === 0 &&
+    (initialTargets.domains?.length ?? 0) === 0 &&
+    (initialTargets.userIds?.length ?? 0) === 0 &&
+    (initialTargets.roles?.length ?? 0) > 0 &&
+    initialTargets.roles!.every((r) => r === "STUDENT" || r === "STUDENT_ADMIN");
+
+  const [targetAll, setTargetAll] = useState<boolean>(
+    initial ? Boolean(initialTargets.all || isEveryStudentTarget) : true
+  );
   const [selectedYears, setSelectedYears] = useState<string[]>(initialTargets.years ?? []);
   const [selectedDomains, setSelectedDomains] = useState<string[]>(initialTargets.domains ?? []);
   const [selectedRoles, setSelectedRoles] = useState<string[]>(initialTargets.roles ?? []);
@@ -695,7 +705,7 @@ function AnnouncementEditorDialog({
   const currentTargets: NotificationAudienceTargets = useMemo(
     () =>
       targetAll
-        ? { all: true, years: [], domains: [], roles: [], userIds: [] }
+        ? { all: false, years: [], domains: [], roles: ["STUDENT", "STUDENT_ADMIN"], userIds: [] }
         : {
             all: false,
             years: selectedYears,
@@ -704,6 +714,11 @@ function AnnouncementEditorDialog({
             userIds: selectedUserIds,
           },
     [targetAll, selectedYears, selectedDomains, selectedRoles, selectedUserIds]
+  );
+
+  const everyStudentCount = useMemo(
+    () => members.filter((u) => u.role === "STUDENT" || u.role === "STUDENT_ADMIN").length,
+    [members]
   );
 
   const matchedCount = useMemo(
@@ -810,7 +825,7 @@ function AnnouncementEditorDialog({
       description={
         mode === "edit"
           ? "Update notice content, category, or target audience."
-          : "Select Everyone or combine multiple years, domains, roles, and specific students."
+          : "Select Every Student (Student & Student+ Admin across all years) or combine multiple years, domains, roles, and specific students."
       }
       footer={
         <>
@@ -1045,7 +1060,7 @@ function AnnouncementEditorDialog({
                 targetAll ? "bg-[var(--color-brand-blue)] text-white" : "text-[var(--text-muted)]"
               )}
             >
-              Everyone ({members.length})
+              Every Student ({everyStudentCount})
             </button>
             <button
               type="button"

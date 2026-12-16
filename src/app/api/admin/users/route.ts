@@ -7,7 +7,7 @@ import { ApiError, hashPassword, requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { PERMISSIONS, ROLES } from "@/lib/constants";
 import { toDayKey } from "@/lib/dates";
-import { can, canManageAccountRole, type PermissionSubject } from "@/lib/permissions";
+import { can, canManageAccountRole, isAdminLike, type PermissionSubject } from "@/lib/permissions";
 import { ALL_CATEGORY_KEYS, buildUserDataExport } from "@/lib/user-export";
 import { serializeExportPackage } from "@/lib/user-export-formatters";
 
@@ -102,8 +102,8 @@ export const POST = handler(async (request: Request) => {
   if (!canManageAccountRole(admin.role, data.role)) {
     return fail(`Only authorized administrators can create ${data.role} accounts.`, 403);
   }
-  if (data.permAdminDatabase && admin.role !== "SUPER_ADMIN") {
-    return fail("Only a Super Admin can grant Database permission.", 403);
+  if (data.permAdminDatabase && !isAdminLike(admin as PermissionSubject)) {
+    return fail("Only an Admin, Student+ Admin, or Super Admin can grant Database permission.", 403);
   }
 
   const normalizedEmail = data.email.toLowerCase().trim();
@@ -203,8 +203,8 @@ export const PATCH = handler(async (request: Request) => {
   if (changes.role !== undefined && !canManageAccountRole(admin.role, changes.role)) {
     return fail(`You do not have permission to assign the ${changes.role} role.`, 403);
   }
-  if (changes.permAdminDatabase === true && admin.role !== "SUPER_ADMIN") {
-    return fail("Only a Super Admin can grant Database permission.", 403);
+  if (changes.permAdminDatabase === true && !isAdminLike(admin as PermissionSubject)) {
+    return fail("Only an Admin, Student+ Admin, or Super Admin can grant Database permission.", 403);
   }
 
   const data: Record<string, unknown> = { ...changes };

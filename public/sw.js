@@ -1,6 +1,6 @@
 // Service Worker for DesignSeries Portal (PWA & Push Notifications)
 
-const CACHE_NAME = "designseries-v3";
+const CACHE_NAME = "designseries-v4";
 const STATIC_ASSETS = [
   "/manifest.webmanifest",
   "/icons/icon-192.png",
@@ -35,37 +35,47 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// Fetch: Network-first for dynamic Next.js routes, fallback to cache
+// Fetch: Bypass navigations, OAuth/API routes, and cross-origin requests;
+// cache only same-origin static media/fonts so iOS WebKit redirects never break.
 self.addEventListener("fetch", (event) => {
-  // Only handle GET requests
   if (event.request.method !== "GET") return;
-
-  // Ignore chrome-extension or other non-http schemes
   if (!event.request.url.startsWith("http")) return;
+
+  // Never intercept document navigations (e.g. /, /login, /dashboard, OAuth 307 redirects)
+  if (event.request.mode === "navigate") return;
+
+  let url;
+  try {
+    url = new URL(event.request.url);
+  } catch {
+    return;
+  }
+
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/")) return;
+
+  const isStaticAsset =
+    url.pathname.startsWith("/icons/") ||
+    url.pathname.startsWith("/brand/") ||
+    url.pathname.startsWith("/fonts/");
+
+  if (!isStaticAsset) return;
 
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        // Cache successful responses for static assets
-        if (
-          response.status === 200 &&
-          (event.request.url.includes("/icons/") ||
-            event.request.url.includes("/brand/") ||
-            event.request.url.includes("/fonts/"))
-        ) {
+        if (response.status === 200) {
           const cloned = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, cloned));
+          caches
+            .open(CACHE_NAME)
+            .then((cache) => cache.put(event.request, cloned))
+            .catch(() => {});
         }
         return response;
       })
       .catch(async () => {
         const cached = await caches.match(event.request);
         if (cached) return cached;
-        // Offline fallback for navigation requests
-        if (event.request.mode === "navigate") {
-          const rootCached = await caches.match("/");
-          if (rootCached) return rootCached;
-        }
         return Response.error();
       })
   );

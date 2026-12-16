@@ -177,7 +177,7 @@ export const CONSOLE_NAV: NavItem[] = [
   },
   {
     href: "/console/checkin",
-    label: "Check-In QR",
+    label: "Check-In/Out QR & log",
     icon: "qr",
     permission: "permCheckIn",
     description: "Generate dynamic Check-In / Check-Out QR codes and manage daily checkout unlocks.",
@@ -247,7 +247,7 @@ export function firstEnabledPortalHref(disabledStr?: string | null): string | nu
 export function consoleNavFor(user: PermissionSubject): NavItem[] {
   if (!canOpenConsole(user)) return [];
   return CONSOLE_NAV.filter((item) => {
-    if (user.role === "SUPER_ADMIN" || user.role === "ADMIN") return true;
+    if (user.role === "SUPER_ADMIN") return true;
     return !item.permission || can(user, item.permission);
   });
 }

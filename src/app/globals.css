@@ -378,7 +378,10 @@
   to   { background-position: 220% 0; }
 }
 @keyframes kup-pulse-ring {
-  0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--tone, var(--accent)) 45%, transparent); }
+  0%   {
+    box-shadow: 0 0 0 0 var(--ring);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--tone, var(--accent)) 45%, transparent);
+  }
   70%  { box-shadow: 0 0 0 10px transparent; }
   100% { box-shadow: 0 0 0 0 transparent; }
 }
@@ -424,6 +427,17 @@
     border: 1px solid #999 !important;
     margin: 0 !important;
     max-width: none !important;
+  }
+}
+
+.topbar-surface {
+  background: var(--surface-raised);
+  background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
+}
+
+@supports not (min-height: 100dvh) {
+  .min-h-dvh {
+    min-height: 100vh;
   }
 }
 
