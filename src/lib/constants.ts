@@ -120,8 +120,8 @@ export const HOUR_WINDOW: Record<number, string> = {
 export const ATTENDANCE_STATUS = ["PRESENT", "LATE", "EXCUSED", "ABSENT"] as const;
 export type AttendanceStatus = (typeof ATTENDANCE_STATUS)[number];
 
-/** Missed OTP Attendance closes at 4:00 PM (16:00) IST on the same day. */
-export const ATTENDANCE_CUTOFF_MINUTES = 16 * 60;
+/** Missed OTP Attendance closes at 4:15 PM (16:15) IST on the same day. */
+export const ATTENDANCE_CUTOFF_MINUTES = 16 * 60 + 15;
 
 /** Studio QR Check-Out closes at 4:45 PM (16:45) IST on the same day; after this, students request a Check-Out extension. */
 export const CHECKOUT_CUTOFF_MINUTES = 16 * 60 + 45;

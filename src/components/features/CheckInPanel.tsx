@@ -32,7 +32,7 @@ interface CheckInPanelProps {
   date: string;
   loggedHours: number[];
   loggedReason?: string | null;
-  /** True once the 4:00 PM same-day cutoff has passed. */
+  /** True once the 4:15 PM same-day cutoff has passed. */
   closed: boolean;
   compact?: boolean;
   activeLeave?: ActiveLeaveInfo | null;
@@ -200,7 +200,7 @@ export function CheckInPanel({
             </Badge>
           ) : closed ? (
             <Badge tone="red" icon="clock">
-              Closed (4:00 PM)
+              Closed (4:15 PM)
             </Badge>
           ) : (
             <Badge tone="blue" icon="clock">
@@ -315,12 +315,12 @@ export function CheckInPanel({
           </div>
         </div>
       ) : closed ? (
-        /* --- State 2: Closed for Today (4:00 PM Same-Day Cutoff) ---------- */
+        /* --- State 2: Closed for Today (4:15 PM Same-Day Cutoff) ---------- */
         <div className="rounded-[12px] border border-red-200 bg-red-50 p-4 dark:border-red-900 dark:bg-red-950/30">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
               <Icon name="clock" className="h-5 w-5" />
-              <h4 className="text-[14px] font-bold">Missed OTP attendance closed for today (4:00 PM cutoff)</h4>
+              <h4 className="text-[14px] font-bold">Missed OTP attendance closed for today (4:15 PM cutoff)</h4>
             </div>
             <Button
               size="sm"
@@ -333,7 +333,7 @@ export function CheckInPanel({
             </Button>
           </div>
           <p className="mt-1.5 text-[12.5px] text-[var(--text-muted)]">
-            Missed OTP attendance can only be logged up to 4:00 PM on the same day. Since today&apos;s submission is delayed, please contact an admin to update your attendance.
+            Missed OTP attendance can only be logged up to 4:15 PM on the same day. Since today&apos;s submission is delayed, please contact an admin to update your attendance.
           </p>
         </div>
       ) : (
@@ -588,7 +588,7 @@ export function CheckInPanel({
         open={delayedModalOpen}
         onClose={() => setDelayedModalOpen(false)}
         title="Delayed Attendance — Contact Admin"
-        description="Same-day Missed OTP attendance closed at 4:00 PM."
+        description="Same-day Missed OTP attendance closed at 4:15 PM."
         size="sm"
         footer={
           <div className="flex justify-end w-full">
@@ -603,9 +603,9 @@ export function CheckInPanel({
             <div className="flex items-start gap-2.5">
               <Icon name="clock" className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
               <div className="space-y-1">
-                <p className="font-semibold">4:00 PM deadline has passed</p>
+                <p className="font-semibold">4:15 PM deadline has passed</p>
                 <p className="text-[12.5px] leading-relaxed text-red-800/90 dark:text-red-200/90">
-                  Missed OTP attendance must be submitted before 4:00 PM on the same day. Please contact your mentor or admin to log delayed hours for {formatDay(date, "medium")}.
+                  Missed OTP attendance must be submitted before 4:15 PM on the same day. Please contact your mentor or admin to log delayed hours for {formatDay(date, "medium")}.
                 </p>
               </div>
             </div>

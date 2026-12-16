@@ -795,7 +795,7 @@ export function AttendanceHistoryView({
         open={delayedModalOpen}
         onClose={() => setDelayedModalOpen(false)}
         title="Delayed Attendance — Contact Admin"
-        description="Same-day self check-in closed at 4:00 PM."
+        description="Same-day self check-in closed at 4:15 PM."
         size="sm"
         footer={
           <div className="flex justify-end w-full">
@@ -810,9 +810,9 @@ export function AttendanceHistoryView({
             <div className="flex items-start gap-2.5">
               <Icon name="clock" className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
               <div className="space-y-1">
-                <p className="font-semibold">4:00 PM cutoff passed</p>
+                <p className="font-semibold">4:15 PM cutoff passed</p>
                 <p className="text-[12.5px] leading-relaxed text-red-800/90 dark:text-red-200/90">
-                  Missed OTP attendance can only be logged up to 4:00 PM on the same day. Since today&apos;s window is delayed, please contact your mentor or admin to add your hours for {formatDay(today, "medium")}.
+                  Missed OTP attendance can only be logged up to 4:15 PM on the same day. Since today&apos;s window is delayed, please contact your mentor or admin to add your hours for {formatDay(today, "medium")}.
                 </p>
               </div>
             </div>
