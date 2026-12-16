@@ -81,8 +81,6 @@ model User {
   dataExportJobs       DataExportJob[]
   checkInRecords       CheckInRecord[]    @relation("CheckInOwner")
   checkInUnlocks       CheckInRecord[]    @relation("CheckInUnlocker")
-  checkInSessions      CheckInSession[]   @relation("CheckInSessionOwner")
-  correctedSessions    CheckInSession[]   @relation("CheckInSessionCorrector")
   createdCheckInQrs    CheckInQrSession[] @relation("CheckInQrCreator")
 
   @@index([role])
@@ -625,61 +623,30 @@ model CheckInQrSession {
 }
 
 model CheckInRecord {
-  id                    String           @id @default(cuid())
-  userId                String
-  date                  String           // YYYY-MM-DD (IST)
-  checkInAt             DateTime?
-  checkOutAt            DateTime?
-  totalMinutes          Int?
-  completedSessionCount Int              @default(0)
-  hasOpenSession        Boolean          @default(false)
-  isMultiSession        Boolean          @default(false)
-  checkoutOverride      Boolean          @default(false)
-  checkoutViaExtension  Boolean          @default(false)
-  checkoutOverrideBy    String?
-  checkoutOverrideAt    DateTime?
-  checkoutOverrideNote  String           @default("")
-  blockedCheckoutAt     DateTime?
-  rewardPenalty         Float?
-  status                String           @default("CHECKED_IN") // "CHECKED_IN" | "CHECKED_OUT" | "UNLOCKED"
-  checkInQrId           String?
-  checkOutQrId          String?
-  createdAt             DateTime         @default(now())
-  updatedAt             DateTime         @updatedAt
-  user                  User             @relation("CheckInOwner", fields: [userId], references: [id], onDelete: Cascade)
-  unlocker              User?            @relation("CheckInUnlocker", fields: [checkoutOverrideBy], references: [id], onDelete: SetNull)
-  sessions              CheckInSession[]
+  id                   String    @id @default(cuid())
+  userId               String
+  date                 String    // YYYY-MM-DD (IST)
+  checkInAt            DateTime?
+  checkOutAt           DateTime?
+  totalMinutes         Int?
+  checkoutOverride     Boolean   @default(false)
+  checkoutViaExtension Boolean   @default(false)
+  checkoutOverrideBy   String?
+  checkoutOverrideAt   DateTime?
+  checkoutOverrideNote String    @default("")
+  blockedCheckoutAt    DateTime?
+  rewardPenalty        Float?
+  status               String    @default("CHECKED_IN") // "CHECKED_IN" | "CHECKED_OUT" | "UNLOCKED"
+  checkInQrId          String?
+  checkOutQrId         String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  user                 User      @relation("CheckInOwner", fields: [userId], references: [id], onDelete: Cascade)
+  unlocker             User?     @relation("CheckInUnlocker", fields: [checkoutOverrideBy], references: [id], onDelete: SetNull)
 
   @@unique([userId, date])
   @@index([date])
   @@index([userId, date])
-}
-
-model CheckInSession {
-  id               String        @id @default(cuid())
-  recordId         String
-  userId           String
-  date             String        // YYYY-MM-DD (IST)
-  sessionNumber    Int
-  checkInAt        DateTime
-  checkOutAt       DateTime?
-  durationMinutes  Int?
-  status           String        @default("OPEN") // "OPEN" | "COMPLETED"
-  source           String        @default("QR")   // "QR" | "ADMIN"
-  checkInQrId      String?
-  checkOutQrId     String?
-  correctionReason String        @default("")
-  correctedBy      String?
-  correctedAt      DateTime?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
-  record           CheckInRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
-  user             User          @relation("CheckInSessionOwner", fields: [userId], references: [id], onDelete: Cascade)
-  corrector        User?         @relation("CheckInSessionCorrector", fields: [correctedBy], references: [id], onDelete: SetNull)
-
-  @@unique([recordId, sessionNumber])
-  @@index([userId, date, status])
-  @@index([date])
 }
 
 model RewardTransaction {

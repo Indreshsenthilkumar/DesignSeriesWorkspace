@@ -44,10 +44,6 @@ export default async function ConsoleCheckInPage() {
       where: { date: today },
       include: {
         unlocker: { select: { id: true, name: true } },
-        sessions: {
-          orderBy: { sessionNumber: "asc" },
-          include: { corrector: { select: { id: true, name: true } } },
-        },
       },
     }),
     filterOptions(),
@@ -66,9 +62,6 @@ export default async function ConsoleCheckInPage() {
             checkInAt: rec.checkInAt?.toISOString() ?? null,
             checkOutAt: rec.checkOutAt?.toISOString() ?? null,
             totalMinutes: rec.totalMinutes,
-            completedSessionCount: rec.completedSessionCount,
-            hasOpenSession: rec.hasOpenSession,
-            isMultiSession: rec.isMultiSession,
             checkoutOverride: rec.checkoutOverride,
             checkoutOverrideNote: rec.checkoutOverrideNote,
             checkoutOverrideAt: rec.checkoutOverrideAt?.toISOString() ?? null,
@@ -76,19 +69,6 @@ export default async function ConsoleCheckInPage() {
             blockedCheckoutAt: rec.blockedCheckoutAt?.toISOString() ?? null,
             rewardPenalty: rec.rewardPenalty,
             status: rec.status,
-            sessions: rec.sessions.map((s) => ({
-              id: s.id,
-              sessionNumber: s.sessionNumber,
-              checkInAt: s.checkInAt.toISOString(),
-              checkOutAt: s.checkOutAt?.toISOString() ?? null,
-              durationMinutes: s.durationMinutes,
-              status: s.status,
-              source: s.source,
-              correctionReason: s.correctionReason,
-              correctedBy: s.correctedBy,
-              correctedByName: s.corrector?.name ?? null,
-              correctedAt: s.correctedAt?.toISOString() ?? null,
-            })),
           }
         : null,
     };

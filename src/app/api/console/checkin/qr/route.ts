@@ -125,7 +125,6 @@ export const PATCH = handler(async (request: Request) => {
       data: { isActive: nextActive },
       include: { createdBy: { select: { id: true, name: true } } },
     });
-    revalidateTag("checkin-qr", { expire: 0 });
     await audit(admin.id, "CHECKIN_QR_TOGGLE", "CheckInQrSession", existing.id, {
       isActive: nextActive,
     });
