@@ -50,6 +50,7 @@ export type ReviewRow = {
 };
 
 const QUICK_REMARKS = [
+  "Need detailed log on what you have done",
   "Good detail — keep logging the blockers too.",
   "Clear progress. Link the task next time.",
   "Too vague. Say what you actually changed and why.",

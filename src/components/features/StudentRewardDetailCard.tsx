@@ -326,7 +326,7 @@ export function StudentRewardDetailCard({
           <div className="w-full sm:w-24 shrink-0">
             <Input
               type="number"
-              step="0.05"
+              step="any"
               min="0.01"
               value={adjPoints}
               onChange={(e) => setAdjPoints(e.target.value)}

@@ -13,6 +13,7 @@ import { useToast } from "@/components/ui/Toast";
 import { LinkedTaskDetailModal, type ReviewTaskInfo } from "./WorklogReview";
 
 const QUICK_REMARKS = [
+  "Need detailed log on what you have done",
   "Good detail — keep logging the blockers too.",
   "Clear progress. Link the task next time.",
   "Too vague. Say what you actually changed and why.",

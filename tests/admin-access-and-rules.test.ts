@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import { consoleNavFor } from "../src/lib/nav";
 import { can, canManageAccountRole, canOpenConsole } from "../src/lib/permissions";
 import { doesUserMatchTargets, summarizeAudienceTargets } from "../src/lib/notifications";
-import { isWorklogExtensionActive, WORKLOG_EXTENSION_WINDOW_MS } from "../src/lib/constants";
+import { isWorklogExtensionActive } from "../src/lib/constants";
 import { CORE_REWARD_RULES, evaluateUserCompliance, type PolicyWithRules } from "../src/lib/rewards-engine";
 
 describe("Role-based console navigation & STUDENT_ADMIN role management", () => {
@@ -98,7 +98,7 @@ describe("Announcements Every Student target audience", () => {
   });
 });
 
-describe("Worklog extension same-day midnight cutoff & 24h approval window", () => {
+describe("Worklog extension same-day midnight cutoff & next-day 11:59 AM approval window", () => {
   it("enforces same-day-only worklog extension requests in /api/extensions", () => {
     const src = fs.readFileSync(
       path.join(process.cwd(), "src/app/api/extensions/route.ts"),
@@ -108,23 +108,23 @@ describe("Worklog extension same-day midnight cutoff & 24h approval window", () 
     assert.match(src, /12:00 AM midnight/);
   });
 
-  it("keeps approved worklog extension open for exactly 24h from reviewedAt", () => {
-    const approvedAt = new Date("2026-12-14T21:00:00+05:30");
-    const ext = { status: "APPROVED", reviewedAt: approvedAt, createdAt: approvedAt };
+  it("keeps approved worklog extension open until 11:59 AM IST the next day", () => {
+    const ext = {
+      status: "APPROVED",
+      date: "2026-12-14",
+      reviewedAt: new Date("2026-12-14T21:00:00+05:30"),
+      createdAt: new Date("2026-12-14T20:30:00+05:30"),
+    };
 
-    assert.equal(isWorklogExtensionActive(ext, approvedAt.getTime() + 1000), true);
-    assert.equal(
-      isWorklogExtensionActive(ext, approvedAt.getTime() + WORKLOG_EXTENSION_WINDOW_MS),
-      true
-    );
-    assert.equal(
-      isWorklogExtensionActive(ext, approvedAt.getTime() + WORKLOG_EXTENSION_WINDOW_MS + 1),
-      false
-    );
+    const beforeDeadline = new Date("2026-12-15T11:59:59+05:30").getTime();
+    const afterDeadline = new Date("2026-12-15T12:00:00+05:30").getTime();
+
+    assert.equal(isWorklogExtensionActive(ext, beforeDeadline), true);
+    assert.equal(isWorklogExtensionActive(ext, afterDeadline), false);
   });
 
-  it("deducts both Missed Daily Worklog and Worklog Submitted via Extension when 24h window expires unused", () => {
-    const policy: PolicyWithRules = {
+  it("deducts both Missed Daily Worklog and Unused Worklog Extension Penalty when next-day 11:59 AM deadline passes", () => {
+    const policy = {
       id: "pol1",
       name: "Default",
       isActive: true,
@@ -173,29 +173,29 @@ describe("Worklog extension same-day midnight cutoff & 24h approval window", () 
       rewardTransactions: [],
     };
 
-    // Within 24h window: only WORKLOG_MISSED (if closed day), NOT WORKLOG_EXTENSION_USED
+    // Before 11:59 AM next day: WORKLOG_EXTENSION_EXPIRED is NOT deducted yet
     const activeRes = evaluateUserCompliance(
       baseUser,
       policy,
       [],
       "2026-12-15",
-      approvedAt.getTime() + 2 * 60 * 60 * 1000
+      new Date("2026-12-15T10:30:00+05:30").getTime()
     );
     assert.equal(
-      activeRes.finalTransactions.some((t) => t.ruleCode === "WORKLOG_EXTENSION_USED"),
+      activeRes.finalTransactions.some((t) => t.ruleCode === "WORKLOG_EXTENSION_EXPIRED"),
       false
     );
 
-    // After 24h window expires unused: BOTH WORKLOG_MISSED and WORKLOG_EXTENSION_USED are deducted
+    // After 11:59 AM next day: BOTH WORKLOG_MISSED and WORKLOG_EXTENSION_EXPIRED are deducted
     const expiredRes = evaluateUserCompliance(
       baseUser,
       policy,
       [],
       "2026-12-16",
-      approvedAt.getTime() + WORKLOG_EXTENSION_WINDOW_MS + 60_000
+      new Date("2026-12-15T12:05:00+05:30").getTime()
     );
     const codes = expiredRes.finalTransactions.map((t) => t.ruleCode);
     assert.equal(codes.includes("WORKLOG_MISSED"), true);
-    assert.equal(codes.includes("WORKLOG_EXTENSION_USED"), true);
+    assert.equal(codes.includes("WORKLOG_EXTENSION_EXPIRED"), true);
   });
 });

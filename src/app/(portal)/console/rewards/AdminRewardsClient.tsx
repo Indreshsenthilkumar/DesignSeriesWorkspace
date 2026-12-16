@@ -1369,7 +1369,7 @@ export function AdminRewardsClient({
                       <Input
                         id={`rule-pts-${rule.id}`}
                         type="number"
-                        step="0.05"
+                        step="any"
                         min={0}
                         max={100}
                         value={draft.points}
@@ -1447,6 +1447,8 @@ export function AdminRewardsClient({
                             ? "Worklog"
                             : r.code === "WORKLOG_EXTENSION_USED"
                             ? "Worklog Ext."
+                            : r.code === "WORKLOG_EXTENSION_EXPIRED"
+                            ? "Unused Ext."
                             : "Checkout Ext."}
                         </TH>
                       ))}
@@ -1938,7 +1940,7 @@ export function AdminRewardsClient({
               <Input
                 id="manual-adjust-pts"
                 type="number"
-                step="0.05"
+                step="any"
                 min={-100}
                 max={100}
                 value={adjustPointsInput}

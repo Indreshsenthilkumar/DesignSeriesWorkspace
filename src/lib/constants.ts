@@ -129,13 +129,36 @@ export const CHECKOUT_CUTOFF_MINUTES = 16 * 60 + 45;
 /** Worklogs close at 8:00 PM (20:00) IST on the same day. */
 export const WORKLOG_CUTOFF_MINUTES = 20 * 60;
 
-/** Approved worklog extension requests stay open for 24 hours from approval time. */
-export const WORKLOG_EXTENSION_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** Approved worklog extension requests stay open until 11:59 AM IST on the next day. */
+export function getWorklogExtensionDeadlineMs(ext: {
+  date?: string | null;
+  reviewedAt?: Date | string | null;
+  createdAt?: Date | string | null;
+}): number | null {
+  let baseDay = ext.date?.trim() || "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(baseDay)) {
+    const anchor = ext.reviewedAt ?? ext.createdAt;
+    if (!anchor) return null;
+    const d = anchor instanceof Date ? anchor : new Date(anchor);
+    if (Number.isNaN(d.getTime())) return null;
+    baseDay = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(d);
+  }
+  const [y, m, d] = baseDay.split("-").map(Number);
+  const nextUtc = new Date(Date.UTC(y, m - 1, d + 1));
+  const nextDay = `${nextUtc.getUTCFullYear()}-${String(nextUtc.getUTCMonth() + 1).padStart(2, "0")}-${String(nextUtc.getUTCDate()).padStart(2, "0")}`;
+  return new Date(`${nextDay}T11:59:59+05:30`).getTime();
+}
 
 export function isWorklogExtensionActive(
   ext:
     | {
         status?: string | null;
+        date?: string | null;
         reviewedAt?: Date | string | null;
         createdAt?: Date | string | null;
       }
@@ -144,11 +167,9 @@ export function isWorklogExtensionActive(
   nowMs: number = Date.now()
 ): boolean {
   if (!ext || ext.status !== "APPROVED") return false;
-  const anchor = ext.reviewedAt ?? ext.createdAt;
-  if (!anchor) return false;
-  const approvedMs = anchor instanceof Date ? anchor.getTime() : new Date(anchor).getTime();
-  if (Number.isNaN(approvedMs)) return false;
-  return nowMs <= approvedMs + WORKLOG_EXTENSION_WINDOW_MS;
+  const deadlineMs = getWorklogExtensionDeadlineMs(ext);
+  if (deadlineMs === null || Number.isNaN(deadlineMs)) return false;
+  return nowMs <= deadlineMs;
 }
 
 // ---------------------------------------------------------------------------
