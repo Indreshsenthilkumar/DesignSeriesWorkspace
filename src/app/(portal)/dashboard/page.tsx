@@ -895,6 +895,9 @@ async function StudentDashboard({
         checkInAt: true,
         checkOutAt: true,
         totalMinutes: true,
+        completedSessionCount: true,
+        hasOpenSession: true,
+        isMultiSession: true,
         checkoutOverride: true,
         status: true,
       },
@@ -903,7 +906,7 @@ async function StudentDashboard({
     prisma.extensionRequest.findMany({
       where: {
         userId: user.id,
-        OR: [{ status: "APPROVED" }, { date: today, type: "CHECKOUT" }],
+        status: "APPROVED",
       },
       orderBy: { reviewedAt: "desc" },
       take: 15,
@@ -948,8 +951,6 @@ async function StudentDashboard({
   const approvedExtensions = extensionRows
     .filter((e) => e.status === "APPROVED")
     .slice(0, 10);
-  const pendingCheckoutExt =
-    extensionRows.find((e) => e.date === today && e.type === "CHECKOUT") ?? null;
   const flaggedLinkedinCount = badgeSnap.flaggedLinkedinPosts;
 
   // Reuse recent worklogs fetched in studentDashboard(); only hit DB for extension dates older than that window.
@@ -1006,29 +1007,43 @@ async function StudentDashboard({
   const showSupport = isPortalModuleEnabled(user.portalNavDisabled, "/support");
   const rewardsStatHref = showRewards ? "/rewards" : showLeaderboard ? "/leaderboard" : undefined;
 
-  const checkInDone = Boolean(
-    (todayCheckIn?.checkInAt && todayCheckIn?.checkOutAt) ||
-      todayCheckIn?.status === "CHECKED_OUT"
-  );
-  const checkInDetail = todayCheckIn?.checkOutAt || todayCheckIn?.status === "CHECKED_OUT"
-    ? `${formatDurationMinutes(todayCheckIn.totalMinutes ?? 0)} · Out`
-    : todayCheckIn?.checkInAt
-      ? `In ${formatIstTime(todayCheckIn.checkInAt)}`
-      : todayCheckIn?.checkoutOverride
-        ? "Scan Check-Out"
-        : "Tap to scan QR";
+  const checkInDone = todayCheckIn?.isMultiSession
+    ? !todayCheckIn.hasOpenSession && todayCheckIn.completedSessionCount > 0
+    : Boolean(
+        (todayCheckIn?.checkInAt && todayCheckIn?.checkOutAt) ||
+          todayCheckIn?.status === "CHECKED_OUT"
+      );
+  const checkInDetail = todayCheckIn?.isMultiSession
+    ? todayCheckIn.hasOpenSession
+      ? `Active (${todayCheckIn.completedSessionCount} done)`
+      : todayCheckIn.completedSessionCount > 0
+        ? `${formatDurationMinutes(todayCheckIn.totalMinutes ?? 0)} · ${todayCheckIn.completedSessionCount} sess.`
+        : "Tap to scan QR"
+    : todayCheckIn?.checkOutAt || todayCheckIn?.status === "CHECKED_OUT"
+      ? `${formatDurationMinutes(todayCheckIn.totalMinutes ?? 0)} · Out`
+      : todayCheckIn?.checkInAt
+        ? `In ${formatIstTime(todayCheckIn.checkInAt)}`
+        : todayCheckIn?.checkoutOverride
+          ? "Scan Check-Out"
+          : "Tap to scan QR";
 
   // ── Smart Action Center reminders & status updates ────────────────────────
   const smartActionItems: SmartActionItem[] = [];
 
   // 1. Check-In reminder (non-holiday/non-leave days)
-  if (showCheckIn && !todayIsHolidayOrSunday && !todayActiveLeave && !todayCheckIn?.checkInAt && todayCheckIn?.status !== "CHECKED_OUT") {
+  if (
+    showCheckIn &&
+    !todayIsHolidayOrSunday &&
+    !todayActiveLeave &&
+    !todayCheckIn?.checkInAt &&
+    todayCheckIn?.status !== "CHECKED_OUT"
+  ) {
     smartActionItems.push({
       id: "action-checkin",
       group: "ACTION",
       categoryLabel: "Check-In",
       title: "Check-In Pending",
-      subtitle: "Remember to scan the Check-In QR code when arriving.",
+      subtitle: "Daily Check-In opens at 8:40 AM IST. Scan the Check-In QR when arriving.",
       ctaLabel: "Scan Check-In QR",
       href: "/checkin?scan=1",
       tone: "amber",
@@ -1036,41 +1051,33 @@ async function StudentDashboard({
     });
   }
 
-  // 2. Check-Out reminder (checked in, not checked out)
-  if (showCheckIn && todayCheckIn?.checkInAt && !todayCheckIn?.checkOutAt) {
-    const afterCutoff = nowMins > CHECKOUT_CUTOFF_MINUTES && !todayCheckIn.checkoutOverride;
+  // 2. Check-Out reminder (open session remaining)
+  const hasOpenTodaySession = todayCheckIn?.isMultiSession
+    ? todayCheckIn.hasOpenSession
+    : Boolean(todayCheckIn?.checkInAt && !todayCheckIn?.checkOutAt);
+
+  if (showCheckIn && hasOpenTodaySession) {
+    const afterCutoff = nowMins > CHECKOUT_CUTOFF_MINUTES && !todayCheckIn?.checkoutOverride;
     if (!afterCutoff) {
       smartActionItems.push({
         id: "action-checkout",
         group: "ACTION",
         categoryLabel: "Check-Out",
         title: "Check-Out Pending",
-        subtitle: `Checked in at ${formatIstTime(todayCheckIn.checkInAt)}. Scan Check-Out QR before 4:45 PM IST.`,
+        subtitle: "You have an open Check-In session. Scan Check-Out QR before 4:40 PM IST.",
         ctaLabel: "Scan Check-Out QR",
         href: "/checkin?scan=1",
         tone: "blue",
         icon: "qr",
       });
-    } else if (pendingCheckoutExt?.status === "PENDING") {
-      smartActionItems.push({
-        id: "update-checkout-ext-pending",
-        group: "UPDATE",
-        categoryLabel: "Check-Out Extension",
-        title: "Check-Out Extension Pending",
-        subtitle: "Your late check-out request is waiting for admin review.",
-        ctaLabel: "View Status",
-        href: "/checkin",
-        tone: "amber",
-        icon: "clock",
-      });
     } else {
       smartActionItems.push({
         id: "action-checkout-cutoff",
         group: "ACTION",
-        categoryLabel: "Check-Out Closed",
-        title: "Missed 4:45 PM Check-Out",
-        subtitle: "QR Check-Out closed at 4:45 PM IST. Submit a Check-Out extension request.",
-        ctaLabel: "Request Extension",
+        categoryLabel: "Check-Out Missed",
+        title: "Missed 4:40 PM Check-Out",
+        subtitle: "Final Check-Out deadline (4:40 PM IST) passed with an open session.",
+        ctaLabel: "View Check-In",
         href: "/checkin",
         tone: "red",
         icon: "clock",
@@ -1261,23 +1268,6 @@ async function StudentDashboard({
       tone: "green",
       icon: "clipboard",
     });
-  } else if (showCheckIn) {
-    const recentCheckoutExt = approvedExtensions.find(
-      (e) => e.type === "CHECKOUT" && e.reviewedAt && e.reviewedAt >= twoDaysAgo
-    );
-    if (recentCheckoutExt) {
-      smartActionItems.push({
-        id: `update-ext-ci-${recentCheckoutExt.id}`,
-        group: "UPDATE",
-        categoryLabel: "Extension Approved",
-        title: "Check-Out Extension Approved",
-        subtitle: `Your check-out for ${formatDay(recentCheckoutExt.date, "medium")} was marked completed.`,
-        ctaLabel: "View Check-In",
-        href: "/checkin",
-        tone: "green",
-        icon: "check-circle",
-      });
-    }
   }
 
   // 11. Reward Points Deduction Notice

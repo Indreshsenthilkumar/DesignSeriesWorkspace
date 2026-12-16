@@ -2,6 +2,7 @@ import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getLeavesCoveringDate } from "@/lib/attendance-leave";
 import {
+  CHECKOUT_CUTOFF_MINUTES,
   DEFAULT_EXCESS_LEAVE_DEDUCTION,
   DEFAULT_MONTHLY_FREE_LEAVE_ALLOWANCE,
   DEFAULT_REWARD_DEDUCTION,
@@ -12,6 +13,7 @@ import {
   addDays,
   endOfSundayWeek,
   fromDayKey,
+  minutesSinceMidnight,
   startOfMonth,
   startOfSundayWeek,
   toDayKey,
@@ -339,6 +341,10 @@ type EvaluationUser = {
     date: string;
     checkInAt: Date | null;
     checkOutAt: Date | null;
+    totalMinutes?: number | null;
+    completedSessionCount?: number;
+    hasOpenSession?: boolean;
+    isMultiSession?: boolean;
     status?: string;
     checkoutViaExtension: boolean;
     rewardPenalty: number | null;
@@ -522,22 +528,42 @@ export function evaluateUserCompliance(
         // Check-In / Check-Out Rule
         if (checkinRule && checkinRule.isEnabled && checkinRule.points > 0) {
           const rec = checkInByDate.get(cursor);
-          const hasCompletedBoth = Boolean(
-            (rec?.checkInAt && rec?.checkOutAt) || rec?.status === "CHECKED_OUT"
-          );
-          const checkedOutWithoutCheckIn = Boolean(
-            rec && !rec.checkInAt && rec.checkOutAt && rec.status !== "CHECKED_OUT"
-          );
+          const nowIstMins = minutesSinceMidnight(new Date(nowMs));
+          const isAfterCheckoutDeadline =
+            cursor < today || (cursor === today && nowIstMins > CHECKOUT_CUTOFF_MINUTES);
 
-          if (!hasCompletedBoth && (isClosedDay || checkedOutWithoutCheckIn)) {
-            const pts = roundRewardScore(checkinRule.points);
-            let reason = `Missed both Check-In and Check-Out on ${cursor} (no active approved leave)`;
-            if (checkedOutWithoutCheckIn) {
-              reason = `Checked out via admin unlock without Check-In on ${cursor}`;
-            } else if (rec?.checkInAt && !rec.checkOutAt) {
-              reason = `Checked in without completing Check-Out on ${cursor}`;
+          let missedReason: string | null = null;
+
+          if (rec?.isMultiSession) {
+            if (rec.hasOpenSession && isAfterCheckoutDeadline) {
+              missedReason = `Missed final Check-Out by 4:40 PM on ${cursor} (open session remaining)`;
+            } else if (
+              !rec.hasOpenSession &&
+              (rec.completedSessionCount ?? 0) === 0 &&
+              isClosedDay
+            ) {
+              missedReason = `Missed both Check-In and Check-Out on ${cursor} (no active approved leave)`;
             }
+          } else {
+            const hasCompletedBoth = Boolean(
+              (rec?.checkInAt && rec?.checkOutAt) || rec?.status === "CHECKED_OUT"
+            );
+            const checkedOutWithoutCheckIn = Boolean(
+              rec && !rec.checkInAt && rec.checkOutAt && rec.status !== "CHECKED_OUT"
+            );
 
+            if (!hasCompletedBoth && (isClosedDay || checkedOutWithoutCheckIn)) {
+              missedReason = `Missed both Check-In and Check-Out on ${cursor} (no active approved leave)`;
+              if (checkedOutWithoutCheckIn) {
+                missedReason = `Checked out via admin unlock without Check-In on ${cursor}`;
+              } else if (rec?.checkInAt && !rec.checkOutAt) {
+                missedReason = `Checked in without completing Check-Out on ${cursor}`;
+              }
+            }
+          }
+
+          if (missedReason) {
+            const pts = roundRewardScore(checkinRule.points);
             candidates.push({
               ruleId: checkinRule.id,
               ruleCode: checkinRule.code,
@@ -546,7 +572,7 @@ export function evaluateUserCompliance(
               points: -Math.abs(pts),
               entityType: "CheckInRecord",
               entityId: `checkin_${cursor}`,
-              reason,
+              reason: missedReason,
               meta: JSON.stringify({ date: cursor }),
               sortMs: dateToSortMs(cursor, 21),
               createdAt: new Date(dateToSortMs(cursor, 21)),
@@ -641,9 +667,10 @@ export function evaluateUserCompliance(
       }
     }
 
-    // 4b. Check-Out Completed via Extension Rule (after 4:45 PM cutoff)
+    // 4b. Check-Out Completed via Extension Rule (legacy single-session records only)
     if (checkoutExtRule && checkoutExtRule.isEnabled && checkoutExtRule.points > 0) {
       for (const rec of user.checkInRecords) {
+        if (rec.isMultiSession) continue;
         if (rec.date < windowStart || rec.date > windowEnd) continue;
         if (holidayDateSet.has(rec.date)) continue;
         const usedExtCheckout =

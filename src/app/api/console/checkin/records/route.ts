@@ -4,9 +4,74 @@ import { z } from "zod";
 import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiPermission } from "@/lib/auth";
 import { computeDurationMinutes } from "@/lib/checkin";
+import { recomputeDailyRecordFromSessions } from "@/lib/checkin-service";
 import { endOfMonth, toDayKey } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { markUserRewardDirtyOp } from "@/lib/rewards-engine";
+
+function serializeAdminRecord(rec: {
+  id: string;
+  userId: string;
+  date: string;
+  checkInAt: Date | null;
+  checkOutAt: Date | null;
+  totalMinutes: number | null;
+  completedSessionCount: number;
+  hasOpenSession: boolean;
+  isMultiSession: boolean;
+  checkoutOverride: boolean;
+  checkoutOverrideNote: string;
+  checkoutOverrideAt: Date | null;
+  unlocker?: { id: string; name: string } | null;
+  blockedCheckoutAt: Date | null;
+  rewardPenalty: number | null;
+  status: string;
+  sessions?: Array<{
+    id: string;
+    sessionNumber: number;
+    checkInAt: Date;
+    checkOutAt: Date | null;
+    durationMinutes: number | null;
+    status: string;
+    source: string;
+    correctionReason: string;
+    correctedBy: string | null;
+    correctedAt: Date | null;
+    corrector?: { id: string; name: string } | null;
+  }>;
+}) {
+  return {
+    id: rec.id,
+    userId: rec.userId,
+    date: rec.date,
+    checkInAt: rec.checkInAt?.toISOString() ?? null,
+    checkOutAt: rec.checkOutAt?.toISOString() ?? null,
+    totalMinutes: rec.totalMinutes,
+    completedSessionCount: rec.completedSessionCount,
+    hasOpenSession: rec.hasOpenSession,
+    isMultiSession: rec.isMultiSession,
+    checkoutOverride: rec.checkoutOverride,
+    checkoutOverrideNote: rec.checkoutOverrideNote,
+    checkoutOverrideAt: rec.checkoutOverrideAt?.toISOString() ?? null,
+    unlockerName: rec.unlocker?.name ?? null,
+    blockedCheckoutAt: rec.blockedCheckoutAt?.toISOString() ?? null,
+    rewardPenalty: rec.rewardPenalty,
+    status: rec.status,
+    sessions: (rec.sessions ?? []).map((s) => ({
+      id: s.id,
+      sessionNumber: s.sessionNumber,
+      checkInAt: s.checkInAt.toISOString(),
+      checkOutAt: s.checkOutAt?.toISOString() ?? null,
+      durationMinutes: s.durationMinutes,
+      status: s.status,
+      source: s.source,
+      correctionReason: s.correctionReason,
+      correctedBy: s.correctedBy,
+      correctedByName: s.corrector?.name ?? null,
+      correctedAt: s.correctedAt?.toISOString() ?? null,
+    })),
+  };
+}
 
 export const GET = handler(async (request: Request) => {
   await requireApiPermission("permCheckIn");
@@ -20,7 +85,7 @@ export const GET = handler(async (request: Request) => {
     const [students, records, approvedLeaves] = await Promise.all([
       prisma.user.findMany({
         where: {
-          role: { in: ["STUDENT", "STUDENT_ADMIN", "ADMIN"] },
+          role: { in: ["STUDENT", "STUDENT_ADMIN"] },
           systemStatus: "ACTIVE",
         },
         orderBy: { name: "asc" },
@@ -38,6 +103,10 @@ export const GET = handler(async (request: Request) => {
         orderBy: [{ date: "desc" }, { updatedAt: "desc" }],
         include: {
           unlocker: { select: { id: true, name: true } },
+          sessions: {
+            orderBy: { sessionNumber: "asc" },
+            include: { corrector: { select: { id: true, name: true } } },
+          },
         },
       }),
       prisma.leaveRequest.findMany({
@@ -46,7 +115,7 @@ export const GET = handler(async (request: Request) => {
           fromDate: { lte: monthEnd },
           toDate: { gte: monthStart },
           user: {
-            role: { in: ["STUDENT", "STUDENT_ADMIN", "ADMIN"] },
+            role: { in: ["STUDENT", "STUDENT_ADMIN"] },
             systemStatus: "ACTIVE",
           },
         },
@@ -65,21 +134,7 @@ export const GET = handler(async (request: Request) => {
     return ok({
       month,
       students,
-      records: records.map((rec) => ({
-        id: rec.id,
-        userId: rec.userId,
-        date: rec.date,
-        checkInAt: rec.checkInAt?.toISOString() ?? null,
-        checkOutAt: rec.checkOutAt?.toISOString() ?? null,
-        totalMinutes: rec.totalMinutes,
-        checkoutOverride: rec.checkoutOverride,
-        checkoutOverrideNote: rec.checkoutOverrideNote,
-        checkoutOverrideAt: rec.checkoutOverrideAt?.toISOString() ?? null,
-        unlockerName: rec.unlocker?.name ?? null,
-        blockedCheckoutAt: rec.blockedCheckoutAt?.toISOString() ?? null,
-        rewardPenalty: rec.rewardPenalty,
-        status: rec.status,
-      })),
+      records: records.map(serializeAdminRecord),
       leaves: approvedLeaves,
     });
   }
@@ -105,6 +160,10 @@ export const GET = handler(async (request: Request) => {
       where: { date },
       include: {
         unlocker: { select: { id: true, name: true } },
+        sessions: {
+          orderBy: { sessionNumber: "asc" },
+          include: { corrector: { select: { id: true, name: true } } },
+        },
       },
     }),
   ]);
@@ -115,70 +174,254 @@ export const GET = handler(async (request: Request) => {
     const rec = byUser.get(s.id) ?? null;
     return {
       student: s,
-      record: rec
-        ? {
-            id: rec.id,
-            date: rec.date,
-            checkInAt: rec.checkInAt?.toISOString() ?? null,
-            checkOutAt: rec.checkOutAt?.toISOString() ?? null,
-            totalMinutes: rec.totalMinutes,
-            checkoutOverride: rec.checkoutOverride,
-            checkoutOverrideNote: rec.checkoutOverrideNote,
-            checkoutOverrideAt: rec.checkoutOverrideAt?.toISOString() ?? null,
-            unlockerName: rec.unlocker?.name ?? null,
-            blockedCheckoutAt: rec.blockedCheckoutAt?.toISOString() ?? null,
-            rewardPenalty: rec.rewardPenalty,
-            status: rec.status,
-          }
-        : null,
+      record: rec ? serializeAdminRecord(rec) : null,
     };
   });
 
   return ok({ date, rows });
 });
 
-const overrideSchema = z.object({
+const correctSessionSchema = z.object({
+  action: z.literal("CORRECT_SESSION"),
+  sessionId: z.string().min(1),
+  checkInTime: z.string().regex(/^\d{2}:\d{2}$/).optional().or(z.literal("")),
+  checkOutTime: z.string().regex(/^\d{2}:\d{2}$/).optional().or(z.literal("")),
+  reason: z.string().trim().min(4, "Provide a correction reason (at least 4 characters).").max(300),
+});
+
+const createSessionSchema = z.object({
+  action: z.literal("CREATE_SESSION"),
+  userId: z.string().min(1),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  checkInTime: z.string().regex(/^\d{2}:\d{2}$/),
+  checkOutTime: z.string().regex(/^\d{2}:\d{2}$/).optional().or(z.literal("")),
+  reason: z.string().trim().min(4, "Provide a correction reason (at least 4 characters).").max(300),
+});
+
+const legacyOverrideSchema = z.object({
   userId: z.string().min(1),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   allowCheckout: z.boolean(),
   note: z.string().trim().max(300).optional().default(""),
-  /** Optional HH:MM (24h IST) manual check-in time when admin unlocks/grants check-in + checkout. */
   manualCheckInTime: z.string().regex(/^\d{2}:\d{2}$/).optional().or(z.literal("")),
-  /** Optional HH:MM (24h IST) manual check-out time when admin manually records check-out. */
   manualCheckOutTime: z.string().regex(/^\d{2}:\d{2}$/).optional().or(z.literal("")),
 });
 
 export const PATCH = handler(async (request: Request) => {
   const admin = await requireApiPermission("permCheckIn");
-  const data = overrideSchema.parse(await request.json());
+  const rawBody = await request.json();
 
+  if (rawBody?.action === "CORRECT_SESSION") {
+    const data = correctSessionSchema.parse(rawBody);
+    const existing = await prisma.checkInSession.findUnique({
+      where: { id: data.sessionId },
+    });
+    if (!existing) return fail("Attendance session not found.", 404);
+
+    const nextCheckInAt = data.checkInTime
+      ? new Date(`${existing.date}T${data.checkInTime}:00+05:30`)
+      : existing.checkInAt;
+    const nextCheckOutAt = data.checkOutTime
+      ? new Date(`${existing.date}T${data.checkOutTime}:00+05:30`)
+      : existing.checkOutAt;
+
+    if (Number.isNaN(nextCheckInAt.getTime()) || (nextCheckOutAt && Number.isNaN(nextCheckOutAt.getTime()))) {
+      return fail("Invalid time format.", 400);
+    }
+    if (nextCheckOutAt && nextCheckOutAt.getTime() < nextCheckInAt.getTime()) {
+      return fail("Check-Out time cannot be earlier than Check-In time.", 400);
+    }
+
+    const durationMinutes = nextCheckOutAt ? computeDurationMinutes(nextCheckInAt, nextCheckOutAt) : null;
+    const now = new Date();
+
+    const updatedRecord = await prisma.$transaction(async (tx) => {
+      await tx.checkInSession.update({
+        where: { id: existing.id },
+        data: {
+          checkInAt: nextCheckInAt,
+          checkOutAt: nextCheckOutAt,
+          durationMinutes,
+          status: nextCheckOutAt ? "COMPLETED" : "OPEN",
+          source: "ADMIN",
+          correctionReason: data.reason,
+          correctedBy: admin.id,
+          correctedAt: now,
+        },
+      });
+      const { updated } = await recomputeDailyRecordFromSessions(tx, existing.recordId);
+      await tx.user.update({
+        where: { id: existing.userId },
+        data: { rewardDirty: true, rewardVersion: { increment: 1 } },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: admin.id,
+          action: "ADMIN_SESSION_CORRECT",
+          entity: "CheckInSession",
+          entityId: existing.id,
+          meta: JSON.stringify({
+            userId: existing.userId,
+            date: existing.date,
+            sessionNumber: existing.sessionNumber,
+            previousCheckInAt: existing.checkInAt.toISOString(),
+            previousCheckOutAt: existing.checkOutAt?.toISOString() ?? null,
+            nextCheckInAt: nextCheckInAt.toISOString(),
+            nextCheckOutAt: nextCheckOutAt?.toISOString() ?? null,
+            reason: data.reason,
+          }),
+        },
+      });
+      return updated;
+    });
+
+    revalidateTag("dashboard", { expire: 0 });
+    revalidateTag("checkins", { expire: 0 });
+
+    const withCorrector = await prisma.checkInRecord.findUniqueOrThrow({
+      where: { id: updatedRecord.id },
+      include: {
+        unlocker: { select: { id: true, name: true } },
+        sessions: {
+          orderBy: { sessionNumber: "asc" },
+          include: { corrector: { select: { id: true, name: true } } },
+        },
+      },
+    });
+    return ok({ record: serializeAdminRecord(withCorrector) });
+  }
+
+  if (rawBody?.action === "CREATE_SESSION") {
+    const data = createSessionSchema.parse(rawBody);
+    const student = await prisma.user.findUnique({
+      where: { id: data.userId },
+      select: { id: true },
+    });
+    if (!student) return fail("Student not found.", 404);
+
+    const checkInAt = new Date(`${data.date}T${data.checkInTime}:00+05:30`);
+    const checkOutAt = data.checkOutTime
+      ? new Date(`${data.date}T${data.checkOutTime}:00+05:30`)
+      : null;
+
+    if (Number.isNaN(checkInAt.getTime()) || (checkOutAt && Number.isNaN(checkOutAt.getTime()))) {
+      return fail("Invalid time format.", 400);
+    }
+    if (checkOutAt && checkOutAt.getTime() < checkInAt.getTime()) {
+      return fail("Check-Out time cannot be earlier than Check-In time.", 400);
+    }
+
+    const durationMinutes = checkOutAt ? computeDurationMinutes(checkInAt, checkOutAt) : null;
+    const now = new Date();
+
+    const updatedRecord = await prisma.$transaction(async (tx) => {
+      let record = await tx.checkInRecord.findUnique({
+        where: { userId_date: { userId: data.userId, date: data.date } },
+      });
+      if (!record) {
+        record = await tx.checkInRecord.create({
+          data: {
+            userId: data.userId,
+            date: data.date,
+            isMultiSession: true,
+            status: "PENDING",
+          },
+        });
+      }
+      const sessions = await tx.checkInSession.findMany({
+        where: { recordId: record.id },
+        select: { sessionNumber: true, status: true, checkOutAt: true },
+      });
+      if (!checkOutAt && sessions.some((s) => s.status === "OPEN" || !s.checkOutAt)) {
+        throw new Error("An open session already exists for this student on this date.");
+      }
+      const nextNum =
+        sessions.length > 0 ? Math.max(...sessions.map((s) => s.sessionNumber)) + 1 : 1;
+
+      const createdSession = await tx.checkInSession.create({
+        data: {
+          recordId: record.id,
+          userId: data.userId,
+          date: data.date,
+          sessionNumber: nextNum,
+          checkInAt,
+          checkOutAt,
+          durationMinutes,
+          status: checkOutAt ? "COMPLETED" : "OPEN",
+          source: "ADMIN",
+          correctionReason: data.reason,
+          correctedBy: admin.id,
+          correctedAt: now,
+        },
+      });
+
+      const { updated } = await recomputeDailyRecordFromSessions(tx, record.id);
+      await tx.user.update({
+        where: { id: data.userId },
+        data: { rewardDirty: true, rewardVersion: { increment: 1 } },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: admin.id,
+          action: "ADMIN_SESSION_CREATE",
+          entity: "CheckInSession",
+          entityId: createdSession.id,
+          meta: JSON.stringify({
+            userId: data.userId,
+            date: data.date,
+            sessionNumber: nextNum,
+            checkInAt: checkInAt.toISOString(),
+            checkOutAt: checkOutAt?.toISOString() ?? null,
+            reason: data.reason,
+          }),
+        },
+      });
+      return updated;
+    });
+
+    revalidateTag("dashboard", { expire: 0 });
+    revalidateTag("checkins", { expire: 0 });
+
+    const withCorrector = await prisma.checkInRecord.findUniqueOrThrow({
+      where: { id: updatedRecord.id },
+      include: {
+        unlocker: { select: { id: true, name: true } },
+        sessions: {
+          orderBy: { sessionNumber: "asc" },
+          include: { corrector: { select: { id: true, name: true } } },
+        },
+      },
+    });
+    return ok({ record: serializeAdminRecord(withCorrector) });
+  }
+
+  // Legacy daily override fallback (preserved for backward compatibility)
+  const data = legacyOverrideSchema.parse(rawBody);
   const student = await prisma.user.findUnique({
     where: { id: data.userId },
-    select: { id: true, name: true, rollNo: true },
+    select: { id: true },
   });
   if (!student) return fail("Student not found.", 404);
 
-  let manualCheckInAt: Date | undefined;
-  if (data.allowCheckout && data.manualCheckInTime) {
-    // Parse IST date + HH:MM -> UTC Date (+05:30 offset)
-    manualCheckInAt = new Date(`${data.date}T${data.manualCheckInTime}:00+05:30`);
-    if (Number.isNaN(manualCheckInAt.getTime())) {
-      return fail("Invalid manual check-in time.", 400);
-    }
-  }
+  const manualCheckInAt =
+    data.allowCheckout && data.manualCheckInTime
+      ? new Date(`${data.date}T${data.manualCheckInTime}:00+05:30`)
+      : undefined;
+  const manualCheckOutAt =
+    data.allowCheckout && data.manualCheckOutTime
+      ? new Date(`${data.date}T${data.manualCheckOutTime}:00+05:30`)
+      : undefined;
 
-  let manualCheckOutAt: Date | undefined;
-  if (data.allowCheckout && data.manualCheckOutTime) {
-    manualCheckOutAt = new Date(`${data.date}T${data.manualCheckOutTime}:00+05:30`);
-    if (Number.isNaN(manualCheckOutAt.getTime())) {
-      return fail("Invalid manual check-out time.", 400);
-    }
+  if (
+    (manualCheckInAt && Number.isNaN(manualCheckInAt.getTime())) ||
+    (manualCheckOutAt && Number.isNaN(manualCheckOutAt.getTime()))
+  ) {
+    return fail("Invalid manual time.", 400);
   }
 
   const existing = await prisma.checkInRecord.findUnique({
     where: { userId_date: { userId: data.userId, date: data.date } },
   });
-
   const now = new Date();
 
   let record;
@@ -192,11 +435,7 @@ export const PATCH = handler(async (request: Request) => {
       nextCheckInAt && nextCheckOutAt
         ? computeDurationMinutes(nextCheckInAt, nextCheckOutAt)
         : existing?.totalMinutes ?? null;
-    const nextStatus = nextCheckOutAt
-      ? "CHECKED_OUT"
-      : nextCheckInAt
-      ? "CHECKED_IN"
-      : "UNLOCKED";
+    const nextStatus = nextCheckOutAt ? "CHECKED_OUT" : nextCheckInAt ? "CHECKED_IN" : "UNLOCKED";
 
     const [saved] = existing
       ? await prisma.$transaction([
@@ -207,8 +446,7 @@ export const PATCH = handler(async (request: Request) => {
               checkoutOverrideBy: admin.id,
               checkoutOverrideAt: now,
               checkoutOverrideNote:
-                data.note ||
-                (manualCheckOutAt ? "Manual check-in/out by admin" : "Checkout unlocked by admin"),
+                data.note || (manualCheckOutAt ? "Manual check-in/out by admin" : "Checkout unlocked by admin"),
               ...(manualCheckInAt ? { checkInAt: manualCheckInAt } : {}),
               ...(manualCheckOutAt ? { checkOutAt: manualCheckOutAt } : {}),
               totalMinutes: nextTotal,
@@ -229,31 +467,21 @@ export const PATCH = handler(async (request: Request) => {
               checkoutOverrideBy: admin.id,
               checkoutOverrideAt: now,
               checkoutOverrideNote:
-                data.note ||
-                (manualCheckOutAt ? "Manual check-in/out by admin" : "Checkout unlocked by admin"),
+                data.note || (manualCheckOutAt ? "Manual check-in/out by admin" : "Checkout unlocked by admin"),
               status: nextStatus,
             },
           }),
           markUserRewardDirtyOp(data.userId),
         ]);
     record = saved;
-
     await audit(admin.id, "CHECKOUT_OVERRIDE_GRANT", "CheckInRecord", record.id, {
       userId: data.userId,
       date: data.date,
-      manualCheckInTime: data.manualCheckInTime || null,
-      manualCheckOutTime: data.manualCheckOutTime || null,
       note: data.note,
     });
-    revalidateTag("dashboard", { expire: 0 });
-    revalidateTag("checkins", { expire: 0 });
   } else {
-    if (!existing) {
-      return ok({ record: null });
-    }
-    if (existing.checkOutAt) {
-      return fail("Student already checked out for this date.", 409);
-    }
+    if (!existing) return ok({ record: null });
+    if (existing.checkOutAt) return fail("Student already checked out for this date.", 409);
     const [saved] = await prisma.$transaction([
       prisma.checkInRecord.update({
         where: { id: existing.id },
@@ -262,32 +490,33 @@ export const PATCH = handler(async (request: Request) => {
           checkoutOverrideBy: null,
           checkoutOverrideAt: null,
           checkoutOverrideNote: "",
-          status: existing.checkInAt
-            ? "CHECKED_IN"
-            : existing.blockedCheckoutAt
-            ? "BLOCKED_CHECKOUT"
-            : "PENDING",
+          status: existing.checkInAt ? "CHECKED_IN" : existing.blockedCheckoutAt ? "BLOCKED_CHECKOUT" : "PENDING",
         },
       }),
       markUserRewardDirtyOp(data.userId),
     ]);
     record = saved;
-
     await audit(admin.id, "CHECKOUT_OVERRIDE_REVOKE", "CheckInRecord", record.id, {
       userId: data.userId,
       date: data.date,
     });
   }
 
-  return ok({
-    record: {
-      ...record,
-      checkInAt: record.checkInAt?.toISOString() ?? null,
-      checkOutAt: record.checkOutAt?.toISOString() ?? null,
-      checkoutOverrideAt: record.checkoutOverrideAt?.toISOString() ?? null,
-      blockedCheckoutAt: record.blockedCheckoutAt?.toISOString() ?? null,
+  revalidateTag("dashboard", { expire: 0 });
+  revalidateTag("checkins", { expire: 0 });
+
+  const full = await prisma.checkInRecord.findUniqueOrThrow({
+    where: { id: record.id },
+    include: {
+      unlocker: { select: { id: true, name: true } },
+      sessions: {
+        orderBy: { sessionNumber: "asc" },
+        include: { corrector: { select: { id: true, name: true } } },
+      },
     },
   });
+
+  return ok({ record: serializeAdminRecord(full) });
 });
 
 const markPresentSchema = z.object({
@@ -317,12 +546,7 @@ export const POST = handler(async (request: Request) => {
           prisma.checkInRecord.update({
             where: { id: existing.id },
             data: {
-              checkInAt: existing.checkInAt ?? null,
-              checkOutAt: existing.checkOutAt ?? null,
-              totalMinutes:
-                existing.checkInAt && existing.checkOutAt
-                  ? existing.totalMinutes ?? 0
-                  : 0,
+              totalMinutes: existing.checkInAt && existing.checkOutAt ? existing.totalMinutes ?? 0 : 0,
               status: "CHECKED_OUT",
               checkoutOverride: true,
               checkoutOverrideBy: admin.id,
@@ -337,8 +561,6 @@ export const POST = handler(async (request: Request) => {
             data: {
               userId: data.userId,
               date: data.date,
-              checkInAt: null,
-              checkOutAt: null,
               totalMinutes: 0,
               status: "CHECKED_OUT",
               checkoutOverride: true,
@@ -353,23 +575,23 @@ export const POST = handler(async (request: Request) => {
     await audit(admin.id, "CHECKIN_ADMIN_MARK_BOTH", "CheckInRecord", saved.id, {
       userId: data.userId,
       date: data.date,
-      totalMinutes: saved.totalMinutes,
     });
     revalidateTag("dashboard", { expire: 0 });
     revalidateTag("checkins", { expire: 0 });
 
-    return ok({
-      record: {
-        ...saved,
-        checkInAt: saved.checkInAt?.toISOString() ?? null,
-        checkOutAt: saved.checkOutAt?.toISOString() ?? null,
-        checkoutOverrideAt: saved.checkoutOverrideAt?.toISOString() ?? null,
-        blockedCheckoutAt: saved.blockedCheckoutAt?.toISOString() ?? null,
+    const full = await prisma.checkInRecord.findUniqueOrThrow({
+      where: { id: saved.id },
+      include: {
+        unlocker: { select: { id: true, name: true } },
+        sessions: {
+          orderBy: { sessionNumber: "asc" },
+          include: { corrector: { select: { id: true, name: true } } },
+        },
       },
     });
+    return ok({ record: serializeAdminRecord(full) });
   }
 
-  // Uncheck: only remove if it has no scanned timestamps
   if (!existing) return ok({ record: null });
   if (existing.checkInAt || existing.checkOutAt) {
     return fail("Cannot unmark a record that has scanned QR timestamps.", 409);

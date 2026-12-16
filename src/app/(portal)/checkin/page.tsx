@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 
 import { PageHeader } from "@/components/shell/PageHeader";
 import { requirePortalModule } from "@/lib/auth";
-import { CHECKOUT_CUTOFF_MINUTES } from "@/lib/constants";
-import { minutesSinceMidnight, toDayKey } from "@/lib/dates";
+import { serializeCheckInRecord } from "@/app/api/checkin/route";
+import { toDayKey } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 
 import { CheckInClient, type CheckInRow } from "./CheckInClient";
@@ -18,69 +18,62 @@ export default async function CheckInPage({
 }) {
   const user = await requirePortalModule("/checkin");
   const today = toDayKey();
-  const afterCheckoutCutoff = minutesSinceMidnight() > CHECKOUT_CUTOFF_MINUTES;
   const sp = (await searchParams) ?? {};
   const initialQr = typeof sp.qr === "string" && sp.qr.trim() ? sp.qr.trim() : null;
   const openScannerInitially = sp.scan === "1" && !initialQr;
 
-  const [records, checkoutExtensions] = await Promise.all([
-    prisma.checkInRecord.findMany({
-      where: { userId: user.id },
-      orderBy: { date: "desc" },
-      take: 180,
-      select: {
-        id: true,
-        date: true,
-        checkInAt: true,
-        checkOutAt: true,
-        totalMinutes: true,
-        checkoutOverride: true,
-        checkoutViaExtension: true,
-        checkoutOverrideNote: true,
-        blockedCheckoutAt: true,
-        rewardPenalty: true,
-        status: true,
+  const records = await prisma.checkInRecord.findMany({
+    where: { userId: user.id },
+    orderBy: { date: "desc" },
+    take: 180,
+    select: {
+      id: true,
+      date: true,
+      checkInAt: true,
+      checkOutAt: true,
+      totalMinutes: true,
+      completedSessionCount: true,
+      hasOpenSession: true,
+      isMultiSession: true,
+      checkoutOverride: true,
+      checkoutViaExtension: true,
+      checkoutOverrideNote: true,
+      blockedCheckoutAt: true,
+      rewardPenalty: true,
+      status: true,
+      sessions: {
+        orderBy: { sessionNumber: "asc" },
+        select: {
+          id: true,
+          sessionNumber: true,
+          checkInAt: true,
+          checkOutAt: true,
+          durationMinutes: true,
+          status: true,
+          source: true,
+          correctionReason: true,
+          correctedBy: true,
+          correctedAt: true,
+        },
       },
-    }),
-    prisma.extensionRequest.findMany({
-      where: { userId: user.id, type: "CHECKOUT" },
-      orderBy: { date: "desc" },
-      select: { date: true, status: true, remark: true },
-    }),
-  ]);
+    },
+  });
 
-  const rows: CheckInRow[] = records.map((r) => ({
-    id: r.id,
-    date: r.date,
-    checkInAt: r.checkInAt?.toISOString() ?? null,
-    checkOutAt: r.checkOutAt?.toISOString() ?? null,
-    totalMinutes: r.totalMinutes,
-    checkoutOverride: r.checkoutOverride,
-    checkoutViaExtension: r.checkoutViaExtension,
-    checkoutOverrideNote: r.checkoutOverrideNote,
-    blockedCheckoutAt: r.blockedCheckoutAt?.toISOString() ?? null,
-    rewardPenalty: r.rewardPenalty,
-    status: r.status,
-  }));
-
-  const extMap = Object.fromEntries(
-    checkoutExtensions.map((e) => [e.date, { status: e.status, remark: e.remark }])
-  );
+  const rows: CheckInRow[] = records.map(serializeCheckInRecord);
 
   return (
     <div>
       <PageHeader
         title="Check-In / Out"
-        description="Scan the dynamic Check-In and Check-Out QR codes before 4:45 PM IST to track daily hours."
+        description="Scan the dynamic Check-In and Check-Out QR codes (8:40 AM – 4:40 PM IST) to log multiple campus sessions."
       />
 
       <CheckInClient
         today={today}
+        serverNow={Date.now()}
         initialRecords={rows}
         initialQrToken={initialQr}
         openScannerInitially={openScannerInitially}
-        initialAfterCutoff={afterCheckoutCutoff}
-        initialCheckoutExtensions={extMap}
       />
     </div>
   );
