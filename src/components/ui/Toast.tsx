@@ -39,6 +39,13 @@ export function useToast(): ToastApi {
 
 let nextId = 1;
 
+const DURATION_MS: Record<ToastKind, number> = {
+  success: 2500,
+  info: 3200,
+  warning: 4500,
+  error: 7000,
+};
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
@@ -48,7 +55,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const push = useCallback((toast: Omit<Toast, "id">) => {
     const id = nextId++;
-    setToasts((current) => [...current.slice(-3), { ...toast, id }]);
+    setToasts((current) => {
+      const deduped = current.filter(
+        (t) => !(t.kind === toast.kind && t.title === toast.title && t.description === toast.description)
+      );
+      return [...deduped.slice(-1), { ...toast, id }];
+    });
   }, []);
 
   const api = useMemo<ToastApi>(
@@ -66,7 +78,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={api}>
       {children}
       <div
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-[90] flex flex-col items-center gap-2 px-3 pb-[calc(env(safe-area-inset-bottom)+76px)] sm:bottom-4 sm:right-4 sm:left-auto sm:items-end sm:px-0 sm:pb-0 sm:pr-4"
+        className="pointer-events-none fixed inset-x-0 top-0 z-[90] flex flex-col items-center gap-2 px-3 pt-[calc(env(safe-area-inset-top)+12px)]"
         role="region"
         aria-label="Notifications"
       >
@@ -80,9 +92,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }) {
   const meta = KIND_META[toast.kind];
+  const hasDescription = Boolean(toast.description);
 
   useEffect(() => {
-    const timer = setTimeout(onDismiss, toast.kind === "error" ? 7000 : 4500);
+    const timer = setTimeout(onDismiss, DURATION_MS[toast.kind]);
     return () => clearTimeout(timer);
   }, [onDismiss, toast.kind]);
 
@@ -91,17 +104,21 @@ function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
       data-accent={meta.tone}
       role="status"
       aria-live="polite"
-      className="animate-scale-in pointer-events-auto flex w-full max-w-[380px] items-start gap-3 rounded-[12px] border p-3.5 shadow-[var(--shadow-pop)]"
+      className={
+        hasDescription
+          ? "animate-scale-in pointer-events-auto flex w-full max-w-[400px] items-start gap-2.5 rounded-[14px] border px-3.5 py-2.5 shadow-[var(--shadow-pop)]"
+          : "animate-scale-in pointer-events-auto flex w-auto max-w-[92vw] sm:max-w-[420px] items-center gap-2.5 rounded-full border py-1.5 pl-2 pr-2.5 shadow-[var(--shadow-pop)]"
+      }
       style={{ background: "var(--surface-raised)", borderColor: "var(--line-default)" }}
     >
       <span
-        className="grid h-7 w-7 shrink-0 place-items-center rounded-full"
+        className="grid h-6 w-6 shrink-0 place-items-center rounded-full"
         style={{ background: "var(--tone-soft)", color: "var(--tone)" }}
       >
-        <Icon name={meta.icon} className="h-4 w-4" />
+        <Icon name={meta.icon} className="h-3.5 w-3.5" />
       </span>
-      <div className="min-w-0 flex-1 pt-0.5">
-        <p className="text-[13px] font-semibold leading-snug" style={{ color: "var(--text-strong)" }}>
+      <div className={hasDescription ? "min-w-0 flex-1 pt-0.5" : "min-w-0"}>
+        <p className="truncate text-[13px] font-semibold leading-snug" style={{ color: "var(--text-strong)" }}>
           {toast.title}
         </p>
         {toast.description ? (
@@ -113,7 +130,11 @@ function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
       <button
         onClick={onDismiss}
         aria-label="Dismiss notification"
-        className="-mr-1 -mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-full transition-colors hover:bg-[var(--surface-inset)]"
+        className={
+          hasDescription
+            ? "-mr-1 -mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full transition-colors hover:bg-[var(--surface-inset)]"
+            : "grid h-6 w-6 shrink-0 place-items-center rounded-full transition-colors hover:bg-[var(--surface-inset)]"
+        }
         style={{ color: "var(--text-faint)" }}
       >
         <Icon name="close" className="h-3.5 w-3.5" />

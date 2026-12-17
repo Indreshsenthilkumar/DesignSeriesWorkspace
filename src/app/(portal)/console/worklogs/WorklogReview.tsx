@@ -19,6 +19,7 @@ import {
 } from "@/components/features/TaskAttachmentsList";
 import { WORKLOG_SLOTS } from "@/lib/constants";
 import { formatDay } from "@/lib/dates";
+import { useActionFeedback } from "@/lib/useActionFeedback";
 import { shortYear } from "@/lib/utils";
 
 export type ReviewTaskInfo = {
@@ -80,6 +81,7 @@ export function WorklogReview({
   const [reviewing, setReviewing] = useState<ReviewRow | null>(null);
   const [viewingTask, setViewingTask] = useState<ReviewRow | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const feedback = useActionFeedback(1800);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -111,14 +113,17 @@ export function WorklogReview({
         toast.error("Could not save the review", payload.error);
         return false;
       }
-      toast.success(
-        status === "REVIEWED" ? "Signed off" : status === "FLAGGED" ? "Sent back for revision" : "Reopened",
-        status === "REVIEWED" && log.task
-          ? `Linked task "${log.task.title}" moved to Done.`
-          : status === "FLAGGED"
-            ? "The student sees your remark on their worklog page."
-            : undefined
-      );
+      if (status === "REVIEWED") {
+        feedback.trigger(log.id);
+        if (log.task) {
+          toast.success("Signed off", `Linked task "${log.task.title}" moved to Done.`);
+        }
+      } else {
+        toast.success(
+          status === "FLAGGED" ? "Sent back for revision" : "Reopened",
+          status === "FLAGGED" ? "The student sees your remark on their worklog page." : undefined
+        );
+      }
       router.refresh();
       return true;
     } catch {
@@ -229,6 +234,8 @@ export function WorklogReview({
                       variant="success"
                       icon="check"
                       loading={busy === log.id}
+                      saved={feedback.isDone(log.id)}
+                      savedLabel="Signed off"
                       onClick={() => review(log, "REVIEWED", log.mentorRemark)}
                     >
                       Sign off

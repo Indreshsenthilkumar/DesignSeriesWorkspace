@@ -43,6 +43,8 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   icon?: IconName;
   iconRight?: IconName;
   loading?: boolean;
+  saved?: boolean;
+  savedLabel?: string;
   block?: boolean;
   children?: ReactNode;
 };
@@ -53,6 +55,8 @@ export function Button({
   icon,
   iconRight,
   loading = false,
+  saved = false,
+  savedLabel = "Saved",
   block = false,
   className,
   children,
@@ -60,20 +64,22 @@ export function Button({
   ...rest
 }: ButtonProps) {
   const iconSize = size === "sm" ? "h-3.5 w-3.5" : size === "lg" ? "h-[18px] w-[18px]" : "h-4 w-4";
+  const resolvedVariant = saved && !loading ? "success" : variant;
+  const resolvedIcon = saved && !loading ? "check" : icon;
 
   return (
     <button
-      className={cn(BASE, SIZES[size], VARIANTS[variant], block && "w-full", className)}
+      className={cn(BASE, SIZES[size], VARIANTS[resolvedVariant], block && "w-full", className)}
       disabled={disabled || loading}
       {...rest}
     >
       {loading ? (
         <Icon name="spinner" className={cn(iconSize, "animate-spin")} />
-      ) : icon ? (
-        <Icon name={icon} className={iconSize} />
+      ) : resolvedIcon ? (
+        <Icon name={resolvedIcon} className={iconSize} />
       ) : null}
-      {children}
-      {iconRight && !loading ? <Icon name={iconRight} className={iconSize} /> : null}
+      {saved && !loading ? savedLabel : children}
+      {iconRight && !loading && !saved ? <Icon name={iconRight} className={iconSize} /> : null}
     </button>
   );
 }

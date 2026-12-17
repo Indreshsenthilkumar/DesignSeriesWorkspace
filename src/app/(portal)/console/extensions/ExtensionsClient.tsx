@@ -15,6 +15,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Table, TableWrap, TBody, TD, TH, THead, TR } from "@/components/ui/Table";
 import { useToast } from "@/components/ui/Toast";
 import { formatDay, relativeTime } from "@/lib/dates";
+import { useActionFeedback } from "@/lib/useActionFeedback";
 import { shortYear } from "@/lib/utils";
 
 export type ExtensionRow = {
@@ -39,6 +40,7 @@ export function ExtensionsClient({ requests, filter }: { requests: ExtensionRow[
   const [rejecting, setRejecting] = useState<ExtensionRow | null>(null);
   const [remark, setRemark] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const feedback = useActionFeedback(1800);
 
   const visibleRequests = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -68,19 +70,11 @@ export function ExtensionsClient({ requests, filter }: { requests: ExtensionRow[
         toast.error("Could not save the decision", payload.error);
         return false;
       }
-      const isCheckout = (row.type || "WORKLOG") === "CHECKOUT";
-      toast.success(
-        status === "APPROVED"
-          ? isCheckout
-            ? "Check-Out Extension Approved"
-            : "Extension granted"
-          : "Request rejected",
-        status === "APPROVED"
-          ? isCheckout
-            ? `${row.student.name.split(" ")[0]} has been marked checked out for ${formatDay(row.date, "medium")}.`
-            : `${row.student.name.split(" ")[0]} can now submit the worklog for ${formatDay(row.date, "medium")}.`
-          : undefined
-      );
+      if (status === "APPROVED") {
+        feedback.trigger(row.id);
+      } else {
+        toast.info("Request rejected");
+      }
       router.refresh();
       return true;
     } catch {
@@ -259,6 +253,8 @@ export function ExtensionsClient({ requests, filter }: { requests: ExtensionRow[
                                 variant="success"
                                 icon="check"
                                 loading={busy === row.id}
+                                saved={feedback.isDone(row.id)}
+                                savedLabel="Approved"
                                 onClick={() => decide(row, "APPROVED", "")}
                               >
                                 {isCheckout ? "Approve & Out" : "Approve"}
@@ -345,6 +341,8 @@ export function ExtensionsClient({ requests, filter }: { requests: ExtensionRow[
                             variant="success"
                             icon="check"
                             loading={busy === row.id}
+                            saved={feedback.isDone(row.id)}
+                            savedLabel="Approved"
                             onClick={() => decide(row, "APPROVED", "")}
                           >
                             {isCheckout ? "Approve & Check Out" : "Approve"}

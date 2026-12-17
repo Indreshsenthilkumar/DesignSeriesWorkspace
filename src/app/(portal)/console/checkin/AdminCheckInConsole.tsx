@@ -18,6 +18,7 @@ import { formatDurationMinutes, formatIstTime, formatSixDigitCode } from "@/lib/
 import { formatRewardPercent } from "@/lib/constants";
 import { formatDay } from "@/lib/dates";
 import { rotatingCodeAt, rotationWindow, secondsUntilNextRotation } from "@/lib/qr-rotation";
+import { useActionFeedback } from "@/lib/useActionFeedback";
 import { cn, shortYear } from "@/lib/utils";
 import {
   CheckInMonthlyGrid,
@@ -121,6 +122,7 @@ export function AdminCheckInConsole({
   const [qrSvgUrl, setQrSvgUrl] = useState<string>("");
   const [kioskOpen, setKioskOpen] = useState(false);
   const [qrBusy, setQrBusy] = useState(false);
+  const feedback = useActionFeedback(1800);
   const [countdown, setCountdown] = useState<number>(0);
   // Live code for auto-rotating sessions, computed locally (no API call per rotation).
   const [liveCode, setLiveCode] = useState<{ sessionId: string; code: string } | null>(null);
@@ -838,9 +840,11 @@ export function AdminCheckInConsole({
                   <Button
                     size="sm"
                     variant="secondary"
+                    saved={feedback.isDone("copy-code")}
+                    savedLabel="Copied"
                     onClick={() => {
                       navigator.clipboard?.writeText(displayCode);
-                      toast.success("Copied 6-digit code", formatSixDigitCode(displayCode));
+                      feedback.trigger("copy-code");
                     }}
                   >
                     Copy Code
