@@ -41,20 +41,6 @@ export type AdminQrSession = {
   updatedAt: string;
 };
 
-export type AdminCheckInSession = {
-  id: string;
-  sessionNumber: number;
-  checkInAt: string;
-  checkOutAt: string | null;
-  durationMinutes: number | null;
-  status: string;
-  source: string;
-  correctionReason: string;
-  correctedBy: string | null;
-  correctedByName: string | null;
-  correctedAt: string | null;
-};
-
 export type AdminCheckInRosterRow = {
   student: {
     id: string;
@@ -69,9 +55,6 @@ export type AdminCheckInRosterRow = {
     checkInAt: string | null;
     checkOutAt: string | null;
     totalMinutes: number | null;
-    completedSessionCount: number;
-    hasOpenSession: boolean;
-    isMultiSession: boolean;
     checkoutOverride: boolean;
     checkoutOverrideNote: string;
     checkoutOverrideAt: string | null;
@@ -79,21 +62,8 @@ export type AdminCheckInRosterRow = {
     blockedCheckoutAt: string | null;
     rewardPenalty: number | null;
     status: string;
-    sessions: AdminCheckInSession[];
   } | null;
 };
-
-function isoToIstHhMm(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(d);
-}
 
 type RosterSegment = "ALL" | "CHECKED_IN" | "CHECKED_OUT" | "NEEDS_UNLOCK" | "NOT_CHECKED_IN";
 
@@ -112,12 +82,9 @@ function filterCheckInRows<T extends AdminCheckInRosterRow>(
     if (filters.yearFilter !== "ALL" && r.student.year !== filters.yearFilter) return false;
     if (filters.statusSegment !== "ALL") {
       const rec = r.record;
-      const isCheckedIn = Boolean(
-        rec?.hasOpenSession || (rec?.checkInAt && !rec?.checkOutAt && rec?.status === "CHECKED_IN")
-      );
-      const done = Boolean(!isCheckedIn && (rec?.checkOutAt || rec?.status === "CHECKED_OUT"));
+      const done = Boolean(rec?.checkOutAt || rec?.status === "CHECKED_OUT");
       if (filters.statusSegment === "CHECKED_OUT" && !done) return false;
-      if (filters.statusSegment === "CHECKED_IN" && !isCheckedIn) return false;
+      if (filters.statusSegment === "CHECKED_IN" && (!rec?.checkInAt || done)) return false;
       if (filters.statusSegment === "NEEDS_UNLOCK") {
         const isAlert = Boolean(!rec?.checkInAt && !done && (rec?.blockedCheckoutAt || rec?.checkoutOverride));
         if (!isAlert) return false;
@@ -195,81 +162,6 @@ export function AdminCheckInConsole({
   const [manualCheckInTime, setManualCheckInTime] = useState("");
   const [unlockSaving, setUnlockSaving] = useState(false);
   const [markingUserId, setMarkingUserId] = useState<string | null>(null);
-
-  // Session Timeline & Edit Modal state
-  const [detailTarget, setDetailTarget] = useState<AdminCheckInRosterRow | null>(null);
-  const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
-  const [editInTime, setEditInTime] = useState("");
-  const [editOutTime, setEditOutTime] = useState("");
-  const [editReason, setEditReason] = useState("");
-  const [addingSession, setAddingSession] = useState(false);
-  const [sessionSaving, setSessionSaving] = useState(false);
-
-  const openSessionTimeline = (row: AdminCheckInRosterRow) => {
-    setDetailTarget(row);
-    setEditingSessionId(null);
-    setAddingSession(false);
-    setEditInTime("");
-    setEditOutTime("");
-    setEditReason("");
-  };
-
-  const handleSaveSessionEdit = async () => {
-    if (!detailTarget) return;
-    if (!editInTime) {
-      toast.error("Check-In time is required");
-      return;
-    }
-    if (editReason.trim().length < 3) {
-      toast.error("Correction reason required", "Enter at least 3 characters for audit trail.");
-      return;
-    }
-    setSessionSaving(true);
-    try {
-      const payload = addingSession
-        ? {
-            action: "ADD_SESSION",
-            userId: detailTarget.student.id,
-            date: rosterDate,
-            checkInTime: editInTime,
-            checkOutTime: editOutTime,
-            correctionReason: editReason.trim(),
-          }
-        : {
-            action: "CORRECT_SESSION",
-            sessionId: editingSessionId,
-            checkInTime: editInTime,
-            checkOutTime: editOutTime,
-            correctionReason: editReason.trim(),
-          };
-
-      const res = await fetch("/api/console/checkin/records", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        toast.error("Could not save session", json.error);
-        return;
-      }
-      const updatedRecord = json.data.record as NonNullable<AdminCheckInRosterRow["record"]>;
-      setRows((prev) =>
-        prev.map((r) =>
-          r.student.id === detailTarget.student.id ? { ...r, record: updatedRecord } : r
-        )
-      );
-      setDetailTarget((prev) => (prev ? { ...prev, record: updatedRecord } : null));
-      setEditingSessionId(null);
-      setAddingSession(false);
-      setEditReason("");
-      toast.success(addingSession ? "Session added" : "Session updated");
-    } catch {
-      toast.error("Network problem");
-    } finally {
-      setSessionSaving(false);
-    }
-  };
 
   const activeSession = useMemo(() => {
     if (!createdInTab[qrMode]) return null;
@@ -1177,10 +1069,9 @@ export function AdminCheckInConsole({
                       <TR>
                         <TH className="px-3">Student</TH>
                         <TH className="px-2.5 text-center">Mark In/Out</TH>
-                        <TH className="px-2.5 text-center">Sessions</TH>
-                        <TH className="px-2.5">First In</TH>
-                        <TH className="px-2.5">Last Out</TH>
-                        <TH className="px-2.5">Total Time</TH>
+                        <TH className="px-2.5">Check-In</TH>
+                        <TH className="px-2.5">Check-Out</TH>
+                        <TH className="px-2.5">Hours</TH>
                         <TH className="px-2.5">Status</TH>
                         <TH className="px-2.5">Penalty</TH>
                         <TH className="px-3 text-right">Action</TH>
@@ -1190,14 +1081,11 @@ export function AdminCheckInConsole({
                       {filteredRows.map((row) => {
                         const rec = row.record;
                         const rowDate = rosterDate;
-                        const isCheckedIn = Boolean(
-                          rec?.hasOpenSession || (rec?.checkInAt && !rec?.checkOutAt && rec?.status === "CHECKED_IN")
-                        );
-                        const isCheckedOut = Boolean(!isCheckedIn && (rec?.checkOutAt || rec?.status === "CHECKED_OUT"));
+                        const isCheckedOut = Boolean(rec?.checkOutAt || rec?.status === "CHECKED_OUT");
+                        const isCheckedIn = Boolean(rec?.checkInAt && !isCheckedOut);
                         const isUnlocked = Boolean(!rec?.checkInAt && rec?.checkoutOverride && !isCheckedOut);
                         const isBlocked = Boolean(!rec?.checkInAt && rec?.blockedCheckoutAt && !rec?.checkoutOverride);
                         const hasScannedTimes = Boolean(rec?.checkInAt || rec?.checkOutAt);
-                        const sessionCount = rec?.sessions?.length ? rec.sessions.length : rec?.checkInAt ? 1 : 0;
                         const rowKey = `${row.student.id}::${rowDate}`;
 
                         return (
@@ -1228,11 +1116,6 @@ export function AdminCheckInConsole({
                                 }
                                 className="h-4 w-4 rounded border-[var(--line-default)] accent-[#1a73e8] cursor-pointer disabled:opacity-50"
                               />
-                            </TD>
-                            <TD className="px-2.5 text-center whitespace-nowrap">
-                              <span className="inline-flex items-center rounded-full bg-[var(--surface-sunken)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--text-strong)] tabular-nums">
-                                {sessionCount}
-                              </span>
                             </TD>
                             <TD className="px-2.5 text-[12px] font-semibold whitespace-nowrap tabular-nums">
                               {formatIstTime(rec?.checkInAt)}
@@ -1268,15 +1151,12 @@ export function AdminCheckInConsole({
                                 : "—"}
                             </TD>
                             <TD className="px-3 whitespace-nowrap">
-                              <div className="flex justify-end gap-1.5">
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  onClick={() => openSessionTimeline(row)}
-                                >
-                                  {sessionCount > 0 ? `Sessions (${sessionCount})` : "Add / Edit"}
-                                </Button>
-                                {isUnlocked ? (
+                              <div className="flex justify-end gap-1">
+                                {isCheckedOut ? (
+                                  <span className="text-[11.5px] font-medium text-[var(--text-faint)]">
+                                    Completed
+                                  </span>
+                                ) : isUnlocked ? (
                                   <Button
                                     size="sm"
                                     variant="ghost"
@@ -1285,10 +1165,10 @@ export function AdminCheckInConsole({
                                   >
                                     Lock Back
                                   </Button>
-                                ) : !rec?.checkInAt && !isCheckedOut ? (
+                                ) : !rec?.checkInAt ? (
                                   <Button
                                     size="sm"
-                                    variant={isBlocked ? "danger" : "ghost"}
+                                    variant={isBlocked ? "danger" : "secondary"}
                                     onClick={() => {
                                       setUnlockTarget(row);
                                       setUnlockTargetDate(rowDate);
@@ -1296,9 +1176,13 @@ export function AdminCheckInConsole({
                                       setManualCheckInTime("");
                                     }}
                                   >
-                                    Allow Out
+                                    Allow Check-Out
                                   </Button>
-                                ) : null}
+                                ) : (
+                                  <span className="text-[11.5px] text-[var(--text-muted)]">
+                                    Ready to scan out
+                                  </span>
+                                )}
                               </div>
                             </TD>
                           </TR>
@@ -1314,14 +1198,11 @@ export function AdminCheckInConsole({
                 {filteredRows.map((row) => {
                   const rec = row.record;
                   const rowDate = rosterDate;
-                  const isCheckedIn = Boolean(
-                    rec?.hasOpenSession || (rec?.checkInAt && !rec?.checkOutAt && rec?.status === "CHECKED_IN")
-                  );
-                  const isCheckedOut = Boolean(!isCheckedIn && (rec?.checkOutAt || rec?.status === "CHECKED_OUT"));
+                  const isCheckedOut = Boolean(rec?.checkOutAt || rec?.status === "CHECKED_OUT");
+                  const isCheckedIn = Boolean(rec?.checkInAt && !isCheckedOut);
                   const isUnlocked = Boolean(!rec?.checkInAt && rec?.checkoutOverride && !isCheckedOut);
                   const isBlocked = Boolean(!rec?.checkInAt && rec?.blockedCheckoutAt && !rec?.checkoutOverride);
                   const hasScannedTimes = Boolean(rec?.checkInAt || rec?.checkOutAt);
-                  const sessionCount = rec?.sessions?.length ? rec.sessions.length : rec?.checkInAt ? 1 : 0;
                   const rowKey = `${row.student.id}::${rowDate}`;
 
                   return (
@@ -1385,38 +1266,33 @@ export function AdminCheckInConsole({
                           />
                           <span>Mark In/Out (0m)</span>
                         </label>
-                        <div className="flex items-center gap-1.5">
+                        {isCheckedOut ? (
+                          <span className="text-[11px] font-semibold text-emerald-600">Done</span>
+                        ) : isUnlocked ? (
                           <Button
                             size="sm"
-                            variant="secondary"
-                            onClick={() => openSessionTimeline(row)}
+                            variant="ghost"
+                            disabled={unlockSaving}
+                            onClick={() => void handleGrantOrRevokeOverride(row, false, "", "", rowDate)}
                           >
-                            {sessionCount > 0 ? `Sessions (${sessionCount})` : "Add / Edit"}
+                            Lock Back
                           </Button>
-                          {isUnlocked ? (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              disabled={unlockSaving}
-                              onClick={() => void handleGrantOrRevokeOverride(row, false, "", "", rowDate)}
-                            >
-                              Lock Back
-                            </Button>
-                          ) : !rec?.checkInAt && !isCheckedOut ? (
-                            <Button
-                              size="sm"
-                              variant={isBlocked ? "danger" : "ghost"}
-                              onClick={() => {
-                                setUnlockTarget(row);
-                                setUnlockTargetDate(rowDate);
-                                setUnlockNote("");
-                                setManualCheckInTime("");
-                              }}
-                            >
-                              Allow Out
-                            </Button>
-                          ) : null}
-                        </div>
+                        ) : !rec?.checkInAt ? (
+                          <Button
+                            size="sm"
+                            variant={isBlocked ? "danger" : "secondary"}
+                            onClick={() => {
+                              setUnlockTarget(row);
+                              setUnlockTargetDate(rowDate);
+                              setUnlockNote("");
+                              setManualCheckInTime("");
+                            }}
+                          >
+                            Allow Check-Out
+                          </Button>
+                        ) : (
+                          <span className="text-[11px] text-[var(--text-muted)]">Awaiting exit</span>
+                        )}
                       </div>
                     </li>
                   );
@@ -1426,154 +1302,6 @@ export function AdminCheckInConsole({
           )}
         </div>
       )}
-
-      {/* Session Timeline & Admin Log Editor Modal */}
-      <Modal
-        open={Boolean(detailTarget)}
-        onClose={() => setDetailTarget(null)}
-        title={`Attendance Sessions — ${detailTarget?.student.name ?? ""}`}
-        description={`${detailTarget?.student.rollNo ?? ""} · ${formatDay(rosterDate, "medium")}`}
-        size="lg"
-      >
-        {detailTarget ? (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--surface-sunken)] px-4 py-3">
-              <div className="flex flex-wrap items-center gap-3 text-[12.5px]">
-                <span className="font-semibold text-[var(--text-strong)]">
-                  Completed: {detailTarget.record?.completedSessionCount ?? 0}
-                </span>
-                <span className="font-semibold text-[#1a73e8] tabular-nums">
-                  Total Time: {formatDurationMinutes(detailTarget.record?.totalMinutes ?? 0)}
-                </span>
-                {detailTarget.record?.hasOpenSession ? (
-                  <Badge tone="amber">1 Open Session</Badge>
-                ) : null}
-              </div>
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => {
-                  setAddingSession(true);
-                  setEditingSessionId(null);
-                  setEditInTime("08:45");
-                  setEditOutTime("");
-                  setEditReason("");
-                }}
-              >
-                + Add Session
-              </Button>
-            </div>
-
-            {addingSession || editingSessionId ? (
-              <div className="rounded-2xl border border-[var(--line-default)] bg-[var(--surface-raised)] p-4 space-y-3">
-                <p className="text-[13px] font-bold text-[var(--text-strong)]">
-                  {addingSession ? "Add New Session" : "Edit Session Timestamps"}
-                </p>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Check-In Time (IST)" htmlFor="edit-in-time">
-                    <Input
-                      id="edit-in-time"
-                      type="time"
-                      value={editInTime}
-                      onChange={(e) => setEditInTime(e.target.value)}
-                    />
-                  </Field>
-                  <Field label="Check-Out Time (IST, optional)" htmlFor="edit-out-time">
-                    <Input
-                      id="edit-out-time"
-                      type="time"
-                      value={editOutTime}
-                      onChange={(e) => setEditOutTime(e.target.value)}
-                    />
-                  </Field>
-                </div>
-                <Field label="Correction Reason (Required for Audit)" htmlFor="edit-reason">
-                  <Input
-                    id="edit-reason"
-                    value={editReason}
-                    onChange={(e) => setEditReason(e.target.value)}
-                    placeholder="e.g. Student missed exit scan at 4:25 PM"
-                  />
-                </Field>
-                <div className="flex justify-end gap-2">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={sessionSaving}
-                    onClick={() => {
-                      setAddingSession(false);
-                      setEditingSessionId(null);
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    loading={sessionSaving}
-                    onClick={() => void handleSaveSessionEdit()}
-                  >
-                    Save & Recalculate
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-
-            {!detailTarget.record || (detailTarget.record.sessions ?? []).length === 0 ? (
-              <p className="py-6 text-center text-[12.5px] text-[var(--text-muted)]">
-                No individual sessions logged for this date yet. Use &ldquo;+ Add Session&rdquo; to record one.
-              </p>
-            ) : (
-              <div className="space-y-2 max-h-[320px] overflow-y-auto pr-1">
-                {detailTarget.record.sessions.map((sess) => (
-                  <div
-                    key={sess.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--line-soft)] bg-[var(--surface-inset)] px-3.5 py-2.5"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[12.5px] font-bold text-[var(--text-strong)]">
-                          Session #{sess.sessionNumber}
-                        </span>
-                        <Badge tone={sess.status === "COMPLETED" ? "green" : "amber"}>
-                          {sess.status === "COMPLETED" ? "Completed" : "Incomplete"}
-                        </Badge>
-                        {sess.source === "ADMIN_CORRECTION" ? (
-                          <Badge tone="blue">Edited</Badge>
-                        ) : null}
-                      </div>
-                      <p className="mt-0.5 text-[12px] text-[var(--text-default)] tabular-nums">
-                        {formatIstTime(sess.checkInAt)} →{" "}
-                        {sess.checkOutAt ? formatIstTime(sess.checkOutAt) : "—"} (
-                        {sess.durationMinutes != null ? formatDurationMinutes(sess.durationMinutes) : "Open"})
-                      </p>
-                      {sess.correctionReason ? (
-                        <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                          Note: {sess.correctionReason}
-                          {sess.correctedByName ? ` · By ${sess.correctedByName}` : ""}
-                        </p>
-                      ) : null}
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        setAddingSession(false);
-                        setEditingSessionId(sess.id);
-                        setEditInTime(isoToIstHhMm(sess.checkInAt));
-                        setEditOutTime(isoToIstHhMm(sess.checkOutAt));
-                        setEditReason(sess.correctionReason || "");
-                      }}
-                    >
-                      Edit
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        ) : null}
-      </Modal>
 
       {/* Unlock Check-Out Modal */}
       <Modal

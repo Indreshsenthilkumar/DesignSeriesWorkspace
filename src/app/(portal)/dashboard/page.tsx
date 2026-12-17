@@ -895,9 +895,6 @@ async function StudentDashboard({
         checkInAt: true,
         checkOutAt: true,
         totalMinutes: true,
-        completedSessionCount: true,
-        hasOpenSession: true,
-        isMultiSession: true,
         checkoutOverride: true,
         status: true,
       },
@@ -906,7 +903,7 @@ async function StudentDashboard({
     prisma.extensionRequest.findMany({
       where: {
         userId: user.id,
-        status: "APPROVED",
+        OR: [{ status: "APPROVED" }, { date: today, type: "CHECKOUT" }],
       },
       orderBy: { reviewedAt: "desc" },
       take: 15,
@@ -951,6 +948,8 @@ async function StudentDashboard({
   const approvedExtensions = extensionRows
     .filter((e) => e.status === "APPROVED")
     .slice(0, 10);
+  const pendingCheckoutExt =
+    extensionRows.find((e) => e.date === today && e.type === "CHECKOUT") ?? null;
   const flaggedLinkedinCount = badgeSnap.flaggedLinkedinPosts;
 
   // Reuse recent worklogs fetched in studentDashboard(); only hit DB for extension dates older than that window.
@@ -1037,35 +1036,44 @@ async function StudentDashboard({
     });
   }
 
-  // 2. Check-Out reminder (active open session)
-  const hasOpenToday = Boolean(
-    todayCheckIn?.hasOpenSession || (todayCheckIn?.checkInAt && !todayCheckIn?.checkOutAt)
-  );
-  if (showCheckIn && hasOpenToday && todayCheckIn) {
+  // 2. Check-Out reminder (checked in, not checked out)
+  if (showCheckIn && todayCheckIn?.checkInAt && !todayCheckIn?.checkOutAt) {
     const afterCutoff = nowMins > CHECKOUT_CUTOFF_MINUTES && !todayCheckIn.checkoutOverride;
     if (!afterCutoff) {
       smartActionItems.push({
         id: "action-checkout",
         group: "ACTION",
         categoryLabel: "Check-Out",
-        title: "Active Session Open",
-        subtitle: `Checked in (${todayCheckIn.completedSessionCount} completed). Scan Check-Out QR before 4:30 PM IST.`,
+        title: "Check-Out Pending",
+        subtitle: `Checked in at ${formatIstTime(todayCheckIn.checkInAt)}. Scan Check-Out QR before 4:45 PM IST.`,
         ctaLabel: "Scan Check-Out QR",
         href: "/checkin?scan=1",
         tone: "blue",
         icon: "qr",
+      });
+    } else if (pendingCheckoutExt?.status === "PENDING") {
+      smartActionItems.push({
+        id: "update-checkout-ext-pending",
+        group: "UPDATE",
+        categoryLabel: "Check-Out Extension",
+        title: "Check-Out Extension Pending",
+        subtitle: "Your late check-out request is waiting for admin review.",
+        ctaLabel: "View Status",
+        href: "/checkin",
+        tone: "amber",
+        icon: "clock",
       });
     } else {
       smartActionItems.push({
         id: "action-checkout-cutoff",
         group: "ACTION",
         categoryLabel: "Check-Out Closed",
-        title: "Missed 4:30 PM Check-Out",
-        subtitle: "Daily Check-Out closed at 4:30 PM IST. An open session remains incomplete.",
-        ctaLabel: "View Sessions",
+        title: "Missed 4:45 PM Check-Out",
+        subtitle: "QR Check-Out closed at 4:45 PM IST. Submit a Check-Out extension request.",
+        ctaLabel: "Request Extension",
         href: "/checkin",
         tone: "red",
-        icon: "alert",
+        icon: "clock",
       });
     }
   }
@@ -1253,6 +1261,23 @@ async function StudentDashboard({
       tone: "green",
       icon: "clipboard",
     });
+  } else if (showCheckIn) {
+    const recentCheckoutExt = approvedExtensions.find(
+      (e) => e.type === "CHECKOUT" && e.reviewedAt && e.reviewedAt >= twoDaysAgo
+    );
+    if (recentCheckoutExt) {
+      smartActionItems.push({
+        id: `update-ext-ci-${recentCheckoutExt.id}`,
+        group: "UPDATE",
+        categoryLabel: "Extension Approved",
+        title: "Check-Out Extension Approved",
+        subtitle: `Your check-out for ${formatDay(recentCheckoutExt.date, "medium")} was marked completed.`,
+        ctaLabel: "View Check-In",
+        href: "/checkin",
+        tone: "green",
+        icon: "check-circle",
+      });
+    }
   }
 
   // 11. Reward Points Deduction Notice

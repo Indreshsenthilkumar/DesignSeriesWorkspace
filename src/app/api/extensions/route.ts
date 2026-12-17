@@ -2,14 +2,15 @@ import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiPermission, requireApiUser } from "@/lib/auth";
-import { WORKLOG_CUTOFF_MINUTES } from "@/lib/constants";
+import { computeDurationMinutes } from "@/lib/checkin";
+import { CHECKOUT_CUTOFF_MINUTES, WORKLOG_CUTOFF_MINUTES } from "@/lib/constants";
 import { minutesSinceMidnight, toDayKey } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { markUserRewardDirtyOp } from "@/lib/rewards-engine";
 
 /**
- * Extension requests — the escape hatch for locked worklogs (after 8:00 PM IST).
- * Check-In / Check-Out extensions are no longer available.
+ * Extension requests — the escape hatch for locked worklogs (after 8:00 PM IST)
+ * and missed studio check-outs (after 4:45 PM IST).
  */
 
 const createSchema = z.object({
@@ -31,10 +32,25 @@ export const POST = handler(async (request: Request) => {
   }
 
   if (type === "CHECKOUT") {
-    return fail(
-      "Check-In / Check-Out extensions are no longer available. Daily Check-Out closes at 4:30 PM IST.",
-      422
-    );
+    if (date === today && minutesSinceMidnight() <= CHECKOUT_CUTOFF_MINUTES) {
+      return fail(
+        "Check-out QR is still open until 4:45 PM IST — scan the Check-Out QR directly.",
+        422
+      );
+    }
+    const existingCheckIn = await prisma.checkInRecord.findUnique({
+      where: { userId_date: { userId: user.id, date } },
+      select: { id: true, checkInAt: true, checkOutAt: true },
+    });
+    if (!existingCheckIn || !existingCheckIn.checkInAt) {
+      return fail(
+        "No check-in record found for that date — ask an admin to manage missing check-ins.",
+        422
+      );
+    }
+    if (existingCheckIn.checkOutAt) {
+      return fail("You already checked out for that date.", 409);
+    }
   } else {
     if (date !== today) {
       return fail(
@@ -75,7 +91,9 @@ export const POST = handler(async (request: Request) => {
     }
     return fail(
       existing.status === "PENDING"
-        ? "You already have a worklog extension request pending for that date."
+        ? `You already have a ${type === "CHECKOUT" ? "check-out" : "worklog"} extension request pending for that date.`
+        : type === "CHECKOUT"
+        ? "Check-out extension already approved for that date."
         : "Extension already approved — you can log your worklog now.",
       409
     );
@@ -116,13 +134,46 @@ export const PATCH = handler(async (request: Request) => {
   }
 
   const now = new Date();
-  const markedCheckedOut = false;
+  let markedCheckedOut = false;
 
   if (status === "APPROVED" && found.type === "CHECKOUT") {
-    return fail(
-      "Check-In / Check-Out extensions are disabled and can no longer be approved.",
-      422
-    );
+    const existingCheckIn = await prisma.checkInRecord.findUnique({
+      where: { userId_date: { userId: found.userId, date: found.date } },
+    });
+
+    const canMarkCheckOut = Boolean(existingCheckIn && !existingCheckIn.checkOutAt);
+    const today = toDayKey();
+    const checkOutAt =
+      found.date === today ? now : new Date(`${found.date}T16:45:00+05:30`);
+    const totalMinutes = existingCheckIn?.checkInAt
+      ? computeDurationMinutes(existingCheckIn.checkInAt, checkOutAt)
+      : null;
+
+    const results = await prisma.$transaction([
+      prisma.extensionRequest.updateMany({
+        where: { id, status: "PENDING" },
+        data: { status, remark, reviewerId: reviewer.id, reviewedAt: now },
+      }),
+      ...(canMarkCheckOut && existingCheckIn
+        ? [
+            prisma.checkInRecord.updateMany({
+              where: { id: existingCheckIn.id, checkOutAt: null },
+              data: {
+                checkOutAt,
+                totalMinutes,
+                status: "CHECKED_OUT",
+                checkoutViaExtension: true,
+                checkoutOverrideNote: `Checked out via approved extension (${reviewer.name})`,
+              },
+            }),
+          ]
+        : []),
+      markUserRewardDirtyOp(found.userId),
+    ]);
+    if (results[0].count === 0) {
+      return fail("This request was already reviewed.", 409);
+    }
+    markedCheckedOut = canMarkCheckOut && Number((results[1] as { count?: number } | undefined)?.count ?? 0) > 0;
   } else if (status === "APPROVED") {
     const [updated] = await prisma.$transaction([
       prisma.extensionRequest.updateMany({

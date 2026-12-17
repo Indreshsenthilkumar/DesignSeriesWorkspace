@@ -44,10 +44,6 @@ export default async function ConsoleCheckInPage() {
       where: { date: today },
       include: {
         unlocker: { select: { id: true, name: true } },
-        sessions: {
-          orderBy: { sessionNumber: "asc" },
-          include: { corrector: { select: { id: true, name: true } } },
-        },
       },
     }),
     filterOptions(),
@@ -66,9 +62,6 @@ export default async function ConsoleCheckInPage() {
             checkInAt: rec.checkInAt?.toISOString() ?? null,
             checkOutAt: rec.checkOutAt?.toISOString() ?? null,
             totalMinutes: rec.totalMinutes,
-            completedSessionCount: rec.completedSessionCount,
-            hasOpenSession: rec.hasOpenSession,
-            isMultiSession: rec.isMultiSession,
             checkoutOverride: rec.checkoutOverride,
             checkoutOverrideNote: rec.checkoutOverrideNote,
             checkoutOverrideAt: rec.checkoutOverrideAt?.toISOString() ?? null,
@@ -76,19 +69,6 @@ export default async function ConsoleCheckInPage() {
             blockedCheckoutAt: rec.blockedCheckoutAt?.toISOString() ?? null,
             rewardPenalty: rec.rewardPenalty,
             status: rec.status,
-            sessions: rec.sessions.map((sess) => ({
-              id: sess.id,
-              sessionNumber: sess.sessionNumber,
-              checkInAt: sess.checkInAt.toISOString(),
-              checkOutAt: sess.checkOutAt?.toISOString() ?? null,
-              durationMinutes: sess.durationMinutes,
-              status: sess.status,
-              source: sess.source,
-              correctionReason: sess.correctionReason,
-              correctedBy: sess.correctedBy,
-              correctedByName: sess.corrector?.name ?? null,
-              correctedAt: sess.correctedAt?.toISOString() ?? null,
-            })),
           }
         : null,
     };
@@ -111,7 +91,7 @@ export default async function ConsoleCheckInPage() {
     <div>
       <PageHeader
         title="Check-In/Out QR & log"
-        description="Generate dynamic Check-In/Out QR codes (8:45 AM – 4:30 PM IST), review multi-session logs, and edit session timestamps."
+        description="Generate live dynamic Check-In and Check-Out QR codes for daily sessions, track hours, and unlock check-out for students who missed Check-In."
       />
 
       <AdminCheckInConsole

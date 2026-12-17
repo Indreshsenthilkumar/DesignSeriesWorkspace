@@ -123,14 +123,8 @@ export type AttendanceStatus = (typeof ATTENDANCE_STATUS)[number];
 /** Missed OTP Attendance closes at 4:15 PM (16:15) IST on the same day. */
 export const ATTENDANCE_CUTOFF_MINUTES = 16 * 60 + 15;
 
-/** Daily Check-In opens at 8:45 AM (08:45) IST. */
-export const CHECKIN_OPEN_MINUTES = 8 * 60 + 45;
-
-/** Daily Check-Out closes at 4:30 PM (16:30) IST (inclusive). */
-export const CHECKOUT_CUTOFF_MINUTES = 16 * 60 + 30;
-
-/** Reward deduction for missed Check-Out / Check-In triggers after 4:35 PM (16:35) IST on the same day. */
-export const CHECKIN_REWARD_CUTOFF_MINUTES = 16 * 60 + 35;
+/** Studio QR Check-Out closes at 4:45 PM (16:45) IST on the same day; after this, students request a Check-Out extension. */
+export const CHECKOUT_CUTOFF_MINUTES = 16 * 60 + 45;
 
 /** Worklogs close at 8:00 PM (20:00) IST on the same day. */
 export const WORKLOG_CUTOFF_MINUTES = 20 * 60;
