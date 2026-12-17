@@ -34,19 +34,19 @@ function applyTheme(mode: ThemeMode): "light" | "dark" {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [mode, setModeState] = useState<ThemeMode>("system");
+  const [mode, setModeState] = useState<ThemeMode>("light");
   const [resolved, setResolved] = useState<"light" | "dark">("light");
 
   useEffect(() => {
-    const stored = (safeGetItem("local", STORAGE_KEY) as ThemeMode | null) ?? "system";
+    const stored = (safeGetItem("local", STORAGE_KEY) as ThemeMode | null) ?? "light";
     setModeState(stored);
     setResolved(applyTheme(stored));
 
-    // Track OS changes while the user is on "system".
+    // Track OS changes only when explicitly set to "system".
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = () => {
       const current = safeGetItem("local", STORAGE_KEY) as ThemeMode | null;
-      if (current === "dark" || current === "light") return;
+      if (current !== "system") return;
       setResolved(applyTheme("system"));
     };
     media.addEventListener("change", onChange);
@@ -68,7 +68,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
  * Blocking script injected into <head>: applies the stored theme before the
  * first paint so there is no white flash on a dark-mode reload.
  */
-export const themeBootScript = `(function(){try{if(typeof Object.hasOwn!=="function"){Object.hasOwn=function(o,p){return Object.prototype.hasOwnProperty.call(o,p);};}var m=localStorage.getItem("${STORAGE_KEY}")||"system";var d=m==="dark"||(m==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",d);document.documentElement.style.colorScheme=d?"dark":"light";}catch(e){}})();`;
+export const themeBootScript = `(function(){try{if(typeof Object.hasOwn!=="function"){Object.hasOwn=function(o,p){return Object.prototype.hasOwnProperty.call(o,p);};}var m=localStorage.getItem("${STORAGE_KEY}")||"light";var d=m==="dark"||(m==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",d);document.documentElement.style.colorScheme=d?"dark":"light";}catch(e){}})();`;
 
 export function ThemeScript() {
   useServerInsertedHTML(() => (
