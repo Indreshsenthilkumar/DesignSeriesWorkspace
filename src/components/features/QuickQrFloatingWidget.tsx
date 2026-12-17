@@ -96,38 +96,7 @@ export function QuickQrFloatingWidget({
 
     void tick();
     const id = window.setInterval(() => void tick(), 1000);
-    const deactivateActiveQrs = useCallback((currentSessions: QuickQrSession[]) => {
-    const activeIds = currentSessions.filter((s) => s.isActive).map((s) => s.id);
-    if (activeIds.length === 0) return;
-
-    setSessions((prev) => prev.map((s) => (s.isActive ? { ...s, isActive: false } : s)));
-    for (const id of activeIds) {
-      try {
-        void fetch("/api/console/checkin/qr", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id, action: "TOGGLE_ACTIVE", isActive: false }),
-          keepalive: true,
-        });
-      } catch {
-        /* ignore */
-      }
-    }
-  }, []);
-
-  const handleClose = useCallback(() => {
-    deactivateActiveQrs(sessions);
-    setOpen(false);
-  }, [deactivateActiveQrs, sessions]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPageHide = () => deactivateActiveQrs(sessions);
-    window.addEventListener("pagehide", onPageHide);
-    return () => window.removeEventListener("pagehide", onPageHide);
-  }, [open, sessions, deactivateActiveQrs]);
-
-  return () => {
+    return () => {
       cancelled = true;
       window.clearInterval(id);
     };
@@ -157,38 +126,7 @@ export function QuickQrFloatingWidget({
       .catch(() => {
         if (!cancelled) setQrSvgUrl("");
       });
-    const deactivateActiveQrs = useCallback((currentSessions: QuickQrSession[]) => {
-    const activeIds = currentSessions.filter((s) => s.isActive).map((s) => s.id);
-    if (activeIds.length === 0) return;
-
-    setSessions((prev) => prev.map((s) => (s.isActive ? { ...s, isActive: false } : s)));
-    for (const id of activeIds) {
-      try {
-        void fetch("/api/console/checkin/qr", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id, action: "TOGGLE_ACTIVE", isActive: false }),
-          keepalive: true,
-        });
-      } catch {
-        /* ignore */
-      }
-    }
-  }, []);
-
-  const handleClose = useCallback(() => {
-    deactivateActiveQrs(sessions);
-    setOpen(false);
-  }, [deactivateActiveQrs, sessions]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPageHide = () => deactivateActiveQrs(sessions);
-    window.addEventListener("pagehide", onPageHide);
-    return () => window.removeEventListener("pagehide", onPageHide);
-  }, [open, sessions, deactivateActiveQrs]);
-
-  return () => {
+    return () => {
       cancelled = true;
     };
   }, [open, activeSession, displayCode]);
