@@ -98,7 +98,7 @@ describe("Announcements Every Student target audience", () => {
   });
 });
 
-describe("Worklog extension same-day midnight cutoff & next-day 11:59 AM approval window", () => {
+describe("Worklog extension same-day midnight cutoff & 24-hour approval window from applied time", () => {
   it("enforces same-day-only worklog extension requests in /api/extensions", () => {
     const src = fs.readFileSync(
       path.join(process.cwd(), "src/app/api/extensions/route.ts"),
@@ -108,22 +108,23 @@ describe("Worklog extension same-day midnight cutoff & next-day 11:59 AM approva
     assert.match(src, /12:00 AM midnight/);
   });
 
-  it("keeps approved worklog extension open until 11:59 AM IST the next day", () => {
+  it("keeps approved worklog extension open for 24 hours from applied time (createdAt)", () => {
+    const appliedAt = new Date("2026-12-14T20:30:00+05:30");
     const ext = {
       status: "APPROVED",
       date: "2026-12-14",
-      reviewedAt: new Date("2026-12-14T21:00:00+05:30"),
-      createdAt: new Date("2026-12-14T20:30:00+05:30"),
+      createdAt: appliedAt,
+      reviewedAt: new Date("2026-12-14T21:15:00+05:30"),
     };
 
-    const beforeDeadline = new Date("2026-12-15T11:59:59+05:30").getTime();
-    const afterDeadline = new Date("2026-12-15T12:00:00+05:30").getTime();
+    const atExact24h = appliedAt.getTime() + 24 * 60 * 60 * 1000;
+    const after24h = atExact24h + 1000;
 
-    assert.equal(isWorklogExtensionActive(ext, beforeDeadline), true);
-    assert.equal(isWorklogExtensionActive(ext, afterDeadline), false);
+    assert.equal(isWorklogExtensionActive(ext, atExact24h), true);
+    assert.equal(isWorklogExtensionActive(ext, after24h), false);
   });
 
-  it("deducts both Missed Daily Worklog and Unused Worklog Extension Penalty when next-day 11:59 AM deadline passes", () => {
+  it("deducts both Missed Daily Worklog and Unused Worklog Extension Penalty when 24h from applied time passes", () => {
     const policy = {
       id: "pol1",
       name: "Default",
@@ -148,7 +149,8 @@ describe("Worklog extension same-day midnight cutoff & next-day 11:59 AM approva
       })),
     } as unknown as PolicyWithRules;
 
-    const approvedAt = new Date("2026-12-14T21:00:00+05:30");
+    const appliedAt = new Date("2026-12-14T20:30:00+05:30");
+    const approvedAt = new Date("2026-12-14T21:15:00+05:30");
     const baseUser = {
       id: "u1",
       year: "2026",
@@ -168,31 +170,31 @@ describe("Worklog extension same-day midnight cutoff & next-day 11:59 AM approva
       ],
       leaveRequests: [],
       worklogs: [],
-      extensions: [{ date: "2026-12-14", type: "WORKLOG", reviewedAt: approvedAt, createdAt: approvedAt }],
+      extensions: [{ date: "2026-12-14", type: "WORKLOG", reviewedAt: approvedAt, createdAt: appliedAt }],
       linkedinPosts: [],
       rewardTransactions: [],
     };
 
-    // Before 11:59 AM next day: WORKLOG_EXTENSION_EXPIRED is NOT deducted yet
+    // Before 24h from appliedAt (e.g. 2026-12-15 19:00 IST): WORKLOG_EXTENSION_EXPIRED is NOT deducted yet
     const activeRes = evaluateUserCompliance(
       baseUser,
       policy,
       [],
       "2026-12-15",
-      new Date("2026-12-15T10:30:00+05:30").getTime()
+      new Date("2026-12-15T19:00:00+05:30").getTime()
     );
     assert.equal(
       activeRes.finalTransactions.some((t) => t.ruleCode === "WORKLOG_EXTENSION_EXPIRED"),
       false
     );
 
-    // After 11:59 AM next day: BOTH WORKLOG_MISSED and WORKLOG_EXTENSION_EXPIRED are deducted
+    // After 24h from appliedAt (e.g. 2026-12-15 20:35 IST): BOTH WORKLOG_MISSED and WORKLOG_EXTENSION_EXPIRED are deducted
     const expiredRes = evaluateUserCompliance(
       baseUser,
       policy,
       [],
       "2026-12-16",
-      new Date("2026-12-15T12:05:00+05:30").getTime()
+      new Date("2026-12-15T20:35:00+05:30").getTime()
     );
     const codes = expiredRes.finalTransactions.map((t) => t.ruleCode);
     assert.equal(codes.includes("WORKLOG_MISSED"), true);

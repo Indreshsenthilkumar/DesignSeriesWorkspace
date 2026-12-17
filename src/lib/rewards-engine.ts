@@ -73,7 +73,7 @@ export const CORE_REWARD_RULES = {
     name: "Unused Worklog Extension Penalty",
     category: "EXTENSION" as RewardCategory,
     description:
-      "Deducted when a worklog extension is approved but the student still fails to submit before the 11:59 AM next-day deadline (in addition to Missed Daily Worklog).",
+      "Deducted when a worklog extension is approved but the student still fails to submit within 24 hours of the applied time (in addition to Missed Daily Worklog).",
     defaultPoints: DEFAULT_REWARD_DEDUCTION,
     defaultGracePeriodDays: 0,
   },
@@ -603,7 +603,7 @@ export function evaluateUserCompliance(
       }
     }
 
-    // 4a-bis. Unused Worklog Extension Penalty (approved extension missed past 11:59 AM next day)
+    // 4a-bis. Unused Worklog Extension Penalty (approved extension missed past 24h from applied time)
     if (extensionExpiredRule && extensionExpiredRule.isEnabled && extensionExpiredRule.points > 0) {
       for (const ext of user.extensions) {
         if ((ext.type || "WORKLOG") !== "WORKLOG") continue;
@@ -633,7 +633,7 @@ export function evaluateUserCompliance(
           points: -Math.abs(pts),
           entityType: "ExtensionRequest",
           entityId: `extension_worklog_expired_${ext.date}`,
-          reason: `Approved worklog extension for ${ext.date} expired unused (missed 11:59 AM next-day deadline)`,
+          reason: `Approved worklog extension for ${ext.date} expired unused (missed 24-hour window from applied time)`,
           meta: JSON.stringify({ date: ext.date, expiredUnused: true }),
           sortMs: dateToSortMs(ext.date, 23),
           createdAt: ext.reviewedAt ?? ext.createdAt ?? new Date(dateToSortMs(ext.date, 23)),
