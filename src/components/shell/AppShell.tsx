@@ -43,6 +43,7 @@ export function AppShell({
   badges,
   today,
   hasOpenSupportTickets = true,
+  canQuickCheckInQr = false,
   children,
 }: {
   user: ShellUser;
@@ -51,6 +52,7 @@ export function AppShell({
   badges: NavBadges;
   today: string;
   hasOpenSupportTickets?: boolean;
+  canQuickCheckInQr?: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -169,7 +171,9 @@ export function AppShell({
         />
       ) : null}
 
-      {consoleNav.some((item) => item.href === "/console/checkin") ? (
+      {canQuickCheckInQr &&
+      ["SUPER_ADMIN", "ADMIN", "MENTOR", "STUDENT_ADMIN"].includes(user.role) &&
+      consoleNav.some((item) => item.href === "/console/checkin") ? (
         <QuickQrFloatingWidget
           hasSupportWidget={
             ["STUDENT", "STUDENT_ADMIN", "MENTOR"].includes(user.role) &&

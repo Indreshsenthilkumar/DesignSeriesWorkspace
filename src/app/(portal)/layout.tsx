@@ -31,6 +31,10 @@ export default async function PortalLayout({ children }: { children: React.React
   const canPasses = can(subject, "permActivityApproval");
   const canExtensions = can(subject, "permExtensionRequest");
   const canSupportConsole = isGlobalAdmin || can(subject, "permUserManagement");
+  const canQuickCheckInQr =
+    ["SUPER_ADMIN", "ADMIN", "MENTOR", "STUDENT_ADMIN"].includes(user.role) &&
+    can(subject, "permCheckIn") &&
+    consoleNav.some((item) => item.href === "/console/checkin");
 
   const [unreadAnnouncements, snapshot] = await Promise.all([
     unreadNotificationCount(user),
@@ -151,6 +155,7 @@ export default async function PortalLayout({ children }: { children: React.React
       badges={badges}
       today={toDayKey()}
       hasOpenSupportTickets={openStudentTicketCount > 0}
+      canQuickCheckInQr={canQuickCheckInQr}
     >
       {children}
     </AppShell>
