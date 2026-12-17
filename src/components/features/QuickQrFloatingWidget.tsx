@@ -86,8 +86,8 @@ export function QuickQrFloatingWidget({
 
     const tick = async () => {
       const nowMs = Date.now() + clockOffsetMs;
-      setCountdown(secondsUntilNextRotation(nowMs, rotatingPeriod));
-      const win = rotationWindow(nowMs, rotatingPeriod);
+      setCountdown(secondsUntilNextRotation(rotatingPeriod, nowMs));
+      const win = rotationWindow(rotatingPeriod, nowMs);
       if (win === lastWindow) return;
       lastWindow = win;
       const code = await rotatingCodeAt(rotatingSecret, rotatingPeriod, nowMs);
@@ -365,7 +365,7 @@ export function QuickQrFloatingWidget({
                 No active {qrMode === "CHECK_IN" ? "Check-In" : "Check-Out"} QR right now
               </p>
               <div className="flex items-center justify-center gap-1.5">
-                {[0, 15, 30, 60].map((sec) => (
+                {[0, 10, 30, 60].map((sec) => (
                   <button
                     key={sec}
                     type="button"
