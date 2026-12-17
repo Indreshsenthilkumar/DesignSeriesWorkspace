@@ -302,59 +302,59 @@ export function CheckInClient({
 
   return (
     <div className="space-y-3.5 sm:space-y-4">
-      {/* 1. Compact 4-Column Summary Strip (Matches Worklog Top Strip) */}
-      <section className="surface rounded-[20px] border border-[var(--line-default)] shadow-card px-1 py-3 sm:px-3 sm:py-3.5">
+      {/* 1. Compact 4-Column Summary Strip */}
+      <section className="surface rounded-[20px] border border-[var(--line-default)] shadow-card px-2 py-3.5 sm:px-4 sm:py-4">
         <div className="grid grid-cols-4 divide-x divide-[var(--line-soft)] text-center">
-          <div className="px-1.5 sm:px-3">
-            <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.06em] text-[#1a73e8]">
+          <div className="px-2 sm:px-3">
+            <p className="text-[9.5px] sm:text-[11px] font-bold uppercase tracking-[0.06em] text-[#1a73e8]">
               Total
             </p>
-            <p className="mt-1 text-[16px] sm:text-[20px] font-bold text-[var(--text-strong)] tabular-nums leading-tight">
+            <p className="mt-1 text-[14px] sm:text-[19px] font-bold text-[var(--text-strong)] tabular-nums leading-tight whitespace-nowrap">
               {totalMinutesAllDays > 0 ? formatDurationMinutes(totalMinutesAllDays) : "0m"}
             </p>
-            <p className="mt-0.5 text-[10.5px] sm:text-[11.5px] text-[var(--text-muted)]">
-              {totalDaysLogged} {totalDaysLogged === 1 ? "day" : "days"}
+            <p className="mt-0.5 text-[10px] sm:text-[11.5px] text-[var(--text-muted)]">
+              {totalDaysLogged}d
             </p>
           </div>
 
-          <div className="px-1.5 sm:px-3">
-            <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.06em] text-[#1e8e3e]">
+          <div className="px-2 sm:px-3">
+            <p className="text-[9.5px] sm:text-[11px] font-bold uppercase tracking-[0.06em] text-[#1e8e3e]">
               Month
             </p>
-            <p className="mt-1 text-[16px] sm:text-[20px] font-bold text-[var(--text-strong)] tabular-nums leading-tight">
+            <p className="mt-1 text-[14px] sm:text-[19px] font-bold text-[var(--text-strong)] tabular-nums leading-tight whitespace-nowrap">
               {totalMinutesMonth > 0 ? formatDurationMinutes(totalMinutesMonth) : "0m"}
             </p>
-            <p className="mt-0.5 text-[10.5px] sm:text-[11.5px] text-[var(--text-muted)] tabular-nums">
-              {calMonth}
+            <p className="mt-0.5 text-[10px] sm:text-[11.5px] text-[var(--text-muted)] tabular-nums">
+              {calMonth.slice(5)}/{calMonth.slice(2, 4)}
             </p>
           </div>
 
-          <div className="px-1.5 sm:px-3">
-            <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.06em] text-[#e37400]">
+          <div className="px-2 sm:px-3">
+            <p className="text-[9.5px] sm:text-[11px] font-bold uppercase tracking-[0.06em] text-[#e37400]">
               Today
             </p>
-            <p className="mt-1 text-[16px] sm:text-[20px] font-bold text-[var(--text-strong)] tabular-nums leading-tight">
+            <p className="mt-1 text-[14px] sm:text-[19px] font-bold text-[var(--text-strong)] tabular-nums leading-tight whitespace-nowrap">
               {totalMinutesToday > 0 ? formatDurationMinutes(totalMinutesToday) : "0m"}
             </p>
-            <p className="mt-0.5 text-[10.5px] sm:text-[11.5px] text-[var(--text-muted)]">
-              {completedCount} done
+            <p className="mt-0.5 text-[10px] sm:text-[11.5px] text-[var(--text-muted)]">
+              {completedCount} sess
             </p>
           </div>
 
-          <div className="px-1.5 sm:px-3">
+          <div className="px-2 sm:px-3">
             <p
               className={cn(
-                "text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.06em]",
+                "text-[9.5px] sm:text-[11px] font-bold uppercase tracking-[0.06em]",
                 attendanceSummary.percentage >= 75 ? "text-[#1e8e3e]" : "text-[#d93025]"
               )}
             >
               Attend %
             </p>
-            <p className="mt-1 text-[16px] sm:text-[20px] font-bold text-[var(--text-strong)] tabular-nums leading-tight">
+            <p className="mt-1 text-[14px] sm:text-[19px] font-bold text-[var(--text-strong)] tabular-nums leading-tight whitespace-nowrap">
               {attendanceSummary.percentage}%
             </p>
-            <p className="mt-0.5 text-[10.5px] sm:text-[11.5px] text-[var(--text-muted)]">
-              {attendanceSummary.workingDays}d target
+            <p className="mt-0.5 text-[10px] sm:text-[11.5px] text-[var(--text-muted)]">
+              {attendanceSummary.workingDays}d
             </p>
           </div>
         </div>
@@ -363,24 +363,30 @@ export function CheckInClient({
       {/* 2. Hero Action Card with Brand 4-Color Thread */}
       <Card thread>
         <div className="flex flex-col gap-3.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.07em] text-[var(--text-faint)]">
-                {formatDay(today, "medium")}
-              </span>
-              <Badge tone="slate">8:45 AM – 4:30 PM</Badge>
-              {!beforeOpening && !afterDeadline ? (
-                <Badge tone={deadlineApproaching ? "amber" : "blue"}>
-                  {Math.floor(minsUntilDeadline / 60)}h {minsUntilDeadline % 60}m left
-                </Badge>
-              ) : null}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11.5px] font-semibold text-[var(--text-muted)] whitespace-nowrap truncate">
+                {formatDay(today, "medium")} ·{" "}
+                <span className="sm:hidden">8:45–4:30</span>
+                <span className="hidden sm:inline">8:45 AM – 4:30 PM</span>
+                {!beforeOpening && !afterDeadline ? (
+                  <span
+                    className={cn(
+                      "ml-1.5 font-semibold",
+                      deadlineApproaching ? "text-[#b06000] dark:text-amber-300" : "text-[var(--color-brand-blue)]"
+                    )}
+                  >
+                    · {Math.floor(minsUntilDeadline / 60)}h {minsUntilDeadline % 60}m left
+                  </span>
+                ) : null}
+              </p>
               <button
                 type="button"
                 onClick={() => setHelpOpen(true)}
                 aria-label="Check-In rules"
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-faint)] transition hover:bg-[var(--surface-inset)] hover:text-[var(--color-brand-blue)] cursor-pointer"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--text-faint)] transition hover:bg-[var(--surface-inset)] hover:text-[var(--color-brand-blue)] cursor-pointer"
               >
-                <Icon name="info" className="h-3.5 w-3.5" />
+                <Icon name="info" className="h-4 w-4" />
               </button>
             </div>
 
@@ -475,41 +481,42 @@ export function CheckInClient({
           >
             <div className="flex items-center gap-2 min-w-0">
               <Icon name="clock" className="h-4 w-4 text-[var(--color-brand-blue)] shrink-0" />
-              <span className="text-[13px] font-semibold text-[var(--text-strong)]">
+              <span className="text-[13px] font-semibold text-[var(--text-strong)] whitespace-nowrap">
                 Today&apos;s Sessions ({todaySessions.length})
               </span>
-              <span className="text-[12px] text-[var(--text-muted)] truncate">
-                · {completedCount} completed{isCurrentlyCheckedIn ? " · 1 open" : ""} ·{" "}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[12px] font-semibold text-[var(--text-muted)] tabular-nums whitespace-nowrap">
                 {totalMinutesToday > 0 ? formatDurationMinutes(totalMinutesToday) : "0m"}
               </span>
+              <Icon
+                name="chevron-down"
+                className={cn(
+                  "h-4 w-4 text-[var(--text-muted)] transition-transform shrink-0",
+                  todaySessionsOpen && "rotate-180"
+                )}
+              />
             </div>
-            <Icon
-              name="chevron-down"
-              className={cn(
-                "h-4 w-4 text-[var(--text-muted)] transition-transform shrink-0",
-                todaySessionsOpen && "rotate-180"
-              )}
-            />
           </button>
 
           {todaySessionsOpen ? (
             <div className="mt-2.5 space-y-2">
               {todaySessions.length === 0 ? (
                 legacyOpenToday || (todayRecord && todayRecord.checkInAt) ? (
-                  <div className="surface-flat flex items-center justify-between gap-3 px-3.5 py-2.5">
-                    <span className="text-[12.5px] font-semibold text-[var(--text-strong)] tabular-nums">
-                      Session #1 · {formatIstTime(todayRecord?.checkInAt)} →{" "}
-                      {todayRecord?.checkOutAt ? formatIstTime(todayRecord.checkOutAt) : "Open"}
+                  <div className="surface-flat flex items-center justify-between gap-2 px-3 py-2.5">
+                    <span className="text-[12px] sm:text-[12.5px] font-semibold text-[var(--text-strong)] tabular-nums whitespace-nowrap truncate">
+                      #1 · {formatIstTime(todayRecord?.checkInAt)} –{" "}
+                      {todayRecord?.checkOutAt ? formatIstTime(todayRecord.checkOutAt) : "Active"}
                     </span>
                     <Badge tone={todayRecord?.checkOutAt ? "green" : "amber"}>
                       {todayRecord?.checkOutAt
                         ? formatDurationMinutes(todayRecord.totalMinutes ?? 0)
-                        : `${formatDurationMinutes(activeElapsedMins)} live`}
+                        : `${formatDurationMinutes(activeElapsedMins)}`}
                     </Badge>
                   </div>
                 ) : (
                   <p className="py-2 text-center text-[12px] text-[var(--text-faint)]">
-                    No Check-In sessions recorded today yet.
+                    No sessions recorded today yet.
                   </p>
                 )
               ) : (
@@ -518,32 +525,32 @@ export function CheckInClient({
                   return (
                     <div
                       key={s.id}
-                      className="surface-flat flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5"
+                      className="surface-flat flex items-center justify-between gap-2 px-3 py-2.5"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
                         <Badge tone={isOpen ? (afterDeadline ? "red" : "amber") : "green"}>
                           #{s.sessionNumber}
                         </Badge>
                         <div className="min-w-0">
-                          <p className="text-[12.5px] font-semibold text-[var(--text-strong)] tabular-nums">
-                            {formatIstTime(s.checkInAt)} →{" "}
-                            {s.checkOutAt ? formatIstTime(s.checkOutAt) : "In progress"}
+                          <p className="text-[12px] sm:text-[12.5px] font-semibold text-[var(--text-strong)] tabular-nums whitespace-nowrap truncate">
+                            {formatIstTime(s.checkInAt)} –{" "}
+                            {s.checkOutAt ? formatIstTime(s.checkOutAt) : "Active"}
                           </p>
                           {s.source === "ADMIN_CORRECTION" ? (
-                            <p className="text-[11px] text-[var(--text-muted)]">
-                              Admin edited{s.correctionReason ? ` · ${s.correctionReason}` : ""}
+                            <p className="text-[10.5px] text-[var(--text-muted)] truncate">
+                              Edited{s.correctionReason ? ` · ${s.correctionReason}` : ""}
                             </p>
                           ) : null}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-[12px] font-bold text-[var(--text-strong)] tabular-nums">
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[12px] font-bold text-[var(--text-strong)] tabular-nums whitespace-nowrap">
                           {isOpen
-                            ? `${formatDurationMinutes(activeElapsedMins)} live`
+                            ? `${formatDurationMinutes(activeElapsedMins)}`
                             : formatDurationMinutes(s.durationMinutes ?? 0)}
                         </span>
                         <Badge tone={isOpen ? (afterDeadline ? "red" : "amber") : "green"}>
-                          {isOpen ? (afterDeadline ? "Incomplete" : "Open") : "Done"}
+                          {isOpen ? (afterDeadline ? "Missed" : "Live") : "Done"}
                         </Badge>
                       </div>
                     </div>
@@ -556,21 +563,21 @@ export function CheckInClient({
       </Card>
 
       {/* 3. Monthly Calendar + Expandable Attendance History */}
-      <div className="grid gap-4 lg:grid-cols-12">
+      <div className="grid items-start gap-4 lg:grid-cols-12">
         <Card className="lg:col-span-5">
           <CardHeader
-            title="Monthly Calendar"
+            title="Calendar"
             icon="calendar"
             action={
               <div className="flex items-center gap-1">
-                <Button size="sm" variant="ghost" onClick={() => shiftMonth(-1)}>
-                  Prev
+                <Button size="sm" variant="ghost" onClick={() => shiftMonth(-1)} aria-label="Previous month">
+                  ‹
                 </Button>
-                <span className="px-1.5 text-[12px] font-semibold text-[var(--text-strong)] tabular-nums">
+                <span className="px-1.5 text-[12px] font-semibold text-[var(--text-strong)] tabular-nums whitespace-nowrap">
                   {calMonth}
                 </span>
-                <Button size="sm" variant="ghost" onClick={() => shiftMonth(1)}>
-                  Next
+                <Button size="sm" variant="ghost" onClick={() => shiftMonth(1)} aria-label="Next month">
+                  ›
                 </Button>
               </div>
             }
