@@ -96,7 +96,38 @@ export function QuickQrFloatingWidget({
 
     void tick();
     const id = window.setInterval(() => void tick(), 1000);
-    return () => {
+    const deactivateActiveQrs = useCallback((currentSessions: QuickQrSession[]) => {
+    const activeIds = currentSessions.filter((s) => s.isActive).map((s) => s.id);
+    if (activeIds.length === 0) return;
+
+    setSessions((prev) => prev.map((s) => (s.isActive ? { ...s, isActive: false } : s)));
+    for (const id of activeIds) {
+      try {
+        void fetch("/api/console/checkin/qr", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, action: "TOGGLE_ACTIVE", isActive: false }),
+          keepalive: true,
+        });
+      } catch {
+        /* ignore */
+      }
+    }
+  }, []);
+
+  const handleClose = useCallback(() => {
+    deactivateActiveQrs(sessions);
+    setOpen(false);
+  }, [deactivateActiveQrs, sessions]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPageHide = () => deactivateActiveQrs(sessions);
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
+  }, [open, sessions, deactivateActiveQrs]);
+
+  return () => {
       cancelled = true;
       window.clearInterval(id);
     };
@@ -126,7 +157,38 @@ export function QuickQrFloatingWidget({
       .catch(() => {
         if (!cancelled) setQrSvgUrl("");
       });
-    return () => {
+    const deactivateActiveQrs = useCallback((currentSessions: QuickQrSession[]) => {
+    const activeIds = currentSessions.filter((s) => s.isActive).map((s) => s.id);
+    if (activeIds.length === 0) return;
+
+    setSessions((prev) => prev.map((s) => (s.isActive ? { ...s, isActive: false } : s)));
+    for (const id of activeIds) {
+      try {
+        void fetch("/api/console/checkin/qr", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, action: "TOGGLE_ACTIVE", isActive: false }),
+          keepalive: true,
+        });
+      } catch {
+        /* ignore */
+      }
+    }
+  }, []);
+
+  const handleClose = useCallback(() => {
+    deactivateActiveQrs(sessions);
+    setOpen(false);
+  }, [deactivateActiveQrs, sessions]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPageHide = () => deactivateActiveQrs(sessions);
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
+  }, [open, sessions, deactivateActiveQrs]);
+
+  return () => {
       cancelled = true;
     };
   }, [open, activeSession, displayCode]);
@@ -179,6 +241,37 @@ export function QuickQrFloatingWidget({
     }
   };
 
+  const deactivateActiveQrs = useCallback((currentSessions: QuickQrSession[]) => {
+    const activeIds = currentSessions.filter((s) => s.isActive).map((s) => s.id);
+    if (activeIds.length === 0) return;
+
+    setSessions((prev) => prev.map((s) => (s.isActive ? { ...s, isActive: false } : s)));
+    for (const id of activeIds) {
+      try {
+        void fetch("/api/console/checkin/qr", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, action: "TOGGLE_ACTIVE", isActive: false }),
+          keepalive: true,
+        });
+      } catch {
+        /* ignore */
+      }
+    }
+  }, []);
+
+  const handleClose = useCallback(() => {
+    deactivateActiveQrs(sessions);
+    setOpen(false);
+  }, [deactivateActiveQrs, sessions]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPageHide = () => deactivateActiveQrs(sessions);
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
+  }, [open, sessions, deactivateActiveQrs]);
+
   return (
     <>
       <button
@@ -198,7 +291,7 @@ export function QuickQrFloatingWidget({
 
       <Modal
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={handleClose}
         title="Quick Check-In / Out QR"
         size="md"
       >
@@ -304,12 +397,12 @@ export function QuickQrFloatingWidget({
           <div className="flex items-center justify-between border-t border-[var(--line-soft)] pt-3 text-[12px]">
             <Link
               href="/console/checkin"
-              onClick={() => setOpen(false)}
+              onClick={handleClose}
               className="font-semibold text-[var(--color-brand-blue)] hover:underline"
             >
               Open Full Roster &amp; Logs →
             </Link>
-            <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+            <Button size="sm" variant="ghost" onClick={handleClose}>
               Close
             </Button>
           </div>
