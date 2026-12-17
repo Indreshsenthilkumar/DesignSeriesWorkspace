@@ -11,6 +11,7 @@ import { useToast } from "@/components/ui/Toast";
 import { formatDurationMinutes, formatIstTime } from "@/lib/checkin";
 import { endOfMonth, formatDay, fromDayKey, monthLabel, rangeOfDays, toDayKey } from "@/lib/dates";
 import { shortYear } from "@/lib/utils";
+import type { AdminCheckInSession } from "./AdminCheckInConsole";
 
 export type CheckInGridLeave = {
   id: string;
@@ -45,6 +46,10 @@ export type CheckInGridRecord = {
   blockedCheckoutAt: string | null;
   rewardPenalty: number | null;
   status: string;
+  completedSessionCount?: number;
+  hasOpenSession?: boolean;
+  isMultiSession?: boolean;
+  sessions?: AdminCheckInSession[];
 };
 
 type CellState = "CHECKED_OUT" | "CHECKED_IN" | "LEAVE" | "MISSED" | "TODAY" | "FUTURE" | "SUNDAY";
@@ -67,16 +72,17 @@ function getCellState(
   day: string,
   today: string
 ): CellState {
-  const isCheckedOut = Boolean(rec?.checkOutAt || rec?.status === "CHECKED_OUT");
-  if (isCheckedOut) return "CHECKED_OUT";
-
   const isCheckedIn = Boolean(
-    rec?.checkInAt ||
+    rec?.hasOpenSession ||
       rec?.status === "CHECKED_IN" ||
       rec?.status === "UNLOCKED" ||
-      rec?.status === "BLOCKED_CHECKOUT"
+      rec?.status === "BLOCKED_CHECKOUT" ||
+      (rec?.checkInAt && !rec?.checkOutAt)
   );
   if (isCheckedIn) return "CHECKED_IN";
+
+  const isCheckedOut = Boolean(rec?.checkOutAt || rec?.status === "CHECKED_OUT");
+  if (isCheckedOut) return "CHECKED_OUT";
 
   if (leave) return "LEAVE";
 
@@ -114,6 +120,7 @@ export function CheckInMonthlyGrid({
   const [domainFilter, setDomainFilter] = useState("ALL");
   const [yearFilter, setYearFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [hoursFilter, setHoursFilter] = useState<"ALL" | "GE_3H" | "LT_3H">("ALL");
   const [dateFilter, setDateFilter] = useState("ALL");
 
   // Modal state for manual check-in / check-out on any cell
@@ -125,6 +132,13 @@ export function CheckInMonthlyGrid({
   const [manualOut, setManualOut] = useState("");
   const [adminNote, setAdminNote] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // Session-level edit state inside cell modal
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
+  const [addingSession, setAddingSession] = useState(false);
+  const [sessInTime, setSessInTime] = useState("");
+  const [sessOutTime, setSessOutTime] = useState("");
+  const [sessReason, setSessReason] = useState("");
 
   const today = toDayKey();
   const isCurrentMonth = month === today.slice(0, 7);
@@ -206,6 +220,13 @@ export function CheckInMonthlyGrid({
         if (statusFilter === "MISSED" && state !== "MISSED") return false;
       }
 
+      if (hoursFilter !== "ALL") {
+        const todayRec = recordsByKey.get(`${s.id}::${today}`);
+        const mins = todayRec?.totalMinutes ?? 0;
+        if (hoursFilter === "GE_3H" && mins < 180) return false;
+        if (hoursFilter === "LT_3H" && mins >= 180) return false;
+      }
+
       if (query.trim()) {
         const q = query.trim().toLowerCase();
         const haystack = `${s.name} ${s.rollNo} ${s.domain} ${s.year} ${role}`.toLowerCase();
@@ -220,6 +241,7 @@ export function CheckInMonthlyGrid({
     domainFilter,
     yearFilter,
     statusFilter,
+    hoursFilter,
     query,
     dateFilter,
     allMonthDays,
@@ -234,6 +256,60 @@ export function CheckInMonthlyGrid({
     setManualIn(toIstHHMM(rec?.checkInAt));
     setManualOut(toIstHHMM(rec?.checkOutAt));
     setAdminNote(rec?.checkoutOverrideNote || "");
+    setEditingSessionId(null);
+    setAddingSession(false);
+    setSessInTime("");
+    setSessOutTime("");
+    setSessReason("");
+  };
+
+  const handleSaveSessionEdit = async () => {
+    if (!selectedCell) return;
+    if (!sessInTime) {
+      toast.error("Check-In time is required");
+      return;
+    }
+    if (sessReason.trim().length < 3) {
+      toast.error("Correction reason required", "Enter at least 3 characters.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload = addingSession
+        ? {
+            action: "ADD_SESSION",
+            userId: selectedCell.student.id,
+            date: selectedCell.date,
+            checkInTime: sessInTime,
+            checkOutTime: sessOutTime,
+            correctionReason: sessReason.trim(),
+          }
+        : {
+            action: "CORRECT_SESSION",
+            sessionId: editingSessionId,
+            checkInTime: sessInTime,
+            checkOutTime: sessOutTime,
+            correctionReason: sessReason.trim(),
+          };
+      const res = await fetch("/api/console/checkin/records", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        toast.error("Could not save session", json.error);
+        return;
+      }
+      setEditingSessionId(null);
+      setAddingSession(false);
+      setSessReason("");
+      onRefresh();
+    } catch {
+      toast.error("Network problem");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleToggleMarkPresent = async (student: CheckInGridStudent, date: string, nextMarked: boolean) => {
@@ -537,9 +613,25 @@ export function CheckInMonthlyGrid({
         >
           <option value="ALL">All Statuses</option>
           <option value="CHECKED_OUT">Checked Out (Green)</option>
-          <option value="CHECKED_IN">Checked In (Blue)</option>
+          <option value="CHECKED_IN">Checked In / Active (Blue)</option>
           <option value="LEAVE">Active Leave (Yellow)</option>
           <option value="MISSED">Missed (Red)</option>
+        </select>
+
+        <select
+          value={hoursFilter}
+          onChange={(e) => setHoursFilter(e.target.value as "ALL" | "GE_3H" | "LT_3H")}
+          className="h-9 w-full rounded-[8px] border px-3 text-[12.5px] focus:outline-none focus:ring-2"
+          style={{
+            borderColor: "var(--line-default)",
+            background: "var(--surface-sunken)",
+            color: "var(--text-default)",
+          }}
+          aria-label="Filter by today hours"
+        >
+          <option value="ALL">Today Hours: All</option>
+          <option value="GE_3H">3h+ Completed Today</option>
+          <option value="LT_3H">Not Completed 3h Today</option>
         </select>
       </div>
 
@@ -935,6 +1027,121 @@ export function CheckInMonthlyGrid({
                 </p>
               </div>
             ) : null}
+
+            {/* Sessions List & Inline Admin Session Editor */}
+            <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-raised)] p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[12.5px] font-bold text-[var(--text-strong)]">
+                  Sessions ({selectedRec?.sessions?.length ?? 0})
+                </p>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={saving}
+                  onClick={() => {
+                    setAddingSession(true);
+                    setEditingSessionId(null);
+                    setSessInTime("08:45");
+                    setSessOutTime("");
+                    setSessReason("");
+                  }}
+                >
+                  + Add Session
+                </Button>
+              </div>
+
+              {addingSession || editingSessionId ? (
+                <div className="rounded-xl border border-[var(--line-default)] bg-[var(--surface-sunken)] p-3 space-y-2.5">
+                  <p className="text-[12px] font-bold text-[var(--text-strong)]">
+                    {addingSession ? "Add New Session" : "Edit Session Timestamps"}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <Field label="Check-In (IST)">
+                      <Input
+                        type="time"
+                        value={sessInTime}
+                        onChange={(e) => setSessInTime(e.target.value)}
+                      />
+                    </Field>
+                    <Field label="Check-Out (IST)">
+                      <Input
+                        type="time"
+                        value={sessOutTime}
+                        onChange={(e) => setSessOutTime(e.target.value)}
+                      />
+                    </Field>
+                  </div>
+                  <Field label="Correction Reason (Required)">
+                    <Input
+                      value={sessReason}
+                      onChange={(e) => setSessReason(e.target.value)}
+                      placeholder="e.g. Missed exit scan"
+                    />
+                  </Field>
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={saving}
+                      onClick={() => {
+                        setAddingSession(false);
+                        setEditingSessionId(null);
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      loading={saving}
+                      onClick={() => void handleSaveSessionEdit()}
+                    >
+                      Save Session
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+
+              {selectedRec?.sessions && selectedRec.sessions.length > 0 ? (
+                <div className="space-y-1.5 max-h-[180px] overflow-y-auto">
+                  {selectedRec.sessions.map((sess) => (
+                    <div
+                      key={sess.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-[var(--line-soft)] bg-[var(--surface-sunken)]/60 px-2.5 py-2 text-[11.5px]"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-bold text-[var(--text-strong)]">#{sess.sessionNumber}</span>{" "}
+                        <span className="tabular-nums text-[var(--text-default)]">
+                          {formatIstTime(sess.checkInAt)} →{" "}
+                          {sess.checkOutAt ? formatIstTime(sess.checkOutAt) : "Open"}
+                        </span>{" "}
+                        <span className="text-[var(--text-muted)]">
+                          ({sess.durationMinutes != null ? formatDurationMinutes(sess.durationMinutes) : "Active"})
+                        </span>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={saving}
+                        onClick={() => {
+                          setAddingSession(false);
+                          setEditingSessionId(sess.id);
+                          setSessInTime(toIstHHMM(sess.checkInAt));
+                          setSessOutTime(toIstHHMM(sess.checkOutAt));
+                          setSessReason(sess.correctionReason || "");
+                        }}
+                      >
+                        Edit
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11.5px] text-[var(--text-faint)]">
+                  No individual session rows recorded for this date.
+                </p>
+              )}
+            </div>
 
             {/* Quick Checkbox (0h mark In & Out) */}
             <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-raised)] p-3">

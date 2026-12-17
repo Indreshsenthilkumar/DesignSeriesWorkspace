@@ -1004,17 +1004,24 @@ async function StudentDashboard({
   const showSupport = isPortalModuleEnabled(user.portalNavDisabled, "/support");
   const rewardsStatHref = showRewards ? "/rewards" : showLeaderboard ? "/leaderboard" : undefined;
 
-  const checkInDone = Boolean(
-    (todayCheckIn?.checkInAt && todayCheckIn?.checkOutAt) ||
-      todayCheckIn?.status === "CHECKED_OUT"
-  );
-  const checkInDetail = todayCheckIn?.checkOutAt || todayCheckIn?.status === "CHECKED_OUT"
-    ? `${formatDurationMinutes(todayCheckIn.totalMinutes ?? 0)} · Out`
-    : todayCheckIn?.checkInAt
-      ? `In ${formatIstTime(todayCheckIn.checkInAt)}`
+  const isCheckedInActive =
+    todayCheckIn?.status === "CHECKED_IN" ||
+    Boolean(todayCheckIn?.checkInAt && !todayCheckIn?.checkOutAt);
+  const checkInDone =
+    !isCheckedInActive &&
+    Boolean(
+      todayCheckIn?.status === "CHECKED_OUT" ||
+        (todayCheckIn?.checkInAt && todayCheckIn?.checkOutAt)
+    );
+  const checkInDetail = isCheckedInActive
+    ? todayCheckIn?.totalMinutes && todayCheckIn.totalMinutes > 0
+      ? `${formatDurationMinutes(todayCheckIn.totalMinutes)} · Active`
+      : `In ${formatIstTime(todayCheckIn?.checkInAt)}`
+    : checkInDone
+      ? `${formatDurationMinutes(todayCheckIn?.totalMinutes ?? 0)} · Out`
       : todayCheckIn?.checkoutOverride
-        ? "Scan Check-Out"
-        : "Tap to scan QR";
+        ? "Unlocked"
+        : "Open Check-In";
 
   // ── Smart Action Center reminders & status updates ────────────────────────
   const smartActionItems: SmartActionItem[] = [];
@@ -1027,8 +1034,8 @@ async function StudentDashboard({
       categoryLabel: "Check-In",
       title: "Check-In Pending",
       subtitle: "Remember to scan the Check-In QR code when arriving.",
-      ctaLabel: "Scan Check-In QR",
-      href: "/checkin?scan=1",
+      ctaLabel: "Open Check-In",
+      href: "/checkin",
       tone: "amber",
       icon: "qr",
     });
@@ -1049,8 +1056,8 @@ async function StudentDashboard({
         categoryLabel: "Check-Out",
         title: "Active Session Open",
         subtitle: "You are currently checked in. Scan Check-Out QR before 4:30 PM IST.",
-        ctaLabel: "Scan Check-Out QR",
-        href: "/checkin?scan=1",
+        ctaLabel: "Open Check-Out",
+        href: "/checkin",
         tone: "blue",
         icon: "qr",
       });
@@ -1299,9 +1306,9 @@ async function StudentDashboard({
               {showCheckIn ? (
                 <TodayChip
                   done={checkInDone}
-                  label={todayCheckIn?.checkInAt && !todayCheckIn?.checkOutAt ? "Check-out" : "Check-in"}
+                  label={isCheckedInActive ? "Check-out" : "Check-in"}
                   detail={checkInDetail}
-                  href="/checkin?scan=1"
+                  href="/checkin"
                 />
               ) : null}
               {showWorklog ? (

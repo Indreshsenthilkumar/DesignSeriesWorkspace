@@ -21,6 +21,7 @@ import { FlipkartMobileNavBar } from "./FlipkartMobileNavBar";
 import { GmailMobileSearch } from "./GmailMobileSearch";
 import { SupportNotificationListener } from "@/components/features/SupportNotificationListener";
 import { SupportFloatingWidget } from "@/components/features/SupportFloatingWidget";
+import { QuickQrFloatingWidget } from "@/components/features/QuickQrFloatingWidget";
 
 export type ShellUser = {
   id: string;
@@ -165,6 +166,15 @@ export function AppShell({
           userId={user.id}
           pageTitle={titleFor(pathname)}
           initialUnreadCount={activeBadges["/support"] ?? 0}
+        />
+      ) : null}
+
+      {consoleNav.some((item) => item.href === "/console/checkin") ? (
+        <QuickQrFloatingWidget
+          hasSupportWidget={
+            ["STUDENT", "STUDENT_ADMIN", "MENTOR"].includes(user.role) &&
+            isPortalModuleEnabled(user.portalNavDisabled, "/support")
+          }
         />
       ) : null}
 
