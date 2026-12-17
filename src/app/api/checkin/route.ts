@@ -3,12 +3,16 @@ import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiUser } from "@/lib/auth";
-import { computeDurationMinutes, extractQrTokenFromScan, formatIstTime } from "@/lib/checkin";
-import { CHECKOUT_CUTOFF_MINUTES } from "@/lib/constants";
-import { addDays, minutesSinceMidnight, toDayKey } from "@/lib/dates";
-import { findQrSessionForScan } from "@/lib/qr-rotation-server";
+import { extractQrTokenFromScan, formatDurationMinutes, formatIstTime } from "@/lib/checkin";
+import {
+  CheckInServiceError,
+  performMultiSessionCheckIn,
+  performMultiSessionCheckOut,
+} from "@/lib/checkin-service";
+import { addDays, toDayKey } from "@/lib/dates";
 import { isPortalModuleEnabled } from "@/lib/nav";
 import { prisma } from "@/lib/prisma";
+import { findQrSessionForScan } from "@/lib/qr-rotation-server";
 import { markUserRewardDirtyOp } from "@/lib/rewards-engine";
 
 type ActiveQrSession = {
@@ -21,8 +25,64 @@ type ActiveQrSession = {
   autoRotateSec: number;
 };
 
-// Only today's and yesterday's sessions can match (yesterday's exist solely to give a
-// clear "wrong date" message). Older sessions are never left active forever in the scan path.
+export function serializeCheckInRecord(rec: {
+  id: string;
+  date: string;
+  checkInAt: Date | null;
+  checkOutAt: Date | null;
+  totalMinutes: number | null;
+  completedSessionCount: number;
+  hasOpenSession: boolean;
+  isMultiSession: boolean;
+  checkoutOverride: boolean;
+  checkoutViaExtension: boolean;
+  checkoutOverrideNote: string;
+  blockedCheckoutAt: Date | null;
+  rewardPenalty: number | null;
+  status: string;
+  sessions?: Array<{
+    id: string;
+    sessionNumber: number;
+    checkInAt: Date;
+    checkOutAt: Date | null;
+    durationMinutes: number | null;
+    status: string;
+    source: string;
+    correctionReason: string;
+    correctedBy: string | null;
+    correctedAt: Date | null;
+  }>;
+}) {
+  return {
+    id: rec.id,
+    date: rec.date,
+    checkInAt: rec.checkInAt?.toISOString() ?? null,
+    checkOutAt: rec.checkOutAt?.toISOString() ?? null,
+    totalMinutes: rec.totalMinutes,
+    completedSessionCount: rec.completedSessionCount,
+    hasOpenSession: rec.hasOpenSession,
+    isMultiSession: rec.isMultiSession,
+    checkoutOverride: rec.checkoutOverride,
+    checkoutViaExtension: rec.checkoutViaExtension,
+    checkoutOverrideNote: rec.checkoutOverrideNote,
+    blockedCheckoutAt: rec.blockedCheckoutAt?.toISOString() ?? null,
+    rewardPenalty: rec.rewardPenalty,
+    status: rec.status,
+    sessions: (rec.sessions ?? []).map((s) => ({
+      id: s.id,
+      sessionNumber: s.sessionNumber,
+      checkInAt: s.checkInAt.toISOString(),
+      checkOutAt: s.checkOutAt?.toISOString() ?? null,
+      durationMinutes: s.durationMinutes,
+      status: s.status,
+      source: s.source,
+      correctionReason: s.correctionReason,
+      correctedBy: s.correctedBy,
+      correctedAt: s.correctedAt?.toISOString() ?? null,
+    })),
+  };
+}
+
 function loadActiveQrSessions(today: string): Promise<ActiveQrSession[]> {
   return prisma.checkInQrSession.findMany({
     where: { isActive: true, date: { gte: addDays(today, -1) } },
@@ -39,7 +99,6 @@ function loadActiveQrSessions(today: string): Promise<ActiveQrSession[]> {
   });
 }
 
-// Keyed by `today` (function argument), so the cache naturally rolls over each day.
 const getCachedActiveQrSessions = unstable_cache(loadActiveQrSessions, ["active-checkin-qr-v2"], {
   revalidate: 5,
   tags: ["checkin-qr"],
@@ -62,23 +121,36 @@ export const GET = handler(async () => {
       checkInAt: true,
       checkOutAt: true,
       totalMinutes: true,
+      completedSessionCount: true,
+      hasOpenSession: true,
+      isMultiSession: true,
       checkoutOverride: true,
       checkoutViaExtension: true,
       checkoutOverrideNote: true,
       blockedCheckoutAt: true,
       rewardPenalty: true,
       status: true,
+      sessions: {
+        orderBy: { sessionNumber: "asc" },
+        select: {
+          id: true,
+          sessionNumber: true,
+          checkInAt: true,
+          checkOutAt: true,
+          durationMinutes: true,
+          status: true,
+          source: true,
+          correctionReason: true,
+          correctedBy: true,
+          correctedAt: true,
+        },
+      },
     },
   });
 
   return ok({
     today,
-    records: records.map((r) => ({
-      ...r,
-      checkInAt: r.checkInAt?.toISOString() ?? null,
-      checkOutAt: r.checkOutAt?.toISOString() ?? null,
-      blockedCheckoutAt: r.blockedCheckoutAt?.toISOString() ?? null,
-    })),
+    records: records.map(serializeCheckInRecord),
   });
 });
 
@@ -101,8 +173,6 @@ export const POST = handler(async (request: Request) => {
   const today = toDayKey();
   const now = new Date();
 
-  // Match against the short-lived cache first; on a miss (e.g. a QR created seconds ago),
-  // re-check once against the live DB.
   const qrSession =
     (await findQrSessionForScan(await getCachedActiveQrSessions(today), token, today, now.getTime())) ??
     (await findQrSessionForScan(await loadActiveQrSessions(today), token, today, now.getTime()));
@@ -121,229 +191,66 @@ export const POST = handler(async (request: Request) => {
     );
   }
 
-  if (qrSession.type === "CHECK_IN") {
-    let record = null as Awaited<ReturnType<typeof prisma.checkInRecord.findUnique>>;
-    let auditedInline = false;
-
-    const claimExisting = async (row: NonNullable<typeof record>) => {
-      const [updated] = await prisma.$transaction([
-        prisma.checkInRecord.updateMany({
-          where: { id: row.id, checkInAt: null },
-          data: {
-            checkInAt: now,
-            checkInQrId: qrSession.id,
-            status: row.checkOutAt ? "CHECKED_OUT" : "CHECKED_IN",
-            totalMinutes: row.checkOutAt
-              ? computeDurationMinutes(now, row.checkOutAt)
-              : null,
-          },
-        }),
-        markUserRewardDirtyOp(user.id),
-      ]);
-      if (updated.count === 0) {
-        const latest = await prisma.checkInRecord.findUnique({
-          where: { userId_date: { userId: user.id, date: today } },
-        });
-        return {
-          duplicate: true as const,
-          checkInAt: latest?.checkInAt ?? now,
-          record: null,
-        };
-      }
-      const saved = await prisma.checkInRecord.findUniqueOrThrow({
-        where: { id: row.id },
-      });
-      return { duplicate: false as const, record: saved };
-    };
-
-    const optimisticId = crypto.randomUUID();
-    try {
-      const [created] = await prisma.$transaction([
-        prisma.checkInRecord.create({
-          data: {
-            id: optimisticId,
-            userId: user.id,
-            date: today,
-            checkInAt: now,
-            checkInQrId: qrSession.id,
-            status: "CHECKED_IN",
-          },
-        }),
-        markUserRewardDirtyOp(user.id),
-        prisma.auditLog.create({
-          data: {
-            actorId: user.id,
-            action: "QR_CHECKIN",
-            entity: "CheckInRecord",
-            entityId: optimisticId,
-            meta: JSON.stringify({
-              date: today,
-              qrId: qrSession.id,
-              time: now.toISOString(),
-            }),
-          },
-        }),
-      ]);
-      record = created;
-      auditedInline = true;
-    } catch (err: unknown) {
-      const code = (err as { code?: string } | null)?.code;
-      if (code !== "P2002") throw err;
-      const raced = await prisma.checkInRecord.findUnique({
-        where: { userId_date: { userId: user.id, date: today } },
-      });
-      if (raced?.checkInAt) {
-        return fail(
-          `You already checked in today at ${formatIstTime(raced.checkInAt)}.`,
-          409
-        );
-      }
-      if (raced) {
-        const res = await claimExisting(raced);
-        if (res.duplicate) {
-          return fail(
-            `You already checked in today at ${formatIstTime(res.checkInAt)}.`,
-            409
-          );
-        }
-        record = res.record;
-      }
-    }
-
-    if (!record) {
-      return fail("Unable to save check-in. Please retry.", 500);
-    }
-
-    if (!auditedInline) {
-      await audit(user.id, "QR_CHECKIN", "CheckInRecord", record.id, {
+  try {
+    if (qrSession.type === "CHECK_IN") {
+      const { record, session } = await performMultiSessionCheckIn({
+        userId: user.id,
         date: today,
+        now,
         qrId: qrSession.id,
-        time: now.toISOString(),
+      });
+
+      await Promise.all([
+        audit(user.id, "QR_CHECKIN", "CheckInRecord", record.id, {
+          date: today,
+          qrId: qrSession.id,
+          sessionNumber: session.sessionNumber,
+          time: now.toISOString(),
+        }),
+        prisma.$transaction([markUserRewardDirtyOp(user.id)]),
+      ]);
+
+      return ok({
+        action: "CHECK_IN",
+        sessionNumber: session.sessionNumber,
+        message: `Checked in for Session #${session.sessionNumber} at ${formatIstTime(now)}.`,
+        record: serializeCheckInRecord(record),
       });
     }
 
-    return ok({
-      action: "CHECK_IN",
-      message: `Checked in at ${formatIstTime(now)}.`,
-      record: {
-        ...record,
-        checkInAt: record.checkInAt?.toISOString() ?? null,
-        checkOutAt: record.checkOutAt?.toISOString() ?? null,
-        blockedCheckoutAt: record.blockedCheckoutAt?.toISOString() ?? null,
-      },
-    });
+    if (qrSession.type === "CHECK_OUT") {
+      const { record, session } = await performMultiSessionCheckOut({
+        userId: user.id,
+        date: today,
+        now,
+        qrId: qrSession.id,
+      });
+
+      await Promise.all([
+        audit(user.id, "QR_CHECKOUT", "CheckInRecord", record.id, {
+          date: today,
+          qrId: qrSession.id,
+          sessionNumber: session.sessionNumber,
+          durationMinutes: session.durationMinutes,
+          totalMinutes: record.totalMinutes,
+        }),
+        prisma.$transaction([markUserRewardDirtyOp(user.id)]),
+      ]);
+
+      const durText = formatDurationMinutes(session.durationMinutes ?? 0);
+      return ok({
+        action: "CHECK_OUT",
+        sessionNumber: session.sessionNumber,
+        message: `Checked out of Session #${session.sessionNumber} (${durText}) at ${formatIstTime(now)}.`,
+        record: serializeCheckInRecord(record),
+      });
+    }
+  } catch (err) {
+    if (err instanceof CheckInServiceError) {
+      return fail(err.message, err.status);
+    }
+    throw err;
   }
 
-  // ── CHECK_OUT flow ────────────────────────────────────────────────────────
-  if (qrSession.type === "CHECK_OUT") {
-    const existing = await prisma.checkInRecord.findUnique({
-      where: { userId_date: { userId: user.id, date: today } },
-    });
-
-    if (existing?.checkOutAt) {
-      return fail(
-        `You already checked out today at ${formatIstTime(existing.checkOutAt)}.`,
-        409
-      );
-    }
-
-    const hasCheckIn = Boolean(existing?.checkInAt);
-    const hasAdminOverride = Boolean(existing?.checkoutOverride);
-
-    if (!hasCheckIn && !hasAdminOverride) {
-      let existingId = existing?.id ?? "";
-      if (existing) {
-        await prisma.checkInRecord.updateMany({
-          where: { id: existing.id, checkInAt: null },
-          data: { blockedCheckoutAt: now },
-        });
-      } else {
-        try {
-          const created = await prisma.checkInRecord.create({
-            data: {
-              userId: user.id,
-              date: today,
-              status: "BLOCKED_CHECKOUT",
-              blockedCheckoutAt: now,
-            },
-            select: { id: true },
-          });
-          existingId = created.id;
-        } catch (err: unknown) {
-          if ((err as { code?: string } | null)?.code !== "P2002") throw err;
-        }
-      }
-      await audit(user.id, "QR_CHECKOUT_BLOCKED", "CheckInRecord", existingId, {
-        date: today,
-        reason: "Missing Check-In for date",
-      });
-      return fail(
-        "Check-in missing for today! Without checking in, check-out is blocked. Ask an admin to revoke this lock so you can check out.",
-        403
-      );
-    }
-
-    if (!hasAdminOverride && minutesSinceMidnight(now) > CHECKOUT_CUTOFF_MINUTES) {
-      await audit(user.id, "QR_CHECKOUT_AFTER_CUTOFF", "CheckInRecord", existing?.id ?? "", {
-        date: today,
-        time: now.toISOString(),
-      });
-      return fail(
-        "Check-out QR window closed at 4:45 PM IST. Raise a Check-Out Extension Request from Check-In so an admin can mark your check-out.",
-        403
-      );
-    }
-
-    const totalMinutes = existing?.checkInAt
-      ? computeDurationMinutes(existing.checkInAt, now)
-      : null;
-    const viaOverride = !hasCheckIn && hasAdminOverride;
-
-    const [updated] = await prisma.$transaction([
-      prisma.checkInRecord.updateMany({
-        where: { id: existing!.id, checkOutAt: null },
-        data: {
-          checkOutAt: now,
-          checkOutQrId: qrSession.id,
-          totalMinutes,
-          status: "CHECKED_OUT",
-        },
-      }),
-      markUserRewardDirtyOp(user.id),
-    ]);
-
-    if (updated.count === 0) {
-      const latest = await prisma.checkInRecord.findUnique({
-        where: { userId_date: { userId: user.id, date: today } },
-      });
-      return fail(
-        `You already checked out today at ${formatIstTime(latest?.checkOutAt ?? now)}.`,
-        409
-      );
-    }
-
-    const record = await prisma.checkInRecord.findUniqueOrThrow({
-      where: { id: existing!.id },
-    });
-
-    await audit(user.id, "QR_CHECKOUT", "CheckInRecord", record.id, {
-      date: today,
-      qrId: qrSession.id,
-      totalMinutes,
-      viaOverride,
-    });
-
-    return ok({
-      action: "CHECK_OUT",
-      message: `Checked out at ${formatIstTime(now)}.`,
-      record: {
-        ...record,
-        checkInAt: record.checkInAt?.toISOString() ?? null,
-        checkOutAt: record.checkOutAt?.toISOString() ?? null,
-        blockedCheckoutAt: record.blockedCheckoutAt?.toISOString() ?? null,
-      },
-    });
-  }
-
-  return fail("Unsupported QR session type.", 400);
+  return fail("Unsupported QR type.", 400);
 });

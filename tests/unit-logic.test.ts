@@ -202,7 +202,7 @@ describe("Reward Rules, Year Overrides & Bulk Role Normalization (rewards-engine
     assert.equal(CORE_REWARD_RULES.LINKEDIN_WEEKLY_TARGET_MISSED.defaultPoints, 0.15);
     assert.equal(CORE_REWARD_RULES.WORKLOG_MISSED.defaultPoints, 0.15);
     assert.equal(CORE_REWARD_RULES.WORKLOG_EXTENSION_USED.defaultPoints, 0.15);
-    assert.equal(CORE_REWARD_RULES.CHECKOUT_EXTENSION_USED.defaultPoints, 0.15);
+    assert.equal("CHECKOUT_EXTENSION_USED" in CORE_REWARD_RULES, false);
     assert.equal(CORE_REWARD_RULES.EXCESS_LEAVE_DEDUCTION.defaultPoints, 3);
     assert.equal(CORE_REWARD_RULES.EXCESS_LEAVE_DEDUCTION.defaultGracePeriodDays, 3);
 
