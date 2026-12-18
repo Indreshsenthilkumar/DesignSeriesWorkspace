@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 
 import { AttachmentChipStrip, AttachmentGallery } from "@/components/features/AnnouncementAttachments";
-import { AnnouncementPushControls } from "@/components/features/PushNotificationManager";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon, type IconName } from "@/components/ui/Icon";
@@ -138,7 +137,6 @@ export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
 
   return (
     <>
-      <AnnouncementPushControls />
       {/* Gmail-style Category Filter Bar */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div className="scrollbar-none -mx-4 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0">
