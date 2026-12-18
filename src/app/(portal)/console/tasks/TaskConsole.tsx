@@ -1,13 +1,13 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { PersonCell } from "@/components/ui/Avatar";
 import { Badge, StatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, CardHeader } from "@/components/ui/Card";
+import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, Input, Select, Textarea } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
@@ -26,7 +26,7 @@ import {
   formatFileSize,
   getAttachmentKindBadge,
 } from "@/lib/notification-attachments";
-import { TASK_PRIORITY, TASK_STATUS, TASK_STATUS_LABEL, type TaskStatus } from "@/lib/constants";
+import { TASK_PRIORITY } from "@/lib/constants";
 import { formatDay, toDayKey } from "@/lib/dates";
 import { shortYear } from "@/lib/utils";
 
@@ -42,6 +42,7 @@ export type ConsoleTaskRow = {
   assignee: { id: string; name: string; rollNo: string; domain: string; year: string } | null;
   authorName: string;
   attachments?: TaskAttachmentItem[];
+  worklogSubmittedAt?: string | null;
 };
 
 function formatAssignedDay(iso: string, style: "short" | "medium" | "long" = "short"): string {
@@ -72,8 +73,9 @@ export function TaskConsole({
   const toast = useToast();
 
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("OPEN");
+  const [status, setStatus] = useState<"ALL" | "OVERDUE">("ALL");
   const [creating, setCreating] = useState(false);
+  const [editingTask, setEditingTask] = useState<ConsoleTaskRow | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ConsoleTaskRow | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -84,62 +86,31 @@ export function TaskConsole({
   );
 
   const today = toDayKey();
-  const isOverdueTask = (t: ConsoleTaskRow) =>
-    t.status === "OVERDUE" || (t.status !== "DONE" && t.status !== "SUBMITTED" && Boolean(t.dueDate && t.dueDate < today));
+  const isOverdueTask = useCallback(
+    (t: ConsoleTaskRow) =>
+      Boolean(
+        t.dueDate &&
+          t.dueDate < today &&
+          (!t.worklogSubmittedAt || t.worklogSubmittedAt > t.dueDate)
+      ),
+    [today]
+  );
 
-  const counts = useMemo(() => {
-    let open = 0;
-    let submitted = 0;
-    let overdueCount = 0;
-    let done = 0;
-    for (const t of tasks) {
-      if (t.status === "DONE") done++;
-      else open++;
-      if (t.status === "SUBMITTED") submitted++;
-      if (isOverdueTask(t)) overdueCount++;
-    }
-    return { open, submitted, overdue: overdueCount, done };
-  }, [tasks, today]);
+  const overdueCount = useMemo(
+    () => tasks.filter((t) => isOverdueTask(t)).length,
+    [tasks, isOverdueTask]
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return tasks.filter((task) => {
-      if (status === "OPEN" && task.status === "DONE") return false;
-      else if (status === "OVERDUE") {
-        if (!isOverdueTask(task)) return false;
-      } else if (status !== "OPEN" && status !== "ALL" && task.status !== status) {
-        return false;
-      }
+      if (status === "OVERDUE" && !isOverdueTask(task)) return false;
       if (!q) return true;
       return `${task.title} ${task.description} ${task.authorName} ${task.assignee?.name ?? ""} ${task.assignee?.rollNo ?? ""}`
         .toLowerCase()
         .includes(q);
     });
-  }, [tasks, query, status, today]);
-
-  const setTaskStatus = async (task: ConsoleTaskRow, next: TaskStatus) => {
-    setBusy(task.id);
-    try {
-      const response = await fetch("/api/tasks", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: task.id, status: next }),
-      });
-      const payload = await response.json();
-      if (!payload.ok) {
-        toast.error("Could not update the task", payload.error);
-        return;
-      }
-      toast.success(
-        next === "DONE" ? "Task signed off" : `Moved to ${TASK_STATUS_LABEL[next].toLowerCase()}`
-      );
-      router.refresh();
-    } catch {
-      toast.error("Network problem");
-    } finally {
-      setBusy(null);
-    }
-  };
+  }, [tasks, query, status, isOverdueTask]);
 
   const remove = async () => {
     if (!deleting) return;
@@ -174,28 +145,18 @@ export function TaskConsole({
                 aria-label="Search tasks"
               />
             </div>
-            <Select value={status} onChange={(e) => setStatus(e.target.value)} className="max-w-[190px]" aria-label="Filter by status">
-              <option value="OPEN">Open tasks ({counts.open})</option>
-              {TASK_STATUS.map((s) => (
-                <option key={s} value={s}>
-                  {TASK_STATUS_LABEL[s]}
-                </option>
-              ))}
-              <option value="ALL">Every status ({tasks.length})</option>
-            </Select>
             <Button icon="plus" onClick={() => setCreating(true)} className="ml-auto hidden sm:inline-flex">
               Assign task
             </Button>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5" data-testid="console-task-status-tabs">
-            {[
-              { key: "OPEN", label: `Open (${counts.open})` },
-              { key: "SUBMITTED", label: `Submitted (${counts.submitted})` },
-              { key: "OVERDUE", label: `Overdue (${counts.overdue})` },
-              { key: "DONE", label: `Done (${counts.done})` },
-              { key: "ALL", label: `All (${tasks.length})` },
-            ].map((tab) => (
+            {(
+              [
+                { key: "ALL", label: `All (${tasks.length})` },
+                { key: "OVERDUE", label: `Overdue (${overdueCount})` },
+              ] as const
+            ).map((tab) => (
               <button
                 key={tab.key}
                 type="button"
@@ -217,7 +178,7 @@ export function TaskConsole({
                   color:
                     status === tab.key
                       ? "#fff"
-                      : tab.key === "OVERDUE" && counts.overdue > 0
+                      : tab.key === "OVERDUE" && overdueCount > 0
                         ? "var(--color-brand-red)"
                         : "var(--text-muted)",
                 }}
@@ -257,7 +218,6 @@ export function TaskConsole({
               <TBody>
                 {filtered.map((task) => {
                   const overdue = isOverdueTask(task);
-                  const displayStatus = overdue ? "OVERDUE" : task.status;
                   return (
                     <TR key={task.id} interactive>
                       <TD className="px-2.5">
@@ -319,7 +279,13 @@ export function TaskConsole({
                         </div>
                       </TD>
                       <TD className="px-2.5">
-                        <StatusBadge status={displayStatus} />
+                        {overdue ? (
+                          <StatusBadge status="OVERDUE" />
+                        ) : (
+                          <span className="text-[12px]" style={{ color: "var(--text-faint)" }}>
+                            —
+                          </span>
+                        )}
                       </TD>
                       <TD className="px-2.5" onClick={(e) => e.stopPropagation()}>
                         <span className="flex justify-end gap-1">
@@ -331,22 +297,15 @@ export function TaskConsole({
                             aria-label="View task details"
                             title="View full description & details"
                           />
-                          {task.status !== "DONE" ? (
-                            <Button
-                              size="sm"
-                              variant="success"
-                              icon="check"
-                              className="whitespace-nowrap"
-                              loading={busy === task.id}
-                              onClick={() => setTaskStatus(task, "DONE")}
-                            >
-                              Sign off
-                            </Button>
-                          ) : (
-                            <Button size="sm" variant="ghost" className="whitespace-nowrap" loading={busy === task.id} onClick={() => setTaskStatus(task, "IN_PROGRESS")}>
-                              Reopen
-                            </Button>
-                          )}
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            icon="edit"
+                            className="whitespace-nowrap"
+                            onClick={() => setEditingTask(task)}
+                          >
+                            Edit
+                          </Button>
                           <Button size="sm" variant="ghost" icon="trash" onClick={() => setDeleting(task)} aria-label="Delete task" />
                         </span>
                       </TD>
@@ -360,7 +319,6 @@ export function TaskConsole({
           <ul className="grid gap-2.5 sm:grid-cols-2 lg:hidden">
             {filtered.map((task) => {
               const overdue = isOverdueTask(task);
-              const displayStatus = overdue ? "OVERDUE" : task.status;
               return (
                 <li
                   key={task.id}
@@ -371,7 +329,7 @@ export function TaskConsole({
                     <p className="text-[13px] font-semibold leading-snug break-words" style={{ color: "var(--text-strong)" }}>
                       {task.title}
                     </p>
-                    <StatusBadge status={displayStatus} />
+                    {overdue ? <StatusBadge status="OVERDUE" /> : null}
                   </div>
                   {task.description ? (
                     <div className="mt-1.5">
@@ -410,28 +368,15 @@ export function TaskConsole({
                         {task.attachments.length} {task.attachments.length === 1 ? "file" : "files"}
                       </Badge>
                     ) : null}
-                    {task.status !== "DONE" ? (
-                      <Button
-                        size="sm"
-                        variant="success"
-                        icon="check"
-                        className="ml-auto"
-                        loading={busy === task.id}
-                        onClick={() => setTaskStatus(task, "DONE")}
-                      >
-                        Sign off
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        icon="eye"
-                        className="ml-auto"
-                        onClick={() => setSelectedTaskId(task.id)}
-                      >
-                        View
-                      </Button>
-                    )}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon="edit"
+                      className="ml-auto"
+                      onClick={() => setEditingTask(task)}
+                    >
+                      Edit
+                    </Button>
                   </div>
                 </li>
               );
@@ -446,11 +391,22 @@ export function TaskConsole({
           busy={busy === selectedTask.id}
           today={today}
           onClose={() => setSelectedTaskId(null)}
-          onSetStatus={setTaskStatus}
+          onEdit={() => {
+            setEditingTask(selectedTask);
+            setSelectedTaskId(null);
+          }}
           onDelete={() => {
             setDeleting(selectedTask);
             setSelectedTaskId(null);
           }}
+        />
+      ) : null}
+
+      {editingTask ? (
+        <EditTaskDialog
+          task={editingTask}
+          students={students}
+          onClose={() => setEditingTask(null)}
         />
       ) : null}
 
@@ -481,17 +437,21 @@ function AdminTaskDetailModal({
   busy,
   today,
   onClose,
-  onSetStatus,
+  onEdit,
   onDelete,
 }: {
   task: ConsoleTaskRow;
   busy: boolean;
   today: string;
   onClose: () => void;
-  onSetStatus: (task: ConsoleTaskRow, next: TaskStatus) => void;
+  onEdit: () => void;
   onDelete: () => void;
 }) {
-  const overdue = task.status !== "DONE" && task.dueDate && task.dueDate < today;
+  const overdue = Boolean(
+    task.dueDate &&
+      task.dueDate < today &&
+      (!task.worklogSubmittedAt || task.worklogSubmittedAt > task.dueDate)
+  );
 
   return (
     <Modal
@@ -514,31 +474,16 @@ function AdminTaskDetailModal({
           <Button variant="secondary" onClick={onClose} disabled={busy}>
             Close
           </Button>
-          {task.status !== "DONE" ? (
-            <Button
-              variant="success"
-              icon="check"
-              loading={busy}
-              onClick={() => onSetStatus(task, "DONE")}
-            >
-              Sign off
-            </Button>
-          ) : (
-            <Button
-              variant="secondary"
-              loading={busy}
-              onClick={() => onSetStatus(task, "IN_PROGRESS")}
-            >
-              Reopen task
-            </Button>
-          )}
+          <Button variant="primary" icon="edit" onClick={onEdit} disabled={busy}>
+            Edit task
+          </Button>
         </>
       }
     >
       <div className="flex flex-col gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-1.5 mb-2">
-            <StatusBadge status={task.status} />
+            {overdue ? <StatusBadge status="OVERDUE" /> : null}
             <StatusBadge status={task.priority} />
           </div>
           <h3 className="text-[16px] sm:text-[17px] font-bold leading-snug whitespace-pre-wrap break-words" style={{ color: "var(--text-strong)" }}>
@@ -982,6 +927,148 @@ function AssignDialog({
             </div>
           </div>
         )}
+      </div>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function EditTaskDialog({
+  task,
+  students,
+  onClose,
+}: {
+  task: ConsoleTaskRow;
+  students: Candidate[];
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const toast = useToast();
+
+  const [form, setForm] = useState({
+    title: task.title,
+    description: task.description,
+    assigneeId: task.assignee?.id ?? "",
+    priority: task.priority,
+    dueDate: task.dueDate ?? "",
+    points: task.points,
+  });
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    if (form.title.trim().length < 4) {
+      toast.warning("Title is too short", "Use at least 4 characters.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const response = await fetch("/api/tasks", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: task.id,
+          action: "edit",
+          title: form.title.trim(),
+          description: form.description.trim(),
+          assigneeId: form.assigneeId || null,
+          priority: form.priority,
+          dueDate: form.dueDate || null,
+          points: Number(form.points) || 0,
+        }),
+      });
+      const payload = await response.json();
+      if (!payload.ok) {
+        toast.error("Could not update task", payload.error);
+        return;
+      }
+      toast.success("Task updated");
+      onClose();
+      router.refresh();
+    } catch {
+      toast.error("Network problem");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="md"
+      title="Edit assigned task"
+      description="Update the task title, description, assignee, priority, deadline, or points."
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button loading={saving} onClick={save}>
+            Save changes
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3.5">
+        <Field label="Title" required>
+          <Input
+            value={form.title}
+            onChange={(e) => setForm({ ...form, title: e.target.value })}
+            placeholder="Task title"
+          />
+        </Field>
+        <Field label="Description">
+          <Textarea
+            rows={4}
+            value={form.description}
+            onChange={(e) => setForm({ ...form, description: e.target.value })}
+            placeholder="Instructions, scope, or acceptance criteria…"
+          />
+        </Field>
+        <Field label="Assigned student">
+          <Select
+            value={form.assigneeId}
+            onChange={(e) => setForm({ ...form, assigneeId: e.target.value })}
+          >
+            <option value="">Unassigned</option>
+            {students.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.rollNo} · {shortYear(s.year)})
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Priority">
+            <Select
+              value={form.priority}
+              onChange={(e) => setForm({ ...form, priority: e.target.value })}
+            >
+              {TASK_PRIORITY.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Due date">
+            <Input
+              type="date"
+              value={form.dueDate}
+              onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+            />
+          </Field>
+          <Field label="Points">
+            <Input
+              type="number"
+              min={0}
+              max={200}
+              value={form.points}
+              onChange={(e) => setForm({ ...form, points: Number(e.target.value) })}
+            />
+          </Field>
+        </div>
       </div>
     </Modal>
   );

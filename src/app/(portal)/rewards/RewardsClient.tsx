@@ -110,6 +110,12 @@ const CATEGORY_META: Record<
     icon: "calendar",
     tone: "red",
   },
+  TASK: {
+    label: "Task Overdue",
+    shortLabel: "Task",
+    icon: "target",
+    tone: "red",
+  },
   MANUAL: {
     label: "Manual Adjust",
     shortLabel: "Manual",
@@ -312,7 +318,7 @@ export function RewardsClient({
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
           {(
-            ["CHECKIN", "LINKEDIN", "WORKLOG", "EXTENSION", "LEAVE", "MANUAL"] as RewardCategory[]
+            ["CHECKIN", "LINKEDIN", "WORKLOG", "EXTENSION", "LEAVE", "TASK", "MANUAL"] as RewardCategory[]
           ).map((cat) => {
             const meta = CATEGORY_META[cat];
             const catData = summary.breakdown[cat] || {

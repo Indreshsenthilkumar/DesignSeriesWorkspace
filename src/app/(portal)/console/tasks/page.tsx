@@ -35,6 +35,11 @@ export default async function ConsoleTasksPage() {
           orderBy: { createdAt: "asc" },
           select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
         },
+        worklogs: {
+          orderBy: { date: "asc" },
+          take: 1,
+          select: { date: true },
+        },
       },
     }),
     prisma.user.findMany({
@@ -57,22 +62,27 @@ export default async function ConsoleTasksPage() {
     assignee: task.assignee,
     authorName: task.author.name,
     attachments: task.attachments,
+    worklogSubmittedAt: task.worklogs[0]?.date ?? null,
   }));
 
   const candidates: Candidate[] = students;
 
-  const open = rows.filter((t) => t.status !== "DONE").length;
-  const awaitingSignOff = rows.filter((t) => t.status === "SUBMITTED").length;
-  const blocked = rows.filter((t) => t.status === "BLOCKED").length;
-  const overdue = rows.filter(
-    (t) => t.status === "OVERDUE" || (t.status !== "DONE" && t.status !== "SUBMITTED" && Boolean(t.dueDate && t.dueDate < today))
-  ).length;
+  const isOverdueRow = (t: ConsoleTaskRow) =>
+    Boolean(
+      t.dueDate &&
+        t.dueDate < today &&
+        (!t.worklogSubmittedAt || t.worklogSubmittedAt > t.dueDate)
+    );
+
+  const overdue = rows.filter(isOverdueRow).length;
+  const worklogLinked = rows.filter((t) => Boolean(t.worklogSubmittedAt)).length;
+  const upcoming = rows.filter((t) => Boolean(t.dueDate && t.dueDate >= today && !t.worklogSubmittedAt)).length;
 
   return (
     <div>
       <PageHeader
         title="Task assignment"
-        description="Give a student sprint work, or broadcast the same task across a whole domain or year, and review submissions."
+        description="Assign sprint work to a student or cohort, edit deadlines, and track overdue tasks."
         actions={
           <LinkButton href="/api/export?table=tasks" variant="secondary" icon="download" size="sm">
             Export CSV
@@ -81,22 +91,10 @@ export default async function ConsoleTasksPage() {
       />
 
       <StatGrid>
-        <StatTile label="Open" value={open} icon="target" tone="blue" caption="Not yet signed off" />
-        <StatTile
-          label="Awaiting sign-off"
-          value={awaitingSignOff}
-          icon="clock"
-          tone={awaitingSignOff > 0 ? "amber" : "green"}
-          caption={awaitingSignOff > 0 ? "Students submitted these" : "Nothing waiting"}
-        />
-        <StatTile
-          label="Blocked"
-          value={blocked}
-          icon="alert"
-          tone={blocked > 0 ? "red" : "slate"}
-          caption={blocked > 0 ? "Students flagged a blocker" : "None"}
-        />
-        <StatTile label="Overdue" value={overdue} icon="calendar" tone={overdue > 0 ? "red" : "green"} caption="Past the due date" />
+        <StatTile label="Total Assigned" value={rows.length} icon="target" tone="blue" caption="All assigned tasks" />
+        <StatTile label="Overdue" value={overdue} icon="calendar" tone={overdue > 0 ? "red" : "green"} caption="Missed deadline without worklog" />
+        <StatTile label="Worklog Linked" value={worklogLinked} icon="clipboard" tone="green" caption="Linked to a student worklog" />
+        <StatTile label="Upcoming" value={upcoming} icon="clock" tone="amber" caption="Due today or later" />
       </StatGrid>
 
       <TaskConsole

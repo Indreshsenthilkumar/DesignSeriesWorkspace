@@ -136,6 +136,7 @@ const CATEGORY_META: Record<
   WORKLOG: { label: "Daily Worklog", icon: "clipboard", tone: "amber" },
   EXTENSION: { label: "Extension Used", icon: "clock", tone: "red" },
   LEAVE: { label: "Excess Leave", icon: "calendar", tone: "red" },
+  TASK: { label: "Task Overdue", icon: "target", tone: "red" },
   MANUAL: { label: "Manual Adjust", icon: "award", tone: "slate" },
 };
 
@@ -1449,6 +1450,8 @@ export function AdminRewardsClient({
                             ? "Worklog Ext."
                             : r.code === "WORKLOG_EXTENSION_EXPIRED"
                             ? "Unused Ext."
+                            : r.code === "TASK_OVERDUE"
+                            ? "Task Overdue"
                             : "Checkout Ext."}
                         </TH>
                       ))}

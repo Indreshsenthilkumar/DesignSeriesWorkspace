@@ -32,6 +32,7 @@ export type RewardCategory =
   | "WORKLOG"
   | "EXTENSION"
   | "LEAVE"
+  | "TASK"
   | "MANUAL";
 
 export const CORE_REWARD_RULES = {
@@ -88,6 +89,15 @@ export const CORE_REWARD_RULES = {
     defaultPoints: DEFAULT_EXCESS_LEAVE_DEDUCTION,
     defaultGracePeriodDays: DEFAULT_MONTHLY_FREE_LEAVE_ALLOWANCE,
   },
+  TASK_OVERDUE: {
+    code: "TASK_OVERDUE",
+    name: "Task Overdue (Worklog Not Linked by Deadline)",
+    category: "TASK" as RewardCategory,
+    description:
+      "Deducted when an assigned task's due date passes without a linked worklog submitted on or before the deadline. Not reverted if submitted after the deadline.",
+    defaultPoints: DEFAULT_REWARD_DEDUCTION,
+    defaultGracePeriodDays: 0,
+  },
 } as const;
 
 export type CoreRuleCode = keyof typeof CORE_REWARD_RULES;
@@ -99,6 +109,7 @@ const CORE_CODE_LIST: CoreRuleCode[] = [
   "WORKLOG_EXTENSION_USED",
   "WORKLOG_EXTENSION_EXPIRED",
   "EXCESS_LEAVE_DEDUCTION",
+  "TASK_OVERDUE",
 ];
 
 export type YearRuleOverride = {
@@ -353,6 +364,13 @@ type EvaluationUser = {
   worklogs: Array<{
     id: string;
     date: string;
+    taskId?: string | null;
+    createdAt: Date;
+  }>;
+  tasksAssigned?: Array<{
+    id: string;
+    title: string;
+    dueDate: string | null;
     createdAt: Date;
   }>;
   extensions: Array<{
@@ -405,6 +423,7 @@ export function evaluateUserCompliance(
     WORKLOG: { additions: 0, deductions: 0, net: 0, count: 0 },
     EXTENSION: { additions: 0, deductions: 0, net: 0, count: 0 },
     LEAVE: { additions: 0, deductions: 0, net: 0, count: 0 },
+    TASK: { additions: 0, deductions: 0, net: 0, count: 0 },
     MANUAL: { additions: 0, deductions: 0, net: 0, count: 0 },
   };
 
@@ -780,6 +799,56 @@ export function evaluateUserCompliance(
         weekSun = addDays(weekSun, 7);
       }
     }
+
+    // Evaluate overdue assigned tasks where no worklog was linked on or before dueDate.
+    // Once the deadline passes without a linked worklog, the deduction is never reverted
+    // even if a worklog is linked to the task after the deadline.
+    const taskOverdueRule = ruleMap.get("TASK_OVERDUE");
+    if (
+      taskOverdueRule &&
+      taskOverdueRule.isEnabled &&
+      taskOverdueRule.points > 0 &&
+      user.tasksAssigned &&
+      user.tasksAssigned.length > 0
+    ) {
+      const earliestWorklogDateByTask = new Map<string, string>();
+      for (const wl of user.worklogs) {
+        if (!wl.taskId) continue;
+        const existing = earliestWorklogDateByTask.get(wl.taskId);
+        if (!existing || wl.date < existing) {
+          earliestWorklogDateByTask.set(wl.taskId, wl.date);
+        }
+      }
+
+      for (const task of user.tasksAssigned) {
+        if (!task.dueDate) continue;
+        if (task.dueDate < windowStart || task.dueDate > windowEnd) continue;
+        if (task.dueDate >= today) continue;
+
+        const linkedDate = earliestWorklogDateByTask.get(task.id);
+        const submittedWithinDeadline = Boolean(linkedDate && linkedDate <= task.dueDate);
+        if (!submittedWithinDeadline) {
+          candidates.push({
+            ruleId: taskOverdueRule.id || undefined,
+            ruleCode: "TASK_OVERDUE",
+            category: "TASK",
+            type: "DEDUCTION",
+            points: -taskOverdueRule.points,
+            entityType: "Task",
+            entityId: `task_overdue_${task.id}`,
+            reason: `Task overdue (${task.title}): no worklog linked by due date ${task.dueDate}`,
+            meta: JSON.stringify({
+              taskId: task.id,
+              title: task.title,
+              dueDate: task.dueDate,
+              linkedWorklogDate: linkedDate ?? null,
+            }),
+            sortMs: dateToSortMs(task.dueDate, 23),
+            createdAt: new Date(dateToSortMs(task.dueDate, 23)),
+          });
+        }
+      }
+    }
   }
 
   // Include Manual Adjustments
@@ -914,6 +983,10 @@ export async function calculateUserRewardScore(
         checkInRecords: true,
         leaveRequests: { where: { status: "APPROVED" } },
         worklogs: true,
+        tasksAssigned: {
+          where: { dueDate: { not: null } },
+          select: { id: true, title: true, dueDate: true, createdAt: true },
+        },
         extensions: { where: { status: "APPROVED" } },
         linkedinPosts: true,
         rewardTransactions: { where: { isManual: true } },
@@ -1058,6 +1131,10 @@ export async function recalculateAllRewardScores(_actorId?: string) {
         checkInRecords: true,
         leaveRequests: { where: { status: "APPROVED" } },
         worklogs: true,
+        tasksAssigned: {
+          where: { dueDate: { not: null } },
+          select: { id: true, title: true, dueDate: true, createdAt: true },
+        },
         extensions: { where: { status: "APPROVED" } },
         linkedinPosts: true,
         rewardTransactions: { where: { isManual: true } },
@@ -1464,6 +1541,7 @@ export async function getUserRewardSummary(
     WORKLOG: { additions: 0, deductions: 0, net: 0, count: 0 },
     EXTENSION: { additions: 0, deductions: 0, net: 0, count: 0 },
     LEAVE: { additions: 0, deductions: 0, net: 0, count: 0 },
+    TASK: { additions: 0, deductions: 0, net: 0, count: 0 },
     MANUAL: { additions: 0, deductions: 0, net: 0, count: 0 },
   };
 
