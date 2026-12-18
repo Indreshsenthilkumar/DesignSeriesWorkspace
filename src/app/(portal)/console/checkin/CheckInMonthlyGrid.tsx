@@ -166,11 +166,17 @@ export function CheckInMonthlyGrid({
 
   const leavesByKey = useMemo(() => {
     const map = new Map<string, CheckInGridLeave>();
+    if (allMonthDays.length === 0) return map;
+    const firstDay = allMonthDays[0];
+    const lastDay = allMonthDays[allMonthDays.length - 1];
     for (const lv of leaves) {
-      for (const day of allMonthDays) {
-        if (day >= lv.fromDate && day <= lv.toDate) {
-          map.set(`${lv.userId}::${day}`, lv);
-        }
+      const start = lv.fromDate > firstDay ? lv.fromDate : firstDay;
+      const end = lv.toDate < lastDay ? lv.toDate : lastDay;
+      if (start > end) continue;
+      const startIdx = Number(start.slice(8, 10)) - 1;
+      const endIdx = Number(end.slice(8, 10)) - 1;
+      for (let i = startIdx; i <= endIdx; i++) {
+        map.set(`${lv.userId}::${allMonthDays[i]}`, lv);
       }
     }
     return map;
