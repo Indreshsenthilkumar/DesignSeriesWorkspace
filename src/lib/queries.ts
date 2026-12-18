@@ -65,9 +65,9 @@ const getVisibleNotificationsCached = cache(
     const user = { id: userId, year, domain, role };
 
     const notifications = candidates
-      .map((n) => ({ ...n, createdAt: new Date(n.createdAt) }))
       .filter((n) => doesUserMatchTargets(user, parseAudienceTargets(n)))
-      .slice(0, 60);
+      .slice(0, 60)
+      .map((n) => ({ ...n, createdAt: new Date(n.createdAt) }));
 
     const readIds = await getUserReadNotificationIds(
       userId,
