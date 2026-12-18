@@ -660,8 +660,13 @@ export async function cohortAttendance(
     trackedDays,
     students: users.map((user) => {
       const days = byUser.get(user.id) ?? new Map<string, { hours: Set<number>; reason: string; status: string }>();
-      const logged = [...days.values()].reduce((sum, entry) => sum + entry.hours.size, 0);
-      const fullDays = [...days.values()].filter((entry) => entry.hours.size >= ATTENDANCE_HOURS.length).length;
+      let logged = 0;
+      let fullDays = 0;
+      for (const entry of days.values()) {
+        const size = entry.hours.size;
+        logged += size;
+        if (size >= ATTENDANCE_HOURS.length) fullDays += 1;
+      }
       return {
         ...user,
         hours: logged,
