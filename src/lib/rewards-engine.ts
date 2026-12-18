@@ -1,6 +1,6 @@
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { getLeavesCoveringDate } from "@/lib/attendance-leave";
+import { getLeaveMinutesOnDay, parseDateTimeBoundary } from "@/lib/attendance-leave";
 import {
   CHECKIN_REWARD_CUTOFF_MINUTES,
   DEFAULT_EXCESS_LEAVE_DEDUCTION,
@@ -453,9 +453,33 @@ export function evaluateUserCompliance(
   const isHolidayOrSunday = (dayKey: string) =>
     isSunday(dayKey) || holidayDateSet.has(dayKey);
 
+  // Precompute covered leave dates in [windowStart..windowEnd] once: O(L + coveredDays) instead of O(D * L)
+  const approvedLeaveDateSet = new Set<string>();
+  if (windowStart <= windowEnd) {
+    for (const leave of user.leaveRequests) {
+      const from = parseDateTimeBoundary(leave.fromDate, false);
+      const to = parseDateTimeBoundary(leave.toDate, true);
+      if (!from || !to) continue;
+      const startDay = from.day > windowStart ? from.day : windowStart;
+      const endDay = to.day < windowEnd ? to.day : windowEnd;
+      if (startDay > endDay) continue;
+
+      let day = startDay;
+      let guard = 0;
+      while (day <= endDay && guard < 1500) {
+        guard++;
+        if (day !== from.day && day !== to.day) {
+          approvedLeaveDateSet.add(day);
+        } else if (getLeaveMinutesOnDay(day, leave) !== null) {
+          approvedLeaveDateSet.add(day);
+        }
+        day = addDays(day, 1);
+      }
+    }
+  }
+
   // Considers ALL approved leave types (Leave, Sick Leave, Emergency Leave, OD, GP, etc.)
-  const hasApprovedLeaveOnDate = (dayKey: string) =>
-    getLeavesCoveringDate(dayKey, user.leaveRequests).length > 0;
+  const hasApprovedLeaveOnDate = (dayKey: string) => approvedLeaveDateSet.has(dayKey);
 
   // Index check-ins, worklogs, and approved extensions by type
   const checkInByDate = new Map(user.checkInRecords.map((c) => [c.date, c]));
