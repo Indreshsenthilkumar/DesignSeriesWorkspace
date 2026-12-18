@@ -5,7 +5,7 @@ export type ScheduledHolidayScopeInput = {
   targetUserIds?: string | null;
 };
 
-const EMPTY_TARGET_LIST: string[] = [];
+const EMPTY_TARGET_LIST = Object.freeze([] as string[]) as string[];
 const parsedTargetListCache = new Map<string, string[]>();
 const MAX_TARGET_LIST_CACHE_SIZE = 500;
 
@@ -37,8 +37,9 @@ export function parseHolidayTargetList(raw?: string | null): string[] {
   if (parsedTargetListCache.size >= MAX_TARGET_LIST_CACHE_SIZE) {
     parsedTargetListCache.clear();
   }
-  parsedTargetListCache.set(trimmed, result);
-  return result;
+  const frozen = Object.freeze(result) as string[];
+  parsedTargetListCache.set(trimmed, frozen);
+  return frozen;
 }
 
 /**

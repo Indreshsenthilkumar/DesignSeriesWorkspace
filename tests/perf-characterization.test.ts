@@ -5,6 +5,7 @@ import { ATTENDANCE_HOURS } from "../src/lib/constants";
 import { doesHolidayApplyToUser, parseHolidayTargetList } from "../src/lib/holidays";
 import { doesUserMatchTargets, parseAudienceTargets } from "../src/lib/notifications";
 import { CORE_REWARD_RULES, evaluateUserCompliance, type PolicyWithRules } from "../src/lib/rewards-engine";
+import { evaluateUserCompliance as evaluateUserComplianceBaseline } from "./helpers/rewards-engine-baseline";
 
 function makePolicy(startDate: string, endDate: string | null = null): PolicyWithRules {
   return {
@@ -323,5 +324,99 @@ describe("Batch C Characterization: Dynamic import equivalence (#7 & QR lazy-loa
     const QRCode = (await import("qrcode")).default ?? (await import("qrcode"));
     const url = await QRCode.toDataURL("https://ds.kreateup.in/checkin?qr=123456", { width: 120, margin: 1 });
     assert.ok(url.startsWith("data:image/png;base64,"));
+  });
+});
+
+describe("Pre-Merge Verification: Frozen holiday cache & 220-user differential test", () => {
+  it("freezes parseHolidayTargetList returned arrays so any mutation fails loudly", () => {
+    const empty = parseHolidayTargetList(null);
+    const cached = parseHolidayTargetList('["2024 - 2028", "2025 - 2029"]');
+    assert.ok(Object.isFrozen(empty));
+    assert.ok(Object.isFrozen(cached));
+    assert.throws(() => empty.push("2026 - 2030"), TypeError);
+    assert.throws(() => cached.push("2026 - 2030"), TypeError);
+  });
+
+  it("matches baseline (922d151) evaluateUserCompliance deep-equal across 220 seeded users", () => {
+    const policy = makePolicy("2026-09-20", "2026-12-18");
+    const years = ["2023 - 2027", "2024 - 2028", "2025 - 2029", "2026 - 2030"];
+    const domains = ["UIUX", "Full Stack", "AI/ML", "Cloud"];
+    const holidays = [
+      { id: "h-global", title: "Global Holiday", date: "2026-10-02", targetType: "ALL", targetYears: "", targetDomains: "", targetUserIds: "" },
+      { id: "h-year", title: "Year Holiday", date: "2026-10-21", targetType: "YEAR", targetYears: '["2024 - 2028","2026 - 2030"]', targetDomains: "", targetUserIds: "" },
+      { id: "h-domain", title: "Domain Holiday", date: "2026-11-14", targetType: "DOMAIN", targetYears: "", targetDomains: "UIUX, AI/ML", targetUserIds: "" },
+      { id: "h-user", title: "User Holiday", date: "2026-12-03", targetType: "USER", targetYears: "", targetDomains: "", targetUserIds: '["user-0","user-15","user-99"]' },
+    ];
+
+    const nowMs = new Date("2026-12-18T18:00:00+05:30").getTime();
+    const today = "2026-12-18";
+
+    for (let u = 0; u < 220; u++) {
+      const leaveRequests = [];
+      for (let l = 0; l < 6; l++) {
+        const month = l % 2 === 0 ? "10" : "11";
+        const startDay = 1 + ((u + l * 5) % 24);
+        const endDay = Math.min(28, startDay + (l % 4));
+        leaveRequests.push({
+          id: `lv-${u}-${l}`,
+          leaveType: l === 0 ? "OD" : l === 1 ? "Sick Leave" : "Leave",
+          fromDate: `2026-${month}-${String(startDay).padStart(2, "0")}`,
+          toDate: `2026-${month}-${String(endDay).padStart(2, "0")}`,
+          status: l === 4 ? "PENDING" : l === 5 ? "REJECTED" : "APPROVED",
+          reason: "Seeded leave",
+          duration: "1 day",
+        });
+      }
+
+      const linkedinPosts = [];
+      for (let p = 0; p < (u % 12); p++) {
+        const day = 1 + ((u + p * 3) % 27);
+        const month = p % 2 === 0 ? "10" : "11";
+        linkedinPosts.push({
+          id: `post-${u}-${p}`,
+          postedOn: `2026-${month}-${String(day).padStart(2, "0")}`,
+          reviewStatus: p % 5 === 0 ? "FLAGGED" : "VALID",
+        });
+      }
+
+      const user = {
+        id: `user-${u}`,
+        year: years[u % years.length],
+        domain: domains[u % domains.length],
+        rewardPoints: 100,
+        rewardPointsEnabled: true,
+        checkInRecords: [
+          {
+            id: `ci-${u}-1`,
+            date: "2026-12-01",
+            checkInAt: new Date("2026-12-01T09:00:00+05:30"),
+            checkOutAt: u % 3 === 0 ? null : new Date("2026-12-01T16:20:00+05:30"),
+            checkoutOverride: false,
+            checkoutViaExtension: false,
+            rewardPenalty: 0,
+            status: u % 3 === 0 ? "OPEN" : "COMPLETED",
+            hasOpenSession: u % 3 === 0,
+            completedSessionCount: u % 3 === 0 ? 0 : 1,
+          },
+        ],
+        leaveRequests,
+        worklogs: [{ id: `wl-${u}-1`, date: "2026-12-01", createdAt: new Date("2026-12-01T19:00:00+05:30") }],
+        extensions: [
+          {
+            id: `ext-${u}-1`,
+            type: "WORKLOG",
+            date: "2026-12-02",
+            status: u % 2 === 0 ? "APPROVED" : "PENDING",
+            createdAt: new Date("2026-12-02T22:00:00+05:30"),
+          },
+        ],
+        linkedinPosts,
+        rewardTransactions: [],
+      };
+
+      const oldOut = evaluateUserComplianceBaseline(user, policy, holidays, today, nowMs);
+      const newOut = evaluateUserCompliance(user, policy, holidays, today, nowMs);
+      assert.deepEqual(newOut, oldOut, `Mismatch for user-${u}`);
+    }
   });
 });
