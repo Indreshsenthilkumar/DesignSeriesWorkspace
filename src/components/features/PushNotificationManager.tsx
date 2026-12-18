@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
@@ -49,48 +51,274 @@ export async function deactivateCurrentDevicePush(): Promise<void> {
 }
 
 /**
- * Invisible global manager mounted in AppShell:
+ * Shared browser PushManager subscription + backend sync helper.
+ */
+async function subscribeBrowserToPush(
+  vapidPublicKey: string,
+  ensurePreferenceEnabled = false
+): Promise<{ ok: true } | { ok: false; reason: "denied" | "incomplete" | "error"; message?: string }> {
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") {
+    return { ok: false, reason: "denied" };
+  }
+
+  const reg = await navigator.serviceWorker.register("/sw.js", {
+    updateViaCache: "none",
+  });
+  await navigator.serviceWorker.ready;
+  const existing = await reg.pushManager.getSubscription();
+  const sub =
+    existing ??
+    (await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+    }));
+
+  const json = sub.toJSON();
+  if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+    return { ok: false, reason: "incomplete" };
+  }
+
+  const res = await fetch("/api/push/subscribe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      endpoint: json.endpoint,
+      keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+    }),
+  });
+  const payload = await res.json();
+  if (!payload.ok) {
+    return { ok: false, reason: "error", message: payload.error };
+  }
+
+  if (ensurePreferenceEnabled) {
+    await fetch("/api/push/preferences", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ announcementPushEnabled: true }),
+    }).catch(() => {});
+  }
+
+  return { ok: true };
+}
+
+/**
+ * Global manager mounted in AppShell:
  * - Registers `/sw.js` for all authenticated portal users.
- * - If permission is already granted and this browser already has an active
- *   PushSubscription, re-syncs its endpoint to the current authenticated user
- *   (protecting against account switches on the same device).
+ * - Syncs an existing granted subscription to the current user on account switch.
+ * - On the Home page (`/dashboard`), shows a clean Allow Notifications prompt
+ *   on every opening until the user enables push on this device.
  */
 export function PushNotificationManager({ userId }: { userId: string }) {
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (!("serviceWorker" in navigator)) return;
+  const pathname = usePathname();
+  const toast = useToast();
+  const isHomePage = pathname === "/dashboard";
 
-    let cancelled = false;
-    navigator.serviceWorker
-      .register("/sw.js", { updateViaCache: "none" })
-      .then(async (reg) => {
-        if (cancelled) return;
-        if (!("Notification" in window) || Notification.permission !== "granted") return;
-        if (!("PushManager" in window) || !reg.pushManager) return;
+  const [promptOpen, setPromptOpen] = useState(false);
+  const [dismissedForVisit, setDismissedForVisit] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [promptState, setPromptState] = useState<{
+    mode: "allow" | "denied" | "ios";
+    vapidPublicKey: string | null;
+  }>({ mode: "allow", vapidPublicKey: null });
 
-        const existing = await reg.pushManager.getSubscription();
-        if (!existing || cancelled) return;
+  const evaluateHomePrompt = useCallback(async () => {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
 
+    const ua = window.navigator.userAgent.toLowerCase();
+    const isIos = /iphone|ipad|ipod/.test(ua);
+    const isStandalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    const isIosNonStandalone = isIos && !isStandalone;
+
+    const supported =
+      "PushManager" in window &&
+      "Notification" in window &&
+      !isIosNonStandalone;
+
+    let reg: ServiceWorkerRegistration | null = null;
+    try {
+      reg = await navigator.serviceWorker.register("/sw.js", {
+        updateViaCache: "none",
+      });
+    } catch {
+      reg = null;
+    }
+
+    // Re-sync existing granted subscription on login / account switch
+    let hasDeviceSub = false;
+    if (
+      reg &&
+      "Notification" in window &&
+      Notification.permission === "granted" &&
+      "PushManager" in window &&
+      reg.pushManager
+    ) {
+      const existing = await reg.pushManager.getSubscription().catch(() => null);
+      if (existing) {
+        hasDeviceSub = true;
         const json = existing.toJSON();
-        if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) return;
+        if (json.endpoint && json.keys?.p256dh && json.keys?.auth) {
+          await fetch("/api/push/subscribe", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              endpoint: json.endpoint,
+              keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+            }),
+          }).catch(() => {});
+        }
+      }
+    }
 
-        await fetch("/api/push/subscribe", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            endpoint: json.endpoint,
-            keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
-          }),
-        }).catch(() => {});
-      })
-      .catch(() => {});
+    if (!isHomePage || dismissedForVisit) {
+      setPromptOpen(false);
+      return;
+    }
 
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
+    // Already allowed & subscribed on this device -> never show popup
+    if (supported && Notification.permission === "granted" && hasDeviceSub) {
+      setPromptOpen(false);
+      return;
+    }
 
-  return null;
+    if (isIosNonStandalone) {
+      setPromptState({ mode: "ios", vapidPublicKey: null });
+      setPromptOpen(true);
+      return;
+    }
+
+    if (!supported) {
+      setPromptOpen(false);
+      return;
+    }
+
+    if (Notification.permission === "denied") {
+      setPromptState({ mode: "denied", vapidPublicKey: null });
+      setPromptOpen(true);
+      return;
+    }
+
+    // Fetch server VAPID config before prompting
+    try {
+      const res = await fetch("/api/push/status", { cache: "no-store" });
+      const payload = await res.json();
+      if (payload?.ok && payload.data?.configured && payload.data?.vapidPublicKey) {
+        setPromptState({ mode: "allow", vapidPublicKey: payload.data.vapidPublicKey });
+        setPromptOpen(true);
+      }
+    } catch {
+      // ignore network error
+    }
+  }, [isHomePage, dismissedForVisit]);
+
+  useEffect(() => {
+    void evaluateHomePrompt();
+  }, [userId, evaluateHomePrompt]);
+
+  const handleClose = () => {
+    setDismissedForVisit(true);
+    setPromptOpen(false);
+  };
+
+  const handleAllow = async () => {
+    if (!promptState.vapidPublicKey) return;
+    setBusy(true);
+    try {
+      const result = await subscribeBrowserToPush(promptState.vapidPublicKey, true);
+      if (result.ok) {
+        setPromptOpen(false);
+        toast.success("Notifications enabled", "You will receive alerts for new announcements.");
+      } else if (result.reason === "denied") {
+        setPromptState({ mode: "denied", vapidPublicKey: null });
+      } else if (result.reason === "incomplete") {
+        toast.error("Subscription error", "Browser returned an incomplete push subscription.");
+      } else {
+        toast.error("Could not save subscription", result.message);
+      }
+    } catch {
+      toast.error("Could not enable notifications", "Check browser permissions and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!promptOpen) return null;
+
+  return (
+    <Modal
+      open={promptOpen}
+      onClose={handleClose}
+      size="sm"
+      title={
+        promptState.mode === "ios"
+          ? "Enable iPhone Alerts"
+          : promptState.mode === "denied"
+            ? "Notifications Blocked"
+            : "Allow Notifications"
+      }
+      footer={
+        promptState.mode === "allow" ? (
+          <>
+            <Button variant="ghost" onClick={handleClose} disabled={busy}>
+              Not now
+            </Button>
+            <Button variant="primary" icon="bell" loading={busy} onClick={handleAllow}>
+              Allow Notifications
+            </Button>
+          </>
+        ) : promptState.mode === "denied" ? (
+          <>
+            <Button variant="ghost" onClick={handleClose}>
+              Not now
+            </Button>
+            <Button variant="primary" onClick={() => void evaluateHomePrompt()}>
+              Check again
+            </Button>
+          </>
+        ) : (
+          <Button variant="primary" onClick={handleClose}>
+            Got it
+          </Button>
+        )
+      }
+    >
+      <div className="flex items-start gap-3">
+        <span
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-xl"
+          style={{
+            background:
+              promptState.mode === "denied"
+                ? "var(--color-brand-red-bg, rgba(234,67,53,0.12))"
+                : "var(--accent-soft)",
+            color:
+              promptState.mode === "denied"
+                ? "var(--color-brand-red)"
+                : "var(--accent)",
+          }}
+        >
+          <Icon name="bell" className="h-5 w-5" />
+        </span>
+        <div className="min-w-0">
+          {promptState.mode === "allow" ? (
+            <p className="text-[13px] leading-relaxed" style={{ color: "var(--text-default)" }}>
+              Stay updated with instant mobile &amp; desktop alerts whenever a new DesignSeries announcement is posted.
+            </p>
+          ) : promptState.mode === "ios" ? (
+            <p className="text-[13px] leading-relaxed" style={{ color: "var(--text-default)" }}>
+              On iPhone/iPad (iOS 16.4+), tap <strong>Share → Add to Home Screen</strong> and open DesignSeries from your Home Screen to allow notifications.
+            </p>
+          ) : (
+            <p className="text-[13px] leading-relaxed" style={{ color: "var(--text-default)" }}>
+              Notifications are blocked for this site. Open your browser site settings, set <strong>Notifications</strong> to <strong>Allow</strong>, then tap Check again.
+            </p>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
 }
 
 type PushStatusState = {
@@ -184,57 +412,23 @@ export function AnnouncementPushControls() {
 
     setBusy(true);
     try {
-      const perm = await Notification.requestPermission();
-      if (perm !== "granted") {
+      const result = await subscribeBrowserToPush(
+        state.vapidPublicKey,
+        !state.announcementPushEnabled
+      );
+      if (result.ok) {
+        toast.success("Announcement alerts enabled", "You will receive push notifications for new announcements.");
         await refreshStatus();
-        if (perm === "denied") {
+      } else if (result.reason === "denied") {
+        await refreshStatus();
+        if (Notification.permission === "denied") {
           toast.warning("Notifications blocked", "Enable notifications in your browser settings.");
         }
-        return;
-      }
-
-      const reg = await navigator.serviceWorker.register("/sw.js", {
-        updateViaCache: "none",
-      });
-      await navigator.serviceWorker.ready;
-      const existing = await reg.pushManager.getSubscription();
-      const sub =
-        existing ??
-        (await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(state.vapidPublicKey),
-        }));
-
-      const json = sub.toJSON();
-      if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+      } else if (result.reason === "incomplete") {
         toast.error("Subscription error", "Browser returned an incomplete push subscription.");
-        return;
+      } else {
+        toast.error("Could not save subscription", result.message);
       }
-
-      const res = await fetch("/api/push/subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          endpoint: json.endpoint,
-          keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
-        }),
-      });
-      const payload = await res.json();
-      if (!payload.ok) {
-        toast.error("Could not save subscription", payload.error);
-        return;
-      }
-
-      if (!state.announcementPushEnabled) {
-        await fetch("/api/push/preferences", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ announcementPushEnabled: true }),
-        });
-      }
-
-      toast.success("Announcement alerts enabled", "You will receive push notifications for new announcements.");
-      await refreshStatus();
     } catch {
       toast.error("Could not enable notifications", "Check browser permissions and try again.");
     } finally {
