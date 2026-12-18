@@ -1,7 +1,6 @@
 "use client";
 
 import { useRef, useState } from "react";
-import * as XLSX from "xlsx";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -55,8 +54,9 @@ export function BulkImportUsersModal({
     setFileName(file.name);
     const reader = new FileReader();
 
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       try {
+        const XLSX = await import("xlsx");
         const data = new Uint8Array(event.target?.result as ArrayBuffer);
         const workbook = XLSX.read(data, { type: "array" });
         const firstSheetName = workbook.SheetNames[0];
@@ -82,7 +82,7 @@ export function BulkImportUsersModal({
     reader.readAsArrayBuffer(file);
   };
 
-  const handlePasteParse = () => {
+  const handlePasteParse = async () => {
     setErrorMsg(null);
     if (!pasteText.trim()) {
       setErrorMsg("Please paste spreadsheet rows including the header row first.");
@@ -90,6 +90,7 @@ export function BulkImportUsersModal({
     }
 
     try {
+      const XLSX = await import("xlsx");
       const workbook = XLSX.read(pasteText, { type: "string" });
       const firstSheetName = workbook.SheetNames[0];
       const worksheet = workbook.Sheets[firstSheetName];
@@ -111,7 +112,8 @@ export function BulkImportUsersModal({
     }
   };
 
-  const handleDownloadTemplate = (format: "xlsx" | "csv") => {
+  const handleDownloadTemplate = async (format: "xlsx" | "csv") => {
+    const XLSX = await import("xlsx");
     const sampleRows = buildBulkImportSampleRows();
     const worksheet = XLSX.utils.json_to_sheet(sampleRows);
     const workbook = XLSX.utils.book_new();

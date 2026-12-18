@@ -1,9 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import * as XLSX from "xlsx";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
 
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
@@ -143,6 +140,7 @@ export function ExportAttendanceModal({
 
       if (format === "excel") {
         // Format as Excel (.xlsx)
+        const XLSX = await import("xlsx");
         const sheetData = [headers, ...rowsData];
         const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
         
@@ -161,6 +159,10 @@ export function ExportAttendanceModal({
         XLSX.writeFile(workbook, `${filenameBase}.xlsx`);
       } else if (format === "pdf") {
         // Format as PDF (.pdf)
+        const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+          import("jspdf"),
+          import("jspdf-autotable"),
+        ]);
         const doc = new jsPDF({
           orientation: orderedCols.length > 6 ? "landscape" : "portrait",
           unit: "pt",

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useRef } from "react";
-import * as XLSX from "xlsx";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -159,8 +158,9 @@ export function BulkImportAttendanceModal({
     setFileName(file.name);
     const reader = new FileReader();
 
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
       try {
+        const XLSX = await import("xlsx");
         const data = evt.target?.result;
         const workbook = XLSX.read(data, { type: "binary", cellDates: true });
         const firstSheetName = workbook.SheetNames[0];
@@ -298,7 +298,7 @@ export function BulkImportAttendanceModal({
   };
 
   // Download Sample Template matching user's sheet exactly
-  const handleDownloadTemplate = () => {
+  const handleDownloadTemplate = async () => {
     const sampleData = [
       {
         "Date": "2026-10-09",
@@ -347,6 +347,7 @@ export function BulkImportAttendanceModal({
       },
     ];
 
+    const XLSX = await import("xlsx");
     const ws = XLSX.utils.json_to_sheet(sampleData);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Missed OTP Attendance");

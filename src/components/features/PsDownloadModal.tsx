@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import * as XLSX from "xlsx";
 
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Select } from "@/components/ui/Field";
@@ -128,6 +127,7 @@ export function PsDownloadModal({
           : `ps-attendance-${activeFrom}-to-${activeTo}`;
 
       if (fileFormat === "excel") {
+        const XLSX = await import("xlsx");
         const sheet = XLSX.utils.aoa_to_sheet([headers, ...rowsData]);
         sheet["!cols"] = [{ wch: 36 }, { wch: 12 }, { wch: 14 }];
         const wb = XLSX.utils.book_new();
