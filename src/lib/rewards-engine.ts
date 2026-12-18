@@ -718,6 +718,13 @@ export function evaluateUserCompliance(
 
     // 2. Weekly LinkedIn Target Missed Rule (Sun–Sat completed weeks overlapping window)
     if (linkedinRule && linkedinRule.isEnabled && linkedinRule.points > 0) {
+      const postCountByWeekSun = new Map<string, number>();
+      for (const p of user.linkedinPosts) {
+        if (p.reviewStatus === "FLAGGED") continue;
+        const wkSun = startOfSundayWeek(p.postedOn);
+        postCountByWeekSun.set(wkSun, (postCountByWeekSun.get(wkSun) ?? 0) + 1);
+      }
+
       let weekSun = startOfSundayWeek(windowStart);
       let weekGuard = 0;
 
@@ -744,14 +751,9 @@ export function evaluateUserCompliance(
           }
 
           if (hasActiveWorkingDay) {
-            const weekPosts = user.linkedinPosts.filter(
-              (p) =>
-                p.postedOn >= weekSun &&
-                p.postedOn <= weekSat &&
-                p.reviewStatus !== "FLAGGED"
-            );
+            const submittedCount = postCountByWeekSun.get(weekSun) ?? 0;
 
-            if (weekPosts.length < WEEKLY_LINKEDIN_TARGET) {
+            if (submittedCount < WEEKLY_LINKEDIN_TARGET) {
               const pts = roundRewardScore(linkedinRule.points);
               candidates.push({
                 ruleId: linkedinRule.id,
@@ -761,11 +763,11 @@ export function evaluateUserCompliance(
                 points: -Math.abs(pts),
                 entityType: "LinkedinPost",
                 entityId: `linkedin_week_${weekSun}`,
-                reason: `Weekly LinkedIn target missed for ${weekSun} to ${weekSat} (${weekPosts.length}/${WEEKLY_LINKEDIN_TARGET} submitted)`,
+                reason: `Weekly LinkedIn target missed for ${weekSun} to ${weekSat} (${submittedCount}/${WEEKLY_LINKEDIN_TARGET} submitted)`,
                 meta: JSON.stringify({
                   weekSunday: weekSun,
                   weekSaturday: weekSat,
-                  submittedCount: weekPosts.length,
+                  submittedCount,
                   target: WEEKLY_LINKEDIN_TARGET,
                 }),
                 sortMs: dateToSortMs(weekSat, 23),
