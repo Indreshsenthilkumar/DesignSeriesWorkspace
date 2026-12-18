@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
-import { LogoLockup, LogoMark } from "@/components/brand/Logo";
+import { LogoLockup } from "@/components/brand/Logo";
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/Icon";
@@ -21,7 +22,11 @@ import { FlipkartMobileNavBar } from "./FlipkartMobileNavBar";
 import { GmailMobileSearch } from "./GmailMobileSearch";
 import { SupportNotificationListener } from "@/components/features/SupportNotificationListener";
 import { SupportFloatingWidget } from "@/components/features/SupportFloatingWidget";
-import { QuickQrFloatingWidget } from "@/components/features/QuickQrFloatingWidget";
+
+const QuickQrFloatingWidget = dynamic(
+  () => import("@/components/features/QuickQrFloatingWidget").then((m) => m.QuickQrFloatingWidget),
+  { ssr: false }
+);
 
 export type ShellUser = {
   id: string;

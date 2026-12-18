@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import QRCode from "qrcode";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -115,11 +114,15 @@ export function QuickQrFloatingWidget({
     }
     let cancelled = false;
     const url = `${window.location.origin}/checkin?qr=${encodeURIComponent(displayCode)}`;
-    QRCode.toDataURL(url, {
-      width: 280,
-      margin: 2,
-      color: { dark: "#0f172a", light: "#ffffff" },
-    })
+    import("qrcode")
+      .then((mod) => {
+        const QRCode = mod.default ?? mod;
+        return QRCode.toDataURL(url, {
+          width: 280,
+          margin: 2,
+          color: { dark: "#0f172a", light: "#ffffff" },
+        });
+      })
       .then((dataUrl) => {
         if (!cancelled) setQrSvgUrl(dataUrl);
       })
