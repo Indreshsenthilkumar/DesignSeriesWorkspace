@@ -5,15 +5,23 @@ export type ScheduledHolidayScopeInput = {
   targetUserIds?: string | null;
 };
 
+const EMPTY_TARGET_LIST: string[] = [];
+const parsedTargetListCache = new Map<string, string[]>();
+const MAX_TARGET_LIST_CACHE_SIZE = 500;
+
 export function parseHolidayTargetList(raw?: string | null): string[] {
-  if (!raw) return [];
+  if (!raw) return EMPTY_TARGET_LIST;
   const trimmed = raw.trim();
-  if (!trimmed) return [];
+  if (!trimmed) return EMPTY_TARGET_LIST;
+  const cached = parsedTargetListCache.get(trimmed);
+  if (cached) return cached;
+
+  let result: string[] | null = null;
   if (trimmed.startsWith("[")) {
     try {
       const parsed = JSON.parse(trimmed);
       if (Array.isArray(parsed)) {
-        return Array.from(
+        result = Array.from(
           new Set(parsed.map((v) => String(v).trim()).filter(Boolean))
         );
       }
@@ -21,9 +29,16 @@ export function parseHolidayTargetList(raw?: string | null): string[] {
       /* fallback to comma split */
     }
   }
-  return Array.from(
-    new Set(trimmed.split(",").map((s) => s.trim()).filter(Boolean))
-  );
+  if (!result) {
+    result = Array.from(
+      new Set(trimmed.split(",").map((s) => s.trim()).filter(Boolean))
+    );
+  }
+  if (parsedTargetListCache.size >= MAX_TARGET_LIST_CACHE_SIZE) {
+    parsedTargetListCache.clear();
+  }
+  parsedTargetListCache.set(trimmed, result);
+  return result;
 }
 
 /**
