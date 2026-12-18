@@ -22,6 +22,10 @@ import { FlipkartMobileNavBar } from "./FlipkartMobileNavBar";
 import { GmailMobileSearch } from "./GmailMobileSearch";
 import { SupportNotificationListener } from "@/components/features/SupportNotificationListener";
 import { SupportFloatingWidget } from "@/components/features/SupportFloatingWidget";
+import {
+  PushNotificationManager,
+  deactivateCurrentDevicePush,
+} from "@/components/features/PushNotificationManager";
 
 const QuickQrFloatingWidget = dynamic(
   () => import("@/components/features/QuickQrFloatingWidget").then((m) => m.QuickQrFloatingWidget),
@@ -166,6 +170,7 @@ export function AppShell({
       </div>
 
       <SupportNotificationListener userRole={user.role} hasOpenTickets={hasOpenSupportTickets} />
+      <PushNotificationManager userId={user.id} />
 
       {["STUDENT", "STUDENT_ADMIN", "MENTOR"].includes(user.role) &&
       isPortalModuleEnabled(user.portalNavDisabled, "/support") ? (
@@ -342,6 +347,7 @@ function UserMenu({ user }: { user: ShellUser }) {
   const signOut = async () => {
     setSigningOut(true);
     try {
+      await deactivateCurrentDevicePush();
       await fetch("/api/auth/logout", { method: "POST" });
       router.push("/login");
       router.refresh();
@@ -548,6 +554,7 @@ function MobileDrawer({
   const handleSignOut = async () => {
     setSigningOut(true);
     try {
+      await deactivateCurrentDevicePush();
       await fetch("/api/auth/logout", { method: "POST" });
       router.push("/login");
       router.refresh();

@@ -1,4 +1,5 @@
 import { revalidateTag } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
@@ -12,6 +13,11 @@ import {
   type NotificationAudienceTargets,
 } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
+import {
+  recoverPendingAnnouncementPushes,
+  seedAnnouncementPushOutbox,
+  sendAnnouncementPush,
+} from "@/lib/push";
 import { visibleNotifications } from "@/lib/queries";
 
 const targetsSchema = z
@@ -199,6 +205,22 @@ export const POST = handler(async (request: Request) => {
   });
 
   revalidateTag("notifications", { expire: 0 });
+
+  const preseededSubscriptions = await seedAnnouncementPushOutbox({
+    announcementId: notification.id,
+    targets,
+  });
+
+  after(async () => {
+    await sendAnnouncementPush({
+      announcementId: notification.id,
+      title: notification.title,
+      targets,
+      preseededSubscriptions,
+    }).catch(() => {});
+    await recoverPendingAnnouncementPushes({ limitAnnouncements: 5 }).catch(() => {});
+  });
+
   return ok(notification, 201);
 });
 

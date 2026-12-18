@@ -47,9 +47,10 @@ model User {
   rewardPointsEnabled  Boolean            @default(true)
   rewardDirty          Boolean            @default(false)
   rewardVersion        Int                @default(0)
-  rewardSyncedVersion  Int                @default(0)
-  avatarSeed           Int                @default(0)
-  createdAt            DateTime           @default(now())
+  rewardSyncedVersion     Int                @default(0)
+  avatarSeed              Int                @default(0)
+  announcementPushEnabled Boolean            @default(true)
+  createdAt               DateTime           @default(now())
   updatedAt            DateTime           @updatedAt
   reviewedPasses       ActivityPass[]     @relation("PassReviewer")
   passes               ActivityPass[]     @relation("PassOwner")
@@ -84,6 +85,7 @@ model User {
   checkInSessions         CheckInSession[]   @relation("CheckInSessionOwner")
   correctedCheckInSessions CheckInSession[]  @relation("CheckInSessionCorrector")
   createdCheckInQrs       CheckInQrSession[] @relation("CheckInQrCreator")
+  pushSubscriptions       PushSubscription[]
 
   @@index([role])
   @@index([year])
@@ -223,6 +225,7 @@ model Notification {
   author          User                     @relation("NotificationAuthor", fields: [authorId], references: [id], onDelete: Cascade)
   reads           NotificationRead[]
   attachments     NotificationAttachment[]
+  pushDeliveries  AnnouncementPushDelivery[]
 
   @@index([createdAt])
 }
@@ -733,5 +736,43 @@ model DataExportJob {
 
   @@index([userId, createdAt])
   @@index([expiresAt])
+}
+
+model PushSubscription {
+  id                         String                     @id @default(cuid())
+  userId                     String
+  endpoint                   String                     @unique
+  p256dh                     String
+  auth                       String
+  userAgent                  String                     @default("")
+  isActive                   Boolean                    @default(true)
+  lastSuccessfulDeliveryAt   DateTime?
+  createdAt                  DateTime                   @default(now())
+  updatedAt                  DateTime                   @updatedAt
+  user                       User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries                 AnnouncementPushDelivery[]
+
+  @@index([userId, isActive])
+  @@index([isActive])
+}
+
+model AnnouncementPushDelivery {
+  id             String           @id @default(cuid())
+  announcementId String
+  userId         String
+  subscriptionId String
+  status         String           @default("PENDING")
+  attemptCount   Int              @default(0)
+  lastAttemptAt  DateTime?
+  sentAt         DateTime?
+  errorCategory  String           @default("")
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  announcement   Notification     @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  subscription   PushSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([announcementId, subscriptionId])
+  @@index([announcementId, status])
+  @@index([userId])
 }
 
