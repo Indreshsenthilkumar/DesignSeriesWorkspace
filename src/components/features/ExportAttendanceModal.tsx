@@ -4,7 +4,6 @@ import { useState } from "react";
 
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-import { Icon } from "@/components/ui/Icon";
 import { Field, Input } from "@/components/ui/Field";
 import { useToast } from "@/components/ui/Toast";
 import { toCsv } from "@/lib/utils";
@@ -236,7 +235,7 @@ export function ExportAttendanceModal({
         `Downloaded ${records.length} records in ${format.toUpperCase()} format.`
       );
       onClose();
-    } catch (err) {
+    } catch {
       toast.error("Export failed", "An unexpected error occurred during export generation.");
     } finally {
       setExporting(false);
