@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import { ATTENDANCE_HOURS } from "../src/lib/constants";
 import { doesHolidayApplyToUser, parseHolidayTargetList } from "../src/lib/holidays";
+import { doesUserMatchTargets, parseAudienceTargets } from "../src/lib/notifications";
 import { CORE_REWARD_RULES, evaluateUserCompliance, type PolicyWithRules } from "../src/lib/rewards-engine";
 
 function makePolicy(startDate: string, endDate: string | null = null): PolicyWithRules {
@@ -232,5 +233,95 @@ describe("Batch A Characterization: cohortAttendance single-pass equivalence (#5
 
     assert.equal(logged, legacyLogged);
     assert.equal(fullDays, legacyFullDays);
+  });
+});
+
+describe("Batch B Characterization: Notification filtering (#4) & leavesByKey clamping (#6)", () => {
+  it("filter-before-slice-before-map produces identical notifications as map-filter-slice (#4)", () => {
+    const user = { id: "u1", year: "2024 - 2028", domain: "UIUX", role: "STUDENT" };
+    const candidates = Array.from({ length: 80 }, (_, i) => ({
+      id: `n-${i}`,
+      title: `Notice ${i}`,
+      audience: i % 3 === 0 ? "EVERY_STUDENT" : i % 3 === 1 ? "YEAR" : "STAFF",
+      audienceValue: i % 3 === 1 ? "2024 - 2028" : "",
+      audienceTargets: null,
+      createdAt: new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString(),
+    }));
+
+    const legacy = candidates
+      .map((n) => ({ ...n, createdAt: new Date(n.createdAt) }))
+      .filter((n) => doesUserMatchTargets(user, parseAudienceTargets(n)))
+      .slice(0, 60);
+
+    const optimized = candidates
+      .filter((n) => doesUserMatchTargets(user, parseAudienceTargets(n)))
+      .slice(0, 60)
+      .map((n) => ({ ...n, createdAt: new Date(n.createdAt) }));
+
+    assert.deepEqual(optimized, legacy);
+    assert.equal(optimized.length, 60);
+  });
+
+  it("clamped leavesByKey matches full-month scan across boundaries and overlapping leaves (#6)", () => {
+    const allMonthDays = Array.from({ length: 31 }, (_, i) => `2026-12-${String(i + 1).padStart(2, "0")}`);
+    const leaves = [
+      { id: "lv-outside", userId: "u1", leaveType: "Leave", fromDate: "2026-11-01", toDate: "2026-11-10", status: "APPROVED" },
+      { id: "lv-cross-start", userId: "u1", leaveType: "OD", fromDate: "2026-11-28", toDate: "2026-12-03", status: "APPROVED" },
+      { id: "lv-overlap-1", userId: "u1", leaveType: "Leave", fromDate: "2026-12-05", toDate: "2026-12-08", status: "PENDING" },
+      { id: "lv-overlap-2", userId: "u1", leaveType: "Sick Leave", fromDate: "2026-12-07", toDate: "2026-12-10", status: "APPROVED" },
+      { id: "lv-last-day", userId: "u2", leaveType: "Leave", fromDate: "2026-12-31", toDate: "2027-01-02", status: "REJECTED" },
+    ];
+
+    const legacyMap = new Map<string, (typeof leaves)[number]>();
+    for (const lv of leaves) {
+      for (const day of allMonthDays) {
+        if (day >= lv.fromDate && day <= lv.toDate) {
+          legacyMap.set(`${lv.userId}::${day}`, lv);
+        }
+      }
+    }
+
+    const optimizedMap = new Map<string, (typeof leaves)[number]>();
+    const firstDay = allMonthDays[0];
+    const lastDay = allMonthDays[allMonthDays.length - 1];
+    for (const lv of leaves) {
+      const start = lv.fromDate > firstDay ? lv.fromDate : firstDay;
+      const end = lv.toDate < lastDay ? lv.toDate : lastDay;
+      if (start > end) continue;
+      const startIdx = Number(start.slice(8, 10)) - 1;
+      const endIdx = Number(end.slice(8, 10)) - 1;
+      for (let i = startIdx; i <= endIdx; i++) {
+        optimizedMap.set(`${lv.userId}::${allMonthDays[i]}`, lv);
+      }
+    }
+
+    assert.deepEqual(Array.from(optimizedMap.entries()), Array.from(legacyMap.entries()));
+  });
+});
+
+describe("Batch C Characterization: Dynamic import equivalence (#7 & QR lazy-load)", () => {
+  it("dynamic import('xlsx') produces identical worksheet cells as static import", async () => {
+    const XLSX = await import("xlsx");
+    const ws = XLSX.utils.aoa_to_sheet([
+      ["Roll", "Name", "Hours"],
+      ["7376242AD114", "AKASH R", 6],
+    ]);
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws);
+    assert.deepEqual(rows, [{ Roll: "7376242AD114", Name: "AKASH R", Hours: 6 }]);
+  });
+
+  it("dynamic import('jspdf') and import('jspdf-autotable') expose constructor and autoTable", async () => {
+    const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+      import("jspdf"),
+      import("jspdf-autotable"),
+    ]);
+    assert.equal(typeof jsPDF, "function");
+    assert.equal(typeof autoTable, "function");
+  });
+
+  it("dynamic import('qrcode') generates a valid PNG data URL", async () => {
+    const QRCode = (await import("qrcode")).default ?? (await import("qrcode"));
+    const url = await QRCode.toDataURL("https://ds.kreateup.in/checkin?qr=123456", { width: 120, margin: 1 });
+    assert.ok(url.startsWith("data:image/png;base64,"));
   });
 });
