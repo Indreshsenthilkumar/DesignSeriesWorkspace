@@ -62,7 +62,7 @@ export function PushNotificationManager({ userId }: { userId: string }) {
 
     let cancelled = false;
     navigator.serviceWorker
-      .register("/sw.js")
+      .register("/sw.js", { updateViaCache: "none" })
       .then(async (reg) => {
         if (cancelled) return;
         if (!("Notification" in window) || Notification.permission !== "granted") return;
@@ -193,7 +193,9 @@ export function AnnouncementPushControls() {
         return;
       }
 
-      const reg = await navigator.serviceWorker.register("/sw.js");
+      const reg = await navigator.serviceWorker.register("/sw.js", {
+        updateViaCache: "none",
+      });
       await navigator.serviceWorker.ready;
       const existing = await reg.pushManager.getSubscription();
       const sub =

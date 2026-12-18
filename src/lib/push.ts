@@ -46,6 +46,7 @@ function getConfiguredWebPushSender(): PushSender | null {
   return (sub, payload) =>
     webpush.sendNotification(sub, payload, {
       TTL: 86400,
+      urgency: "high",
       timeout: DEFAULT_PUSH_TIMEOUT_MS,
     });
 }

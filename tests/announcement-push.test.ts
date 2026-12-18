@@ -766,4 +766,18 @@ describe("Announcement-Only Web Push: Scheduled Cron Recovery (/api/cron/push-re
     assert.equal(vercelCfg.crons[0].path, "/api/cron/push-recovery");
     assert.equal(vercelCfg.crons[0].schedule, "0 3 * * *");
   });
+
+  it("configures high-priority Web Push urgency and updateViaCache: 'none' SW registration", () => {
+    const pushSrc = readFileSync(join(process.cwd(), "src/lib/push.ts"), "utf8");
+    assert.ok(pushSrc.includes('urgency: "high"'));
+    assert.ok(pushSrc.includes("TTL: 86400"));
+    assert.ok(pushSrc.includes("timeout: DEFAULT_PUSH_TIMEOUT_MS"));
+
+    const mgrSrc = readFileSync(
+      join(process.cwd(), "src/components/features/PushNotificationManager.tsx"),
+      "utf8"
+    );
+    const regMatches = mgrSrc.match(/updateViaCache:\s*"none"/g) ?? [];
+    assert.equal(regMatches.length, 2);
+  });
 });
