@@ -11,6 +11,11 @@ const createMessageSchema = z.object({
   isInternalNote: z.boolean().default(false),
 });
 
+const updateMessageSchema = z.object({
+  messageId: z.string().trim().min(1, "Message ID is required"),
+  message: z.string().trim().min(1, "Message cannot be empty").max(4000),
+});
+
 export const POST = handler(async (request: Request, { params }: { params: Promise<{ id: string }> }) => {
   const user = await requireApiUser();
   const { id: ticketId } = await params;
@@ -113,4 +118,46 @@ export const POST = handler(async (request: Request, { params }: { params: Promi
   }
 
   return ok({ message });
+});
+
+export const PATCH = handler(async (request: Request, { params }: { params: Promise<{ id: string }> }) => {
+  const user = await requireApiUser();
+  const { id: ticketId } = await params;
+  const body = await request.json();
+  const data = updateMessageSchema.parse(body);
+
+  const isStaff = isAdminLike(user) || user.role === "MENTOR" || user.role === "ADMIN" || user.role === "SUPER_ADMIN" || user.role === "STUDENT_ADMIN";
+  if (!isStaff) {
+    return fail("Unauthorized", 403);
+  }
+
+  const ticket = await prisma.supportTicket.findUnique({
+    where: { id: ticketId },
+    select: { id: true, userId: true },
+  });
+  if (!ticket) {
+    return fail("Support ticket not found", 404);
+  }
+  if (ticket.userId === user.id) {
+    return fail("Unauthorized", 403);
+  }
+
+  const existing = await prisma.ticketMessage.findFirst({
+    where: { id: data.messageId, ticketId },
+    select: { id: true, senderId: true },
+  });
+  if (!existing) {
+    return fail("Message not found", 404);
+  }
+  if (existing.senderId === ticket.userId) {
+    return fail("Only staff messages can be edited", 403);
+  }
+
+  // Update text silently without marking isEdited so no edited badge/indicator is exposed to students.
+  const updated = await prisma.ticketMessage.update({
+    where: { id: existing.id },
+    data: { message: data.message },
+  });
+
+  return ok({ message: updated });
 });

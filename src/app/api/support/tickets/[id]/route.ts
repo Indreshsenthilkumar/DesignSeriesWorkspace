@@ -267,3 +267,32 @@ export const PATCH = handler(async (request: Request, { params }: { params: Prom
 
   return ok({ ticket: updated });
 });
+
+export const DELETE = handler(async (_request: Request, { params }: { params: Promise<{ id: string }> }) => {
+  const user = await requireApiUser();
+  const { id } = await params;
+
+  const isStaff = isAdminLike(user) || user.role === "MENTOR" || user.role === "ADMIN" || user.role === "SUPER_ADMIN" || user.role === "STUDENT_ADMIN";
+  if (!isStaff) {
+    return fail("Unauthorized", 403);
+  }
+
+  const ticket = await prisma.supportTicket.findUnique({
+    where: { id },
+    select: { id: true, userId: true },
+  });
+  if (!ticket) {
+    return fail("Support ticket not found", 404);
+  }
+
+  // Prevent a STUDENT_ADMIN/MENTOR from deleting their own ticket via staff endpoint if they aren't full admin
+  if (ticket.userId === user.id && !isAdminLike(user) && user.role !== "ADMIN" && user.role !== "SUPER_ADMIN") {
+    return fail("Unauthorized", 403);
+  }
+
+  await prisma.supportTicket.delete({
+    where: { id },
+  });
+
+  return ok({ deleted: true, id });
+});

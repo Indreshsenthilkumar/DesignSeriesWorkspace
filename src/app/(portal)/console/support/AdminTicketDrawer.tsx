@@ -9,7 +9,6 @@ import { Icon } from "@/components/ui/Icon";
 import { useToast } from "@/components/ui/Toast";
 import { formatDay, relativeTime } from "@/lib/dates";
 import {
-  CANNED_RESPONSES,
   getCategoryMeta,
   MODULES_CONFIG,
   PRIORITY_CONFIG,
@@ -99,9 +98,13 @@ export function AdminTicketDrawer({
     !ticket.messages || ticket.messages.length === 0
   );
   const [messageText, setMessageText] = useState("");
-  const [isInternalNote, setIsInternalNote] = useState(false);
   const [sendingMessage, setSendingMessage] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletingTicket, setDeletingTicket] = useState(false);
 
   const [status, setStatus] = useState<TicketStatus>(ticket.status as TicketStatus);
   const [priority, setPriority] = useState<TicketPriority>(ticket.priority as TicketPriority);
@@ -161,7 +164,7 @@ export function AdminTicketDrawer({
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeTicket.messages]);
 
-  // Send reply or internal note
+  // Send public reply to student
   const handleSendMessage = async () => {
     if (!messageText.trim() || sendingMessage) return;
     setSendingMessage(true);
@@ -172,7 +175,7 @@ export function AdminTicketDrawer({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: messageText.trim(),
-          isInternalNote,
+          isInternalNote: false,
         }),
       });
 
@@ -183,16 +186,71 @@ export function AdminTicketDrawer({
       }
 
       setMessageText("");
-      toast.success(
-        isInternalNote ? "Internal Note Saved" : "Reply Sent to Student",
-        isInternalNote ? "Visible only to staff." : "Student has been notified."
-      );
+      toast.success("Reply Sent to Student", "Student has been notified.");
       await fetchFullTicket();
       onUpdated();
     } catch {
       toast.error("Network error");
     } finally {
       setSendingMessage(false);
+    }
+  };
+
+  // Silently edit a staff message without exposing any edited indicator to the student
+  const handleSaveEditMessage = async (messageId: string) => {
+    const trimmed = editingText.trim();
+    if (!trimmed || savingEdit) return;
+    setSavingEdit(true);
+
+    try {
+      const res = await fetch(`/api/support/tickets/${ticket.id}/messages`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messageId,
+          message: trimmed,
+        }),
+      });
+
+      const data = await res.json();
+      if (!data.ok) {
+        toast.error("Failed to edit message", data.error);
+        return;
+      }
+
+      setEditingMessageId(null);
+      setEditingText("");
+      toast.success("Message Updated");
+      await fetchFullTicket();
+    } catch {
+      toast.error("Network error");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  // Delete ticket permanently
+  const handleDeleteTicket = async () => {
+    if (deletingTicket) return;
+    setDeletingTicket(true);
+
+    try {
+      const res = await fetch(`/api/support/tickets/${ticket.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        toast.error("Failed to delete ticket", data.error);
+        return;
+      }
+
+      toast.success("Ticket Deleted");
+      onUpdated();
+      onClose();
+    } catch {
+      toast.error("Network error");
+    } finally {
+      setDeletingTicket(false);
     }
   };
 
@@ -250,6 +308,36 @@ export function AdminTicketDrawer({
                 Mark as Resolved
               </Button>
             ) : null}
+            {confirmDelete ? (
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="danger"
+                  icon="trash"
+                  loading={deletingTicket}
+                  onClick={handleDeleteTicket}
+                >
+                  Confirm Delete
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={deletingTicket}
+                  onClick={() => setConfirmDelete(false)}
+                >
+                  Cancel
+                </Button>
+              </div>
+            ) : (
+              <Button
+                size="sm"
+                variant="danger"
+                icon="trash"
+                onClick={() => setConfirmDelete(true)}
+              >
+                Delete Ticket
+              </Button>
+            )}
           </div>
           <Button variant="secondary" onClick={onClose}>
             Close
@@ -302,17 +390,13 @@ export function AdminTicketDrawer({
             {activeTicket.messages.map((msg) => {
               const isStudentSender = msg.senderId === activeTicket.userId;
               const isStaffMsg = !isStudentSender;
-              const isInternal = msg.isInternalNote;
+              const isEditingThis = editingMessageId === msg.id;
 
               return (
                 <div
                   key={msg.id}
                   className={`flex flex-col w-full min-w-0 ${
-                    isInternal
-                      ? "items-center"
-                      : isStaffMsg
-                      ? "items-end"
-                      : "items-start"
+                    isStaffMsg ? "items-end" : "items-start"
                   }`}
                 >
                   <div className="flex items-center gap-1.5 pb-1 text-[11px]" style={{ color: "var(--text-faint)" }}>
@@ -321,34 +405,74 @@ export function AdminTicketDrawer({
                     </span>
                     <span>·</span>
                     <span>{relativeTime(msg.createdAt)}</span>
-                    {isStaffMsg && !isInternal ? (
+                    {isStaffMsg ? (
                       <span className="rounded bg-blue-100 px-1 text-[9.5px] font-bold text-blue-800">
                         Staff
                       </span>
                     ) : null}
-                    {isInternal ? (
-                      <span className="rounded bg-amber-100 px-1.5 py-0.2 text-[9.5px] font-bold uppercase text-amber-800">
-                        🔒 Internal Note
-                      </span>
+                    {isStaffMsg && !isEditingThis ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingMessageId(msg.id);
+                          setEditingText(msg.message);
+                        }}
+                        className="ml-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
+                        title="Edit message"
+                      >
+                        Edit
+                      </button>
                     ) : null}
                   </div>
 
                   <div
                     style={{ wordBreak: "break-word", overflowWrap: "anywhere" }}
                     className={`max-w-[85%] min-w-0 break-words break-all rounded-[16px] px-3.5 py-2.5 text-[13px] leading-relaxed shadow-xs ${
-                      isInternal
-                        ? "w-full border border-amber-300 bg-amber-50 text-amber-950"
-                        : isStaffMsg
+                      isStaffMsg
                         ? "rounded-tr-xs bg-[#DCF8C6] dark:bg-[#005C4B] border border-[#BDE5A7] dark:border-transparent text-[#111827] dark:text-[#E9EDEF]"
                         : "rounded-tl-xs border border-gray-200 dark:border-gray-700 bg-white dark:bg-[#202C33] text-[#111827] dark:text-[#E9EDEF]"
                     }`}
                   >
-                    <p
-                      style={{ wordBreak: "break-word", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}
-                      className="font-normal break-words break-all min-w-0 text-[#111827] dark:text-[#E9EDEF]"
-                    >
-                      {msg.message}
-                    </p>
+                    {isEditingThis ? (
+                      <div className="flex flex-col gap-2 min-w-[220px]">
+                        <textarea
+                          value={editingText}
+                          onChange={(e) => setEditingText(e.target.value)}
+                          rows={3}
+                          className="w-full rounded-[8px] border bg-white p-2 text-[12.5px] text-slate-900 focus:outline-none focus:ring-2"
+                          style={{ borderColor: "var(--line-default)" }}
+                        />
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={savingEdit}
+                            onClick={() => {
+                              setEditingMessageId(null);
+                              setEditingText("");
+                            }}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            loading={savingEdit}
+                            disabled={!editingText.trim()}
+                            onClick={() => handleSaveEditMessage(msg.id)}
+                          >
+                            Save
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p
+                        style={{ wordBreak: "break-word", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}
+                        className="font-normal break-words break-all min-w-0 text-[#111827] dark:text-[#E9EDEF]"
+                      >
+                        {msg.message}
+                      </p>
+                    )}
                   </div>
                 </div>
               );
@@ -356,49 +480,8 @@ export function AdminTicketDrawer({
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Reply Box with Public vs Internal Note Toggle */}
+          {/* Reply Box */}
           <div className="flex flex-col gap-2 rounded-[12px] border p-3" style={{ borderColor: "var(--line-soft)", background: "var(--surface-raised)" }}>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-0.5 text-[12px]">
-                <button
-                  type="button"
-                  onClick={() => setIsInternalNote(false)}
-                  className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-                    !isInternalNote ? "bg-white text-blue-700 shadow-sm" : "text-slate-600"
-                  }`}
-                >
-                  Reply to Student
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsInternalNote(true)}
-                  className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-                    isInternalNote ? "bg-amber-100 text-amber-900 shadow-sm" : "text-slate-600"
-                  }`}
-                >
-                  🔒 Private Internal Note
-                </button>
-              </div>
-
-              {/* Quick Canned responses dropdown */}
-              <select
-                onChange={(e) => {
-                  if (e.target.value) {
-                    setMessageText((prev) => (prev ? `${prev}\n${e.target.value}` : e.target.value));
-                    e.target.value = "";
-                  }
-                }}
-                className="rounded-md border bg-transparent px-2 py-1 text-[11px] text-[var(--text-muted)] focus:outline-none"
-              >
-                <option value="">Insert Template…</option>
-                {CANNED_RESPONSES.map((r, i) => (
-                  <option key={i} value={r.text}>
-                    {r.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-
             <textarea
               value={messageText}
               onChange={(e) => setMessageText(e.target.value)}
@@ -410,31 +493,25 @@ export function AdminTicketDrawer({
                   }
                 }
               }}
-              placeholder={
-                isInternalNote
-                  ? "Write private internal note visible ONLY to administrators and mentors… (Press Enter to send, Shift+Enter for newline)"
-                  : "Type your public reply to the student… (Press Enter to send, Shift+Enter for newline)"
-              }
+              placeholder="Type your public reply to the student… (Press Enter to send, Shift+Enter for newline)"
               rows={3}
-              className={`w-full rounded-[8px] border p-2.5 text-[12.8px] focus:outline-none focus:ring-2 ${
-                isInternalNote ? "border-amber-300 bg-amber-50/50" : "bg-white"
-              }`}
-              style={{ borderColor: isInternalNote ? undefined : "var(--line-default)" }}
+              className="w-full rounded-[8px] border bg-white p-2.5 text-[12.8px] focus:outline-none focus:ring-2"
+              style={{ borderColor: "var(--line-default)" }}
             />
 
             <div className="flex items-center justify-between">
               <span className="text-[11px]" style={{ color: "var(--text-faint)" }}>
-                {isInternalNote ? "Hidden from students." : "Student receives in-app notification."}
+                Student receives in-app notification.
               </span>
               <Button
                 size="sm"
-                variant={isInternalNote ? "secondary" : "primary"}
-                icon={isInternalNote ? "lock" : "arrow-right"}
+                variant="primary"
+                icon="arrow-right"
                 loading={sendingMessage}
                 disabled={!messageText.trim()}
                 onClick={handleSendMessage}
               >
-                {isInternalNote ? "Add Note" : "Send Reply"}
+                Send Reply
               </Button>
             </div>
           </div>
