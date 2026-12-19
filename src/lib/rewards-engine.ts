@@ -25,6 +25,7 @@ import {
   roundLeaveDays,
 } from "@/lib/leave-allowance";
 import { WEEKLY_LINKEDIN_TARGET } from "@/lib/linkedin";
+import { sendUserPush } from "@/lib/push";
 
 export type RewardCategory =
   | "CHECKIN"
@@ -962,6 +963,28 @@ export async function syncUserRewardsIfDirty(userId: string, actorId?: string) {
   return calculateUserRewardScore(userId, { persist: true, actorId });
 }
 
+async function notifyTodayRewardDeductions(
+  userId: string,
+  today: string,
+  newDeductions: Array<{ points: number; reason: string }>
+): Promise<void> {
+  if (newDeductions.length === 0) return;
+  const totalAbs = roundRewardScore(
+    newDeductions.reduce((sum, d) => sum + Math.abs(d.points), 0)
+  );
+  const body =
+    newDeductions.length === 1
+      ? `Today your reward points were deducted (${totalAbs}%): ${newDeductions[0].reason}`
+      : `Today your reward points were deducted (-${totalAbs}%) across ${newDeductions.length} items.`;
+  await sendUserPush({
+    userId,
+    title: "Reward Points Deducted",
+    body,
+    tag: `reward-deduction-${userId}-${today}`,
+    url: "/rewards",
+  }).catch(() => {});
+}
+
 /**
  * Evaluates real-time compliance deductions from the 100% baseline within [fromDate, toDate].
  * Uses optimistic monotonic `rewardVersion` + atomic batch `$transaction([...])`
@@ -1008,15 +1031,24 @@ export async function calculateUserRewardScore(
     throw new Error(`User not found: ${userId}`);
   }
 
+  const today = toDayKey();
   const capturedVersion = user.rewardVersion;
   const evaluated = evaluateUserCompliance(
     user,
     policy,
     scheduledHolidays,
-    toDayKey()
+    today
   );
 
   if (evaluated.enabled && options.persist) {
+    const existingNonManuals = await prisma.rewardTransaction.findMany({
+      where: { userId, isManual: false },
+      select: { ruleCode: true, entityId: true },
+    });
+    const existingKeySet = new Set(
+      existingNonManuals.map((t) => `${t.ruleCode}::${t.entityId}`)
+    );
+
     const ops = [];
     ops.push(
       prisma.rewardTransaction.deleteMany({
@@ -1091,6 +1123,14 @@ export async function calculateUserRewardScore(
     );
 
     await prisma.$transaction(ops);
+
+    const newTodayDeductions = nonManuals.filter(
+      (t) =>
+        t.points < 0 &&
+        toDayKey(t.createdAt) === today &&
+        !existingKeySet.has(`${t.ruleCode}::${t.entityId}`)
+    );
+    await notifyTodayRewardDeductions(userId, today, newTodayDeductions);
   } else if (!evaluated.enabled && options.persist && user.rewardDirty) {
     await prisma.user.updateMany({
       where: { id: userId, rewardVersion: capturedVersion },
@@ -1153,6 +1193,13 @@ export async function recalculateAllRewardScores(_actorId?: string) {
   ]);
 
   const today = toDayKey();
+  const existingNonManuals = await prisma.rewardTransaction.findMany({
+    where: { isManual: false },
+    select: { userId: true, ruleCode: true, entityId: true },
+  });
+  const existingBulkKeySet = new Set(
+    existingNonManuals.map((t) => `${t.userId}::${t.ruleCode}::${t.entityId}`)
+  );
   const results: Array<{
     userId: string;
     name: string;
@@ -1270,6 +1317,29 @@ export async function recalculateAllRewardScores(_actorId?: string) {
           data: chunk,
           skipDuplicates: true,
         })
+      )
+    );
+  }
+
+  const newDeductionsByUser = new Map<
+    string,
+    Array<{ points: number; reason: string }>
+  >();
+  for (const row of nonManualInsertRows) {
+    if (
+      row.points < 0 &&
+      toDayKey(row.createdAt) === today &&
+      !existingBulkKeySet.has(`${row.userId}::${row.ruleCode}::${row.entityId}`)
+    ) {
+      const list = newDeductionsByUser.get(row.userId) ?? [];
+      list.push({ points: row.points, reason: row.reason });
+      newDeductionsByUser.set(row.userId, list);
+    }
+  }
+  if (newDeductionsByUser.size > 0) {
+    await Promise.allSettled(
+      Array.from(newDeductionsByUser.entries()).map(([uid, items]) =>
+        notifyTodayRewardDeductions(uid, today, items)
       )
     );
   }

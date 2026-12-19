@@ -1,8 +1,10 @@
+import { after } from "next/server";
 import { z } from "zod";
 import { fail, handler, ok } from "@/lib/api";
 import { requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isAdminLike } from "@/lib/permissions";
+import { sendUserPush } from "@/lib/push";
 
 const createMessageSchema = z.object({
   message: z.string().trim().min(1, "Message cannot be empty").max(4000),
@@ -94,6 +96,21 @@ export const POST = handler(async (request: Request, { params }: { params: Promi
       meta: isInternalNote ? "Internal staff note added" : `Message sent by ${user.name}`,
     },
   });
+
+  // Only notify the ticket owner student when admin/staff sends a public reply.
+  // Never notify admins when students send tickets or messages.
+  if (actingAsStaff && !isInternalNote) {
+    const preview = data.message.trim().slice(0, 120);
+    after(async () => {
+      await sendUserPush({
+        userId: ticket.userId,
+        title: `Support Reply · ${ticket.ticketNumber}`,
+        body: `${user.name}: ${preview}`,
+        tag: `support-reply-${message.id}`,
+        url: `/support?ticket=${encodeURIComponent(ticketId)}`,
+      }).catch(() => {});
+    });
+  }
 
   return ok({ message });
 });

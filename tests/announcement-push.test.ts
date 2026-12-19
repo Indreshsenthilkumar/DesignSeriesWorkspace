@@ -11,6 +11,7 @@ import {
   resolveAnnouncementPushSubscriptions,
   seedAnnouncementPushOutbox,
   sendAnnouncementPush,
+  sendUserPush,
 } from "../src/lib/push";
 
 type MockSub = {
@@ -80,6 +81,14 @@ function createMockDb(users: MockUser[], options?: { failStatusWriteForSubId?: s
 
   const db = {
     user: {
+      findUnique: async (args: { where: { id: string } }) => {
+        const u = users.find((x) => x.id === args.where.id);
+        if (!u) return null;
+        return {
+          ...u,
+          pushSubscriptions: u.pushSubscriptions.filter((s) => s.isActive),
+        };
+      },
       findMany: async (args: {
         where?: {
           systemStatus?: string;
@@ -543,16 +552,37 @@ describe("Announcement-Only Web Push: Strict Module & Security Isolation", () =>
       join(process.cwd(), "src/app/api/push/subscription/route.ts"),
       join(process.cwd(), "src/app/api/push/preferences/route.ts"),
       join(process.cwd(), "src/app/api/cron/push-recovery/route.ts"),
+      join(process.cwd(), "src/app/api/admin/rewards/adjust/route.ts"),
+      join(process.cwd(), "src/lib/rewards-engine.ts"),
+      join(process.cwd(), "src/app/api/support/tickets/[id]/messages/route.ts"),
     ]);
 
     for (const file of [...apiFiles, ...libFiles]) {
       if (allowed.has(file)) continue;
       const src = readFileSync(file, "utf8");
       assert.ok(
-        !src.includes("sendAnnouncementPush") && !src.includes("web-push"),
-        `Non-announcement file must not import or trigger push: ${file}`
+        !src.includes("sendAnnouncementPush") &&
+          !src.includes("sendUserPush") &&
+          !src.includes("web-push"),
+        `Unauthorized file must not import or trigger push: ${file}`
       );
     }
+
+    const ticketsCreateSrc = readFileSync(
+      join(process.cwd(), "src/app/api/support/tickets/route.ts"),
+      "utf8"
+    );
+    assert.ok(
+      !ticketsCreateSrc.includes("sendUserPush") && !ticketsCreateSrc.includes("sendAnnouncementPush"),
+      "Student ticket creation must NOT send push notifications to admins"
+    );
+
+    const msgSrc = readFileSync(
+      join(process.cwd(), "src/app/api/support/tickets/[id]/messages/route.ts"),
+      "utf8"
+    );
+    assert.ok(msgSrc.includes("if (actingAsStaff && !isInternalNote)"));
+    assert.ok(msgSrc.includes("userId: ticket.userId"));
 
     const notifSrc = readFileSync(join(process.cwd(), "src/app/api/notifications/route.ts"), "utf8");
     const matches = notifSrc.match(/sendAnnouncementPush\(/g) ?? [];
@@ -779,5 +809,53 @@ describe("Announcement-Only Web Push: Scheduled Cron Recovery (/api/cron/push-re
     );
     const regMatches = mgrSrc.match(/updateViaCache:\s*"none"/g) ?? [];
     assert.equal(regMatches.length, 2);
+  });
+
+  it("sendUserPush sends reward & support reply pushes ONLY to the targeted active opted-in user", async () => {
+    const users = makeUsers();
+    const { db } = createMockDb(users);
+    const sent: Array<{ endpoint: string; body: string }> = [];
+
+    const res = await sendUserPush(
+      {
+        userId: "u-2",
+        title: "Reward Points Deducted",
+        body: "Today your reward points were deducted (0.15%): Missed Check-In",
+        tag: "reward-deduction-u-2-2026-12-19",
+        url: "/rewards",
+      },
+      {
+        db,
+        sender: async (sub, payload) => {
+          sent.push({ endpoint: sub.endpoint, body: JSON.parse(payload).body });
+        },
+      }
+    );
+
+    assert.equal(res.sent, 1);
+    assert.deepEqual(sent, [
+      {
+        endpoint: "https://push.test/u2",
+        body: "Today your reward points were deducted (0.15%): Missed Check-In",
+      },
+    ]);
+
+    // Opted-out or suspended users receive 0 pushes
+    const optOutRes = await sendUserPush(
+      {
+        userId: "u-opted-out",
+        title: "Support Reply",
+        body: "Mentor replied",
+        tag: "support-1",
+        url: "/support",
+      },
+      {
+        db,
+        sender: async () => {
+          throw new Error("Should not send to opted-out user");
+        },
+      }
+    );
+    assert.equal(optOutRes.sent, 0);
   });
 });

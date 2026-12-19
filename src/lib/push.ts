@@ -551,3 +551,102 @@ export async function executePushRecoveryCron(
     },
   };
 }
+
+/**
+ * Sends a high-priority Web Push notification ONLY to a single specific user's
+ * active, opted-in devices (used for reward point transactions and admin
+ * help-and-support replies). Never throws into the caller.
+ */
+export async function sendUserPush(
+  params: {
+    userId: string;
+    title: string;
+    body: string;
+    tag: string;
+    url: string;
+  },
+  deps?: {
+    sender?: PushSender | null;
+    db?: typeof prisma;
+  }
+): Promise<{ targeted: number; sent: number; failed: number; expired: number }> {
+  const db = deps?.db ?? prisma;
+  const sender = deps?.sender !== undefined ? deps.sender : getConfiguredWebPushSender();
+  if (!sender) {
+    return { targeted: 0, sent: 0, failed: 0, expired: 0 };
+  }
+
+  try {
+    const user = await db.user.findUnique({
+      where: { id: params.userId },
+      select: {
+        id: true,
+        systemStatus: true,
+        announcementPushEnabled: true,
+        pushSubscriptions: {
+          where: { isActive: true },
+          select: { id: true, endpoint: true, p256dh: true, auth: true },
+        },
+      },
+    });
+
+    if (
+      !user ||
+      user.systemStatus !== "ACTIVE" ||
+      !user.announcementPushEnabled ||
+      user.pushSubscriptions.length === 0
+    ) {
+      return { targeted: 0, sent: 0, failed: 0, expired: 0 };
+    }
+
+    const payloadStr = JSON.stringify({
+      title: params.title.trim().slice(0, 100) || "DesignSeries WorkSpace",
+      body: params.body.trim().slice(0, 160),
+      tag: params.tag.trim().slice(0, 80) || "ds-alert",
+      url: params.url.startsWith("/") ? params.url : "/dashboard",
+    } satisfies PushPayload);
+
+    let sent = 0;
+    let failed = 0;
+    let expired = 0;
+    const now = new Date();
+
+    await Promise.allSettled(
+      user.pushSubscriptions.map(async (sub) => {
+        try {
+          await sender(
+            {
+              endpoint: sub.endpoint,
+              keys: { p256dh: sub.p256dh, auth: sub.auth },
+            },
+            payloadStr
+          );
+          sent++;
+          await db.pushSubscription
+            .update({
+              where: { id: sub.id },
+              data: { lastSuccessfulDeliveryAt: now },
+            })
+            .catch(() => {});
+        } catch (err) {
+          const info = classifyPushError(err);
+          if (info.expired) {
+            expired++;
+            await db.pushSubscription
+              .update({
+                where: { id: sub.id },
+                data: { isActive: false },
+              })
+              .catch(() => {});
+          } else {
+            failed++;
+          }
+        }
+      })
+    );
+
+    return { targeted: user.pushSubscriptions.length, sent, failed, expired };
+  } catch {
+    return { targeted: 0, sent: 0, failed: 0, expired: 0 };
+  }
+}

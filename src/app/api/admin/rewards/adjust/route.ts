@@ -1,7 +1,7 @@
+import { after } from "next/server";
 import { z } from "zod";
 import { audit, fail, handler, ok } from "@/lib/api";
-import { formatRewardPercent } from "@/lib/constants";
-import { prisma } from "@/lib/prisma";
+import { sendUserPush } from "@/lib/push";
 import { manuallyAdjustPoints, revokeManualAdjustment } from "@/lib/rewards-engine";
 import { requireRewardAdmin } from "../route";
 
@@ -44,6 +44,20 @@ export const POST = handler(async (request: Request) => {
     reason: cleanReason,
     previousScore: result.previousScore,
     newScore: result.newScore,
+  });
+
+  after(async () => {
+    const absPoints = Math.round(Math.abs(points) * 100) / 100;
+    await sendUserPush({
+      userId,
+      title: points < 0 ? "Reward Points Deducted" : "Reward Points Updated",
+      body:
+        points < 0
+          ? `Today your reward points were deducted (${absPoints}%): ${cleanReason}`
+          : `+${absPoints}% reward points added: ${cleanReason}`,
+      tag: `reward-adjust-${userId}-${Date.now()}`,
+      url: "/rewards",
+    }).catch(() => {});
   });
 
   return ok(result);
