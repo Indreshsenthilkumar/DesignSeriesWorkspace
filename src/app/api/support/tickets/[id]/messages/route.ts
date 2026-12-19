@@ -105,7 +105,7 @@ export const POST = handler(async (request: Request, { params }: { params: Promi
       await sendUserPush({
         userId: ticket.userId,
         title: `Support Reply · ${ticket.ticketNumber}`,
-        body: `${user.name}: ${preview}`,
+        body: preview,
         tag: `support-reply-${message.id}`,
         url: `/support?ticket=${encodeURIComponent(ticketId)}`,
       }).catch(() => {});
