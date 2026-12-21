@@ -4,19 +4,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AttachmentGallery } from "@/components/features/AnnouncementAttachments";
+import { AnnouncementRichEditor } from "@/components/features/AnnouncementRichEditor";
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Field, Input, Select, Textarea } from "@/components/ui/Field";
+import { Field, Input, Select } from "@/components/ui/Field";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { ConfirmDialog, Modal } from "@/components/ui/Modal";
 import { MobileFAB } from "@/components/ui/MobileFAB";
 import { useToast } from "@/components/ui/Toast";
-import {
-  ANNOUNCEMENT_TEXT_COLORS,
-  FormattedAnnouncementText,
-} from "@/lib/announcement-format";
+import { FormattedAnnouncementText } from "@/lib/announcement-format";
 import { NOTIFICATION_CATEGORY, ROLES, ROLE_LABEL, type Role } from "@/lib/constants";
 import { relativeTime } from "@/lib/dates";
 import {
@@ -62,6 +60,12 @@ export type PublishedRow = {
   readCount: number;
   targetCount: number;
   attachments?: NotificationAttachmentMeta[];
+  followUps?: Array<{
+    id: string;
+    body: string;
+    createdAt: string;
+    authorName: string;
+  }>;
 };
 
 type InfoPayload = {
@@ -120,6 +124,7 @@ export function AnnouncementConsole({
 
   const [composing, setComposing] = useState(false);
   const [editing, setEditing] = useState<PublishedRow | null>(null);
+  const [followUpTarget, setFollowUpTarget] = useState<PublishedRow | null>(null);
   const [infoItem, setInfoItem] = useState<PublishedRow | null>(null);
   const [deleting, setDeleting] = useState<PublishedRow | null>(null);
   const [busy, setBusy] = useState(false);
@@ -268,6 +273,18 @@ export function AnnouncementConsole({
                               role="menuitem"
                               onClick={() => {
                                 setMenuOpenId(null);
+                                setFollowUpTarget(item);
+                              }}
+                              className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[12.5px] font-semibold text-[var(--text-strong)] hover:bg-[var(--surface-inset)] transition-colors cursor-pointer"
+                            >
+                              <Icon name="message" className="h-3.5 w-3.5 text-[var(--color-brand-blue)]" />
+                              Post follow-up
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenuOpenId(null);
                                 setEditing(item);
                               }}
                               className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[12.5px] font-semibold text-[var(--text-strong)] hover:bg-[var(--surface-inset)] transition-colors cursor-pointer"
@@ -343,6 +360,50 @@ export function AnnouncementConsole({
                       <AttachmentGallery attachments={item.attachments} compact />
                     ) : null}
 
+                    {item.followUps && item.followUps.length > 0 ? (
+                      <div className="mt-3 space-y-1.5 border-l-2 pl-3" style={{ borderColor: "var(--color-brand-blue)" }}>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-brand-blue)]">
+                          Follow-Up Updates ({item.followUps.length})
+                        </p>
+                        {item.followUps.map((fu) => (
+                          <div
+                            key={fu.id}
+                            className="rounded-lg border px-2.5 py-2 text-[12px]"
+                            style={{ borderColor: "var(--line-soft)", background: "var(--surface-sunken)" }}
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-faint)]">
+                              <span>
+                                {fu.authorName} · <span suppressHydrationWarning>{relativeTime(fu.createdAt)}</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const res = await fetch("/api/notifications/follow-up", {
+                                    method: "DELETE",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ id: fu.id }),
+                                  });
+                                  const json = await res.json();
+                                  if (!json.ok) {
+                                    toast.error("Could not delete follow-up", json.error);
+                                    return;
+                                  }
+                                  toast.success("Follow-up removed");
+                                  router.refresh();
+                                }}
+                                className="text-[11px] font-medium text-rose-600 hover:underline cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                            <div className="mt-1 whitespace-pre-wrap break-words leading-relaxed" style={{ color: "var(--text-default)" }}>
+                              <FormattedAnnouncementText text={fu.body} />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+
                     <div className="mt-3 flex flex-wrap items-center gap-1.5">
                       <Badge tone={tone}>{item.category.toLowerCase()}</Badge>
                       <Badge tone="slate" icon="users">
@@ -370,6 +431,15 @@ export function AnnouncementConsole({
                           Linked resource
                         </a>
                       ) : null}
+                      <button
+                        type="button"
+                        onClick={() => setFollowUpTarget(item)}
+                        className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors hover:border-[var(--color-brand-blue)] hover:text-[var(--color-brand-blue)] cursor-pointer"
+                        style={{ borderColor: "var(--line-default)", color: "var(--text-muted)" }}
+                      >
+                        <Icon name="message" className="h-3 w-3" />
+                        Follow-up
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -395,6 +465,13 @@ export function AnnouncementConsole({
           options={options}
           members={members}
           onClose={() => setEditing(null)}
+        />
+      ) : null}
+
+      {followUpTarget ? (
+        <FollowUpDialog
+          target={followUpTarget}
+          onClose={() => setFollowUpTarget(null)}
         />
       ) : null}
 
@@ -642,26 +719,6 @@ function AnnouncementEditorDialog({
   const [body, setBody] = useState(initial?.body ?? "");
   const [category, setCategory] = useState(initial?.category ?? "GENERAL");
   const [link, setLink] = useState(initial?.link ?? "");
-  const [showBodyPreview, setShowBodyPreview] = useState(false);
-
-  const wrapBodySelection = (prefix: string, suffix: string, fallbackText: string) => {
-    const el = document.getElementById("a-body") as HTMLTextAreaElement | null;
-    if (!el) {
-      setBody((prev) => `${prev}${prefix}${fallbackText}${suffix}`.slice(0, 4000));
-      return;
-    }
-    const start = el.selectionStart ?? body.length;
-    const end = el.selectionEnd ?? body.length;
-    const selected = body.slice(start, end) || fallbackText;
-    const next = `${body.slice(0, start)}${prefix}${selected}${suffix}${body.slice(end)}`.slice(0, 4000);
-    setBody(next);
-    requestAnimationFrame(() => {
-      el.focus();
-      const cursorStart = start + prefix.length;
-      const cursorEnd = cursorStart + selected.length;
-      el.setSelectionRange(cursorStart, cursorEnd);
-    });
-  };
 
   const isEveryStudentTarget =
     !initialTargets.all &&
@@ -908,98 +965,15 @@ function AnnouncementEditorDialog({
           required
           error={errors.body}
           hint={`${body.length}/4000`}
-          help="Select text and use Bold or Color, or toggle Preview before publishing."
+          help="Select text to apply Bold or Color directly."
         >
-          <div className="space-y-2">
-            {/* Formatting Toolbar */}
-            <div
-              className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border px-2.5 py-1.5"
-              style={{ borderColor: "var(--line-default)", background: "var(--surface-sunken)" }}
-            >
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => wrapBodySelection("**", "**", "bold text")}
-                  title="Bold selected text"
-                  className="inline-flex h-7 items-center justify-center rounded-md border px-2.5 text-[12px] font-bold transition-colors hover:bg-[var(--surface-raised)] cursor-pointer"
-                  style={{ borderColor: "var(--line-default)", color: "var(--text-strong)" }}
-                >
-                  B
-                </button>
-                <span className="h-4 w-px mx-0.5" style={{ background: "var(--line-default)" }} />
-                {ANNOUNCEMENT_TEXT_COLORS.map((c) => (
-                  <button
-                    key={c.hex}
-                    type="button"
-                    title={`Color: ${c.label}`}
-                    onClick={() => wrapBodySelection(`[color=${c.hex}]`, "[/color]", "colored text")}
-                    className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors hover:bg-[var(--surface-raised)] cursor-pointer"
-                    style={{ borderColor: "var(--line-default)", color: c.hex }}
-                  >
-                    <span
-                      className="h-2.5 w-2.5 rounded-full"
-                      style={{ background: c.hex }}
-                    />
-                    <span className="hidden sm:inline">{c.label}</span>
-                  </button>
-                ))}
-                <label
-                  title="Custom text color"
-                  className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium cursor-pointer hover:bg-[var(--surface-raised)]"
-                  style={{ borderColor: "var(--line-default)", color: "var(--text-muted)" }}
-                >
-                  <span>Custom</span>
-                  <input
-                    type="color"
-                    defaultValue="#1A73E8"
-                    onChange={(e) =>
-                      wrapBodySelection(`[color=${e.target.value.toUpperCase()}]`, "[/color]", "colored text")
-                    }
-                    className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
-                  />
-                </label>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowBodyPreview((v) => !v)}
-                className={cn(
-                  "inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11.5px] font-semibold transition-colors cursor-pointer",
-                  showBodyPreview
-                    ? "bg-[var(--color-brand-blue)] text-white"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
-                )}
-              >
-                <Icon name="eye" className="h-3.5 w-3.5" />
-                {showBodyPreview ? "Edit" : "Preview"}
-              </button>
-            </div>
-
-            {showBodyPreview ? (
-              <div
-                className="min-h-[120px] whitespace-pre-wrap break-words rounded-[10px] border p-3 text-[13px] leading-relaxed"
-                style={{
-                  borderColor: "var(--line-default)",
-                  background: "var(--surface-raised)",
-                  color: "var(--text-default)",
-                }}
-              >
-                {body.trim() ? (
-                  <FormattedAnnouncementText text={body} />
-                ) : (
-                  <span className="text-[var(--text-faint)]">Nothing to preview yet.</span>
-                )}
-              </div>
-            ) : (
-              <Textarea
-                id="a-body"
-                value={body}
-                onChange={(e) => setBody(e.target.value.slice(0, 4000))}
-                rows={5}
-                placeholder="Write the announcement details…"
-                invalid={Boolean(errors.body)}
-              />
-            )}
-          </div>
+          <AnnouncementRichEditor
+            id="a-body"
+            value={body}
+            onChange={setBody}
+            placeholder="Write the announcement details…"
+            invalid={Boolean(errors.body)}
+          />
         </Field>
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -1358,6 +1332,90 @@ function AnnouncementEditorDialog({
           ) : null}
         </div>
 
+      </div>
+    </Modal>
+  );
+}
+
+function FollowUpDialog({
+  target,
+  onClose,
+}: {
+  target: PublishedRow;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const toast = useToast();
+  const [body, setBody] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    if (body.trim().length < 2) {
+      setError("Write a follow-up message.");
+      return;
+    }
+    setError(null);
+    setSaving(true);
+    try {
+      const res = await fetch("/api/notifications/follow-up", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          notificationId: target.id,
+          body: body.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!json.ok) {
+        toast.error("Could not post follow-up", json.error);
+        return;
+      }
+      toast.success("Follow-up posted", "Targeted recipients have been notified on this thread.");
+      onClose();
+      router.refresh();
+    } catch {
+      toast.error("Network problem");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={() => !saving && onClose()}
+      title={`Follow-Up · ${target.title}`}
+      description={`Posts an update on this same announcement thread and notifies ${target.audienceSummary}.`}
+      size="md"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={submit} loading={saving} icon={saving ? undefined : "bell"}>
+            Post Follow-Up
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <Field
+          label="Follow-up Message"
+          htmlFor="fu-body"
+          required
+          error={error ?? undefined}
+          hint={`${body.length}/4000`}
+        >
+          <AnnouncementRichEditor
+            id="fu-body"
+            value={body}
+            onChange={setBody}
+            placeholder="Write a follow-up update for this announcement…"
+            invalid={Boolean(error)}
+            minHeightClass="min-h-[110px]"
+          />
+        </Field>
       </div>
     </Modal>
   );

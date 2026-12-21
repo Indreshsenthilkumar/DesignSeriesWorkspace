@@ -546,6 +546,7 @@ describe("Announcement-Only Web Push: Strict Module & Security Isolation", () =>
     const allowed = new Set([
       join(process.cwd(), "src/lib/push.ts"),
       join(process.cwd(), "src/app/api/notifications/route.ts"),
+      join(process.cwd(), "src/app/api/notifications/follow-up/route.ts"),
       join(process.cwd(), "src/app/api/push/subscribe/route.ts"),
       join(process.cwd(), "src/app/api/push/unsubscribe/route.ts"),
       join(process.cwd(), "src/app/api/push/status/route.ts"),

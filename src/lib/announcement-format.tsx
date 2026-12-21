@@ -80,3 +80,94 @@ function parseInlineNodes(
 export function FormattedAnnouncementText({ text }: { text: string }) {
   return <>{parseInlineNodes(text, "ann")}</>;
 }
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/**
+ * Converts stored `**bold**` / `[color=#HEX]...[/color]` markup into safe HTML
+ * for the WYSIWYG contentEditable editor.
+ */
+export function announcementMarkupToHtml(text: string): string {
+  if (!text) return "";
+  let html = escapeHtml(text);
+  // Process color tags and bold tags (support nested combinations)
+  for (let i = 0; i < 4; i++) {
+    html = html.replace(
+      /\[color=(#[0-9a-fA-F]{6})\]([\s\S]*?)\[\/color\]/g,
+      '<span style="color:$1">$2</span>'
+    );
+    html = html.replace(/\*\*([\s\S]*?)\*\*/g, "<strong>$1</strong>");
+  }
+  return html.replace(/\n/g, "<br>");
+}
+
+export function normalizeCssColorToHex(color: string): string | null {
+  const trimmed = color.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toUpperCase();
+  const shortHex = trimmed.match(/^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/);
+  if (shortHex) {
+    return `#${shortHex[1]}${shortHex[1]}${shortHex[2]}${shortHex[2]}${shortHex[3]}${shortHex[3]}`.toUpperCase();
+  }
+  const rgb = trimmed.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (rgb) {
+    const toHex = (n: string) =>
+      Math.max(0, Math.min(255, Number(n)))
+        .toString(16)
+        .padStart(2, "0")
+        .toUpperCase();
+    return `#${toHex(rgb[1])}${toHex(rgb[2])}${toHex(rgb[3])}`;
+  }
+  return null;
+}
+
+/**
+ * Serializes a contentEditable DOM element into canonical `**bold**` and
+ * `[color=#HEX]...[/color]` markup without any HTML tags.
+ */
+export function serializeEditorElementToMarkup(root: HTMLElement): string {
+  function walk(node: Node): string {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return (node.textContent ?? "").replace(/\u00A0/g, " ");
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return "";
+
+    const el = node as HTMLElement;
+    const tag = el.tagName.toUpperCase();
+
+    if (tag === "BR") return "\n";
+
+    let inner = "";
+    for (const child of Array.from(el.childNodes)) {
+      inner += walk(child);
+    }
+
+    const isBold =
+      tag === "B" ||
+      tag === "STRONG" ||
+      el.style.fontWeight === "bold" ||
+      Number(el.style.fontWeight) >= 600;
+
+    const rawColor = el.style.color || el.getAttribute("color") || "";
+    const hexColor = rawColor ? normalizeCssColorToHex(rawColor) : null;
+
+    let out = inner;
+    if (out.trim().length > 0) {
+      if (hexColor) out = `[color=${hexColor}]${out}[/color]`;
+      if (isBold) out = `**${out}**`;
+    }
+
+    if ((tag === "DIV" || tag === "P") && el.previousSibling) {
+      out = out.startsWith("\n") ? out : `\n${out}`;
+    }
+
+    return out;
+  }
+
+  return walk(root).replace(/\n{3,}/g, "\n\n").trimEnd();
+}

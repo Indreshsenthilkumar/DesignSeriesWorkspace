@@ -39,11 +39,61 @@ const NOTIFICATION_SELECT = {
 
 const getCachedRecentNotifications = unstable_cache(
   async () => {
-    return prisma.notification.findMany({
+    const notifications = await prisma.notification.findMany({
       select: NOTIFICATION_SELECT,
       orderBy: [{ createdAt: "desc" }],
       take: 150,
     });
+
+    const ids = notifications.map((n) => n.id);
+    const followUps =
+      ids.length > 0 && prisma.notificationFollowUp
+        ? await prisma.notificationFollowUp
+            .findMany({
+              where: { notificationId: { in: ids } },
+              orderBy: { createdAt: "asc" },
+              select: {
+                id: true,
+                notificationId: true,
+                body: true,
+                createdAt: true,
+                author: { select: { name: true } },
+              },
+            })
+            .catch(() => [])
+        : [];
+
+    const followUpsByNotif = new Map<
+      string,
+      Array<{ id: string; body: string; createdAt: string; authorName: string }>
+    >();
+    for (const f of followUps) {
+      const arr = followUpsByNotif.get(f.notificationId) ?? [];
+      arr.push({
+        id: f.id,
+        body: f.body,
+        createdAt: f.createdAt.toISOString(),
+        authorName: f.author.name,
+      });
+      followUpsByNotif.set(f.notificationId, arr);
+    }
+
+    const enriched = notifications.map((n) => {
+      const threadFollowUps = followUpsByNotif.get(n.id) ?? [];
+      const latestFollowUpIso = threadFollowUps[threadFollowUps.length - 1]?.createdAt;
+      const sortIso =
+        latestFollowUpIso && latestFollowUpIso > n.createdAt.toISOString()
+          ? latestFollowUpIso
+          : n.createdAt.toISOString();
+      return {
+        ...n,
+        followUps: threadFollowUps,
+        latestActivityAt: sortIso,
+      };
+    });
+
+    enriched.sort((a, b) => b.latestActivityAt.localeCompare(a.latestActivityAt));
+    return enriched;
   },
   ["recent-notifications"],
   { revalidate: 60, tags: ["notifications"] }

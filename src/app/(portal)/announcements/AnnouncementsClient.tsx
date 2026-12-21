@@ -23,6 +23,12 @@ export type AnnouncementRow = {
   createdAt: string;
   read: boolean;
   attachments?: NotificationAttachmentMeta[];
+  followUps?: Array<{
+    id: string;
+    body: string;
+    createdAt: string;
+    authorName: string;
+  }>;
 };
 
 const CATEGORY_ICON: Record<string, IconName> = {
@@ -61,11 +67,19 @@ function formatMessageDate(iso: string): string {
   }).format(new Date(iso));
 }
 
-export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
+export function AnnouncementsClient({
+  items,
+  initialOpenId = null,
+}: {
+  items: AnnouncementRow[];
+  initialOpenId?: string | null;
+}) {
   const toast = useToast();
 
   const [filter, setFilter] = useState<string>("ALL");
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(() =>
+    initialOpenId && items.some((i) => i.id === initialOpenId) ? initialOpenId : null
+  );
   const [marking, setMarking] = useState(false);
   const [locallyRead, setLocallyRead] = useState<Set<string>>(new Set());
 
@@ -262,6 +276,12 @@ export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
                           >
                             {catLabel}
                           </span>
+                          {item.followUps && item.followUps.length > 0 ? (
+                            <span className="inline-flex items-center gap-1 rounded bg-blue-500/10 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#1a73e8] dark:text-blue-300 leading-none">
+                              {item.followUps.length}{" "}
+                              {item.followUps.length === 1 ? "follow-up" : "follow-ups"}
+                            </span>
+                          ) : null}
                         </span>
                       </span>
 
@@ -339,6 +359,42 @@ export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
                             Open linked resource
                             <Icon name="arrow-up-right" className="h-3.5 w-3.5" />
                           </a>
+                        </div>
+                      ) : null}
+
+                      {/* Gmail-style Follow-up Thread */}
+                      {item.followUps && item.followUps.length > 0 ? (
+                        <div className="mt-5 space-y-3 border-t pt-4" style={{ borderColor: "var(--line-soft)" }}>
+                          <p className="text-[11.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
+                            Follow-Up Updates ({item.followUps.length})
+                          </p>
+                          <div className="space-y-2.5">
+                            {item.followUps.map((fu) => (
+                              <div
+                                key={fu.id}
+                                className="rounded-xl border px-3.5 py-3"
+                                style={{
+                                  borderColor: "var(--line-soft)",
+                                  background: "var(--surface-sunken)",
+                                }}
+                              >
+                                <div className="mb-1.5 flex items-center justify-between gap-2 text-[11.5px]">
+                                  <span className="font-semibold text-[var(--color-brand-blue)]">
+                                    Follow-Up Update
+                                  </span>
+                                  <span className="text-[var(--text-faint)]" suppressHydrationWarning>
+                                    {relativeTime(fu.createdAt)}
+                                  </span>
+                                </div>
+                                <div
+                                  className="whitespace-pre-wrap break-words text-[13.5px] leading-[1.65]"
+                                  style={{ color: "var(--text-default)" }}
+                                >
+                                  <FormattedAnnouncementText text={fu.body} />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       ) : null}
                     </div>

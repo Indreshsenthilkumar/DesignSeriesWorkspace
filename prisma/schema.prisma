@@ -69,6 +69,7 @@ model User {
   linkedinViews        LinkedinPostView[]
   notes                Note[]
   notifications        Notification[]     @relation("NotificationAuthor")
+  notificationFollowUps NotificationFollowUp[] @relation("FollowUpAuthor")
   notificationReads    NotificationRead[]
   rewardEntries        RewardEntry[]
   rewardTransactions   RewardTransaction[] @relation("UserRewardTransactions")
@@ -227,9 +228,22 @@ model Notification {
   author          User                     @relation("NotificationAuthor", fields: [authorId], references: [id], onDelete: Cascade)
   reads           NotificationRead[]
   attachments     NotificationAttachment[]
+  followUps       NotificationFollowUp[]
   pushDeliveries  AnnouncementPushDelivery[]
 
   @@index([createdAt])
+}
+
+model NotificationFollowUp {
+  id             String       @id @default(cuid())
+  notificationId String
+  authorId       String
+  body           String
+  createdAt      DateTime     @default(now())
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  author         User         @relation("FollowUpAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([notificationId, createdAt])
 }
 
 model NotificationAttachment {

@@ -11,9 +11,13 @@ import { AnnouncementsClient, type AnnouncementRow } from "./AnnouncementsClient
 export const metadata: Metadata = { title: "Announcements" };
 export const dynamic = "force-dynamic";
 
-export default async function AnnouncementsPage() {
+export default async function AnnouncementsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ open?: string }>;
+}) {
   const user = await requirePortalModule("/announcements");
-  const items = await visibleNotifications(user);
+  const [items, params] = await Promise.all([visibleNotifications(user), searchParams]);
 
   after(async () => {
     await markSectionViewed(user.id, "announcements");
@@ -29,6 +33,7 @@ export default async function AnnouncementsPage() {
     createdAt: item.createdAt.toISOString(),
     read: item.read,
     attachments: item.attachments,
+    followUps: item.followUps ?? [],
   }));
 
   const unread = rows.filter((row) => !row.read).length;
@@ -43,7 +48,7 @@ export default async function AnnouncementsPage() {
             : "You are all caught up on programme announcements."
         }
       />
-      <AnnouncementsClient items={rows} />
+      <AnnouncementsClient items={rows} initialOpenId={params.open ?? null} />
     </div>
   );
 }

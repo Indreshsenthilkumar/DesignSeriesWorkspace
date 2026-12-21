@@ -56,29 +56,70 @@ export default async function ConsoleAnnouncementsPage() {
 
   const members: AudienceMember[] = activeUsers;
 
-  const rows: PublishedRow[] = notifications.map((item) => {
-    const targets = parseAudienceTargets(item);
-    const targetedCount = members.filter((u) => doesUserMatchTargets(u, targets)).length;
-    const summaryInfo = summarizeAudienceTargets(targets);
+  const notifIds = notifications.map((n) => n.id);
+  const followUps =
+    notifIds.length > 0 && prisma.notificationFollowUp
+      ? await prisma.notificationFollowUp
+          .findMany({
+            where: { notificationId: { in: notifIds } },
+            orderBy: { createdAt: "asc" },
+            select: {
+              id: true,
+              notificationId: true,
+              body: true,
+              createdAt: true,
+              author: { select: { name: true } },
+            },
+          })
+          .catch(() => [])
+      : [];
 
-    return {
-      id: item.id,
-      title: item.title,
-      body: item.body,
-      category: item.category,
-      audience: item.audience,
-      audienceValue: item.audienceValue,
-      audienceTargets: targets,
-      audienceSummary: summaryInfo.summary,
-      pinned: item.pinned,
-      link: item.link,
-      createdAt: item.createdAt.toISOString(),
-      authorName: item.author.name,
-      readCount: item._count.reads,
-      targetCount: Math.max(targetedCount, item._count.reads),
-      attachments: item.attachments,
-    };
-  });
+  const followUpsByNotif = new Map<
+    string,
+    Array<{ id: string; body: string; createdAt: string; authorName: string }>
+  >();
+  for (const f of followUps) {
+    const arr = followUpsByNotif.get(f.notificationId) ?? [];
+    arr.push({
+      id: f.id,
+      body: f.body,
+      createdAt: f.createdAt.toISOString(),
+      authorName: f.author.name,
+    });
+    followUpsByNotif.set(f.notificationId, arr);
+  }
+
+  const rows: PublishedRow[] = notifications
+    .map((item) => {
+      const targets = parseAudienceTargets(item);
+      const targetedCount = members.filter((u) => doesUserMatchTargets(u, targets)).length;
+      const summaryInfo = summarizeAudienceTargets(targets);
+      const threadFollowUps = followUpsByNotif.get(item.id) ?? [];
+
+      return {
+        id: item.id,
+        title: item.title,
+        body: item.body,
+        category: item.category,
+        audience: item.audience,
+        audienceValue: item.audienceValue,
+        audienceTargets: targets,
+        audienceSummary: summaryInfo.summary,
+        pinned: item.pinned,
+        link: item.link,
+        createdAt: item.createdAt.toISOString(),
+        authorName: item.author.name,
+        readCount: item._count.reads,
+        targetCount: Math.max(targetedCount, item._count.reads),
+        attachments: item.attachments,
+        followUps: threadFollowUps,
+      };
+    })
+    .sort((a, b) => {
+      const aLatest = a.followUps?.[a.followUps.length - 1]?.createdAt ?? a.createdAt;
+      const bLatest = b.followUps?.[b.followUps.length - 1]?.createdAt ?? b.createdAt;
+      return bLatest.localeCompare(aLatest);
+    });
 
   const audienceSize = members.length;
   const totalTargeted = rows.reduce((sum, r) => sum + r.targetCount, 0);

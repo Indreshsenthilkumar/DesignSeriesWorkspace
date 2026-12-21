@@ -34,5 +34,20 @@ test("Admin and student announcements sort newest-first and remove pin option", 
   assert.equal(consoleUi.includes('id="a-pinned"'), false);
   assert.equal(consoleUi.includes("line-clamp-3"), true);
   assert.equal(consoleUi.includes("Show more"), true);
-  assert.equal(consoleUi.includes("ANNOUNCEMENT_TEXT_COLORS"), true);
+  assert.equal(consoleUi.includes("AnnouncementRichEditor"), true);
+  assert.equal(consoleUi.includes("FollowUpDialog"), true);
+
+  const richEditor = fs.readFileSync(
+    path.join(root, "src/components/features/AnnouncementRichEditor.tsx"),
+    "utf8"
+  );
+  assert.equal(richEditor.includes("ANNOUNCEMENT_TEXT_COLORS"), true);
+  assert.equal(richEditor.includes("contentEditable"), true);
+
+  const followUpApi = fs.readFileSync(
+    path.join(root, "src/app/api/notifications/follow-up/route.ts"),
+    "utf8"
+  );
+  assert.equal(followUpApi.includes("notificationRead.deleteMany"), true);
+  assert.equal(followUpApi.includes("doesUserMatchTargets"), true);
 });
