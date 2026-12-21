@@ -1,5 +1,3 @@
-import { Prisma } from "@prisma/client";
-
 export type TicketCategory =
   | "MISSED_OTP"
   | "CHECKIN_OUT"
@@ -7,6 +5,7 @@ export type TicketCategory =
   | "ACCOUNT"
   | "TECHNICAL"
   | "REWARD_POINTS"
+  | "PERSONALIZED_SKILL"
   | "GENERAL"
   | "OTHER";
 
@@ -15,6 +14,7 @@ export type TicketModule =
   | "ATTENDANCE"
   | "WORKLOG"
   | "TASKS"
+  | "PERSONALIZED_SKILL"
   | "PROFILE"
   | "GENERAL"
   | "OTHER";
@@ -111,6 +111,19 @@ export const CATEGORIES_CONFIG: Record<TicketCategory, CategoryMeta> = {
       "Other reward points query",
     ],
   },
+  PERSONALIZED_SKILL: {
+    label: "Personalized Skill",
+    description: "My Skills profile discrepancies, missing P-Skill levels, slot bookings, or completion status updates.",
+    module: "PERSONALIZED_SKILL",
+    subcategories: [
+      "Missing or incorrect skill in My Skills",
+      "Skill level mismatch",
+      "Slot booking or timing issue",
+      "Completion status update issue",
+      "Course not listed in catalog",
+      "Other personalized skill query",
+    ],
+  },
   GENERAL: {
     label: "General Queries",
     description: "Portal policies, design series guidelines, schedules, or operational questions.",
@@ -165,6 +178,7 @@ export const MODULES_CONFIG: Record<
   ATTENDANCE: { label: "Missed OTP Attendance", href: "/attendance", icon: "clock" },
   WORKLOG: { label: "Worklog", href: "/worklog", icon: "clipboard" },
   TASKS: { label: "Task Management", href: "/tasks", icon: "target" },
+  PERSONALIZED_SKILL: { label: "Personalized Skill", href: "/personalized-skill", icon: "skill-head" },
   PROFILE: { label: "Account & Profile", href: "/profile", icon: "user" },
   GENERAL: { label: "General Portal", href: "/dashboard", icon: "layers" },
   OTHER: { label: "Institutional", href: "/dashboard", icon: "shield" },
