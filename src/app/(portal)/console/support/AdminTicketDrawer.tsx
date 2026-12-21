@@ -527,7 +527,7 @@ export function AdminTicketDrawer({
             <div className="flex items-center justify-between pb-2 border-b border-[var(--line-soft)]">
               <h4 className="font-semibold text-[13px] text-[var(--text-strong)]">Student Details</h4>
               <Link
-                href={`/console/people/${ticket.user.id}`}
+                href={`/console/people/${encodeURIComponent(ticket.user.rollNo?.trim() || ticket.user.id)}`}
                 prefetch={false}
                 target="_blank"
                 className="text-[11px] font-medium text-[var(--accent)] hover:underline"

@@ -77,7 +77,7 @@ export const BULK_PORTAL_COLUMNS: Array<{
   { key: "tasks", href: "/tasks", header: "Portal: Tasks", aliases: ["portaltasks", "tasks"] },
   { key: "rewards", href: "/rewards", header: "Portal: Reward Points", aliases: ["portalrewardpoints", "portalrewards", "rewardpoints"] },
   { key: "leaves", href: "/leaves", header: "Portal: My Leave", aliases: ["portalmyleave", "portalleaves", "myleave", "leaves"] },
-  { key: "passes", href: "/passes", header: "Portal: PS Slot", aliases: ["portalpsslot", "portalactivitypasses", "portalpasses", "psslot", "activitypasses", "passes"] },
+  { key: "passes", href: "/personalized-skill", header: "Portal: Personalized Skill", aliases: ["portalpersonalizedskill", "portalpsslot", "portalactivitypasses", "portalpasses", "personalizedskill", "psslot", "activitypasses", "passes"] },
   { key: "announcements", href: "/announcements", header: "Portal: Announcements", aliases: ["portalannouncements", "announcements"] },
   { key: "leaderboard", href: "/leaderboard", header: "Portal: Leaderboard", aliases: ["portalleaderboard", "leaderboard"] },
   { key: "notes", href: "/notes", header: "Portal: Notes", aliases: ["portalnotes", "notes"] },

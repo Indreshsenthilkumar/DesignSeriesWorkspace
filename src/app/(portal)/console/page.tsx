@@ -3,7 +3,7 @@ import Link from "next/link";
 
 import { PageHeader } from "@/components/shell/PageHeader";
 import { PersonCell } from "@/components/ui/Avatar";
-import { Badge, StatusBadge } from "@/components/ui/Badge";
+import { Badge } from "@/components/ui/Badge";
 import { LinkButton } from "@/components/ui/Button";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -14,7 +14,7 @@ import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { requireConsole } from "@/lib/auth";
 import { ATTENDANCE_HOURS } from "@/lib/constants";
 import { formatDay, relativeTime, toDayKey } from "@/lib/dates";
-import { consoleNavFor } from "@/lib/nav";
+import { consoleNavFor, personProfileHref } from "@/lib/nav";
 import { can, type PermissionSubject } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { consoleOverview } from "@/lib/queries";
@@ -98,12 +98,12 @@ export default async function ConsolePage() {
           footer={<ProgressBar value={overview.worklogRateToday} tone={overview.worklogRateToday >= 70 ? "green" : "amber"} />}
         />
         <StatTile
-          label="PS Slots"
+          label="Personalized Skills"
           value={overview.pendingPasses}
-          icon="ticket"
+          icon="skill-head"
           tone={overview.pendingPasses > 0 ? "blue" : "slate"}
           caption={overview.pendingPasses > 0 ? "View student PS slot list" : "No pending entries"}
-          href={can(subject, "permActivityApproval") ? "/console/passes" : undefined}
+          href={can(subject, "permActivityApproval") ? "/console/personalized-skills" : undefined}
         />
         <StatTile
           label="Flagged worklogs"
@@ -162,22 +162,22 @@ export default async function ConsolePage() {
           {can(subject, "permActivityApproval") ? (
             <Card>
               <CardHeader
-                icon="ticket"
-                title="PS Slots"
+                icon="skill-head"
+                title="Personalized Skills"
                 subtitle="Student PS course slot entries and completion status."
                 action={
-                  <LinkButton href="/console/passes" size="sm" variant="ghost" iconRight="chevron-right">
+                  <LinkButton href="/console/personalized-skills" size="sm" variant="ghost" iconRight="chevron-right">
                     View list
                   </LinkButton>
                 }
               />
               {pendingPasses.length === 0 ? (
-                <EmptyState compact tone="green" icon="check-circle" title="All caught up" description="Open PS Slots list to inspect all student course slots." />
+                <EmptyState compact tone="green" icon="check-circle" title="All caught up" description="Open Personalized Skills to inspect all student course slots." />
               ) : (
                 <ul className="flex flex-col gap-2">
                   {pendingPasses.map((pass) => (
                     <li key={pass.id}>
-                      <Link href="/console/passes" prefetch={false} className="inset-panel flex items-center gap-3 p-3 transition-colors hover:border-[var(--accent)]">
+                      <Link href="/console/personalized-skills" prefetch={false} className="inset-panel flex items-center gap-3 p-3 transition-colors hover:border-[var(--accent)]">
                         <PersonCell name={pass.user.name} seed={pass.user.id} meta={pass.user.rollNo} size={32} className="flex-1" />
                         <span className="hidden text-right sm:block">
                           <span className="block text-[12.5px] font-semibold" style={{ color: "var(--text-strong)" }}>
@@ -271,7 +271,7 @@ export default async function ConsolePage() {
                 {atRisk.map((student) => (
                   <li key={student.id}>
                     <Link
-                      href={`/console/people/${student.id}`}
+                      href={personProfileHref(student)}
                       prefetch={false}
                       className="flex items-center gap-3 rounded-[10px] p-2 transition-colors hover:bg-[var(--surface-inset)]"
                     >

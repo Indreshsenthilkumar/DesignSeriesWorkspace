@@ -54,7 +54,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   permAttendanceLogs: "Missed OTP Attendance",
   permWorklogs: "Worklogs",
   permMentorTasks: "Tasks",
-  permActivityApproval: "PS Slots",
+  permActivityApproval: "Personalized Skills",
   permExtensionRequest: "Extensions",
   permNotifications: "Announcements",
   permLinkedinTracker: "LinkedIn tracker",
@@ -91,7 +91,7 @@ export const PORTAL_MODULES = [
   { key: "tasks", href: "/tasks", label: "Tasks", hint: "Sprint deliverables assigned to you by your mentor." },
   { key: "rewards", href: "/rewards", label: "Reward Points", hint: "Your dynamic reward score, activity breakdown, transactions and performance." },
   { key: "leaves", href: "/leaves", label: "My Leave", hint: "Apply for leaves or OnDuty requests and track mentor approvals." },
-  { key: "passes", href: "/passes", label: "PS Slot", hint: "Book PS course slots with level & timing and update completion status after the slot." },
+  { key: "passes", href: "/personalized-skill", label: "Personalized Skill", hint: "Book Personalized Skill slots with level & timing and track your skill profile." },
   { key: "announcements", href: "/announcements", label: "Announcements", hint: "Programme-wide notices from the DesignSeries team." },
   { key: "leaderboard", href: "/leaderboard", label: "Leaderboard", hint: "Reward points across the cohort." },
   { key: "notes", href: "/notes", label: "Notes", hint: "Your private scratchpad. Never visible to anyone else." },
@@ -220,7 +220,7 @@ export type PassStatus = (typeof PASS_STATUS)[number];
 export const PASS_CATEGORY = ["PS_SLOT", "ACTIVITY", "MEDICAL", "PLACEMENT", "EVENT", "OTHER"] as const;
 
 export const PASS_CATEGORY_LABEL: Record<string, string> = {
-  PS_SLOT: "PS Slot",
+  PS_SLOT: "Personalized Skill",
   ACTIVITY: "Activity",
   MEDICAL: "Medical",
   PLACEMENT: "Placement",

@@ -103,7 +103,7 @@ export function CommandPalette({
     const hit = results[index];
     if (!hit) return;
     onClose();
-    router.push(hit.kind === "nav" ? hit.item.href : `/console/people/${hit.person.id}`);
+    router.push(hit.kind === "nav" ? hit.item.href : `/console/people/${encodeURIComponent(hit.person.rollNo?.trim() || hit.person.id)}`);
   };
 
   const onKeyDown = (event: React.KeyboardEvent) => {

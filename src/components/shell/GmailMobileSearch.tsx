@@ -86,7 +86,7 @@ const QUICK_SHORTCUTS = [
   { label: "Apply for Leave", href: "/leaves", icon: "calendar" as IconName, tag: "Leaves" },
   { label: "Daily Worklog", href: "/worklog", icon: "layers" as IconName, tag: "Worklog" },
   { label: "Sprint Tasks", href: "/tasks", icon: "clipboard" as IconName, tag: "Tasks" },
-  { label: "PS Slot", href: "/passes", icon: "ticket" as IconName, tag: "Slots" },
+  { label: "Personalized Skill", href: "/personalized-skill", icon: "skill-head" as IconName, tag: "Skills" },
   { label: "Reward Points Ledger", href: "/rewards", icon: "trophy" as IconName, tag: "Rewards" },
   { label: "Help & Support Tickets", href: "/support", icon: "sparkle" as IconName, tag: "Support" },
 ];
@@ -372,7 +372,7 @@ export function GmailMobileSearch({
                         {results.people.map((p) => (
                           <div
                             key={p.id}
-                            onClick={() => handleSelectHit(`/console/people/${p.id}`)}
+                            onClick={() => handleSelectHit(`/console/people/${encodeURIComponent(p.rollNo?.trim() || p.id)}`)}
                             className="flex items-center gap-3 p-3 cursor-pointer hover:bg-[var(--surface-inset)] active:bg-[var(--surface-inset)]"
                           >
                             <Avatar name={p.name} size={34} />

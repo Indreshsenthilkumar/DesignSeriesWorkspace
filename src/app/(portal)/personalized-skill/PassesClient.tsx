@@ -15,6 +15,7 @@ import { MobileFAB } from "@/components/ui/MobileFAB";
 import { ConfirmDialog, Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { addDays, formatDay, toDayKey } from "@/lib/dates";
+import { buildStudentSkillProfile, type ImportedPSkillRecord } from "@/lib/ps-skills";
 import {
   getPsSlotDisplayState,
   PS_COURSES,
@@ -22,6 +23,7 @@ import {
   type PsSlotDisplayState,
 } from "@/lib/ps-slot";
 import { cn } from "@/lib/utils";
+import { MySkillsView } from "./MySkillsView";
 
 export type PassRow = {
   id: string;
@@ -48,10 +50,19 @@ export type PassHolder = {
   mentorName: string;
 };
 
-export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: PassHolder }) {
+export function PassesClient({
+  passes,
+  importedProfile = null,
+  holder,
+}: {
+  passes: PassRow[];
+  importedProfile?: ImportedPSkillRecord | null;
+  holder: PassHolder;
+}) {
   const router = useRouter();
   const toast = useToast();
 
+  const [activeTab, setActiveTab] = useState<"slots" | "skills">("slots");
   const [requestOpen, setRequestOpen] = useState(false);
   const [viewing, setViewing] = useState<PassRow | null>(null);
   const [removing, setRemoving] = useState<PassRow | null>(null);
@@ -102,6 +113,11 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
     form.courseName === "OTHERS" && customCourse.trim().length >= 2
       ? customCourse.trim()
       : form.courseName.trim();
+
+  const skillProfile = useMemo(
+    () => buildStudentSkillProfile(passes, now, importedProfile),
+    [passes, now, importedProfile]
+  );
 
   const filteredPasses = useMemo(() => {
     if (statusFilter === "ALL") return passes;
@@ -185,79 +201,119 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
 
   return (
     <div className="space-y-4">
-      {/* Clean Google-style action + filter bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+      {/* Primary PS Slot Section Tabs: My Slots | My Skills */}
+      <div className="flex items-center justify-between gap-2">
         <div
-          className="inline-flex flex-wrap items-center gap-1 rounded-full border p-1"
+          className="inline-flex items-center gap-1 rounded-full border p-1"
           style={{ borderColor: "var(--line-default)", background: "var(--surface-raised)" }}
         >
           {[
-            { key: "ALL", label: `All (${passes.length})` },
-            { key: "SCHEDULED", label: "Scheduled" },
-            { key: "AWAITING_STATUS", label: "Pending Status" },
-            { key: "COMPLETED", label: "Completed" },
-            { key: "NOT_COMPLETED", label: "Not Completed" },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setStatusFilter(tab.key as typeof statusFilter)}
-              className={cn(
-                "h-7 rounded-full px-3 text-[12px] font-medium transition-colors cursor-pointer",
-                statusFilter === tab.key
-                  ? "bg-[var(--color-brand-blue)] text-white"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
+            { key: "slots" as const, label: `My Slots (${passes.length})` },
+            { key: "skills" as const, label: `My Skills (${skillProfile.totalSkills})` },
+          ].map((tab) => {
+            const active = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveTab(tab.key)}
+                className={cn(
+                  "h-8 rounded-full px-4 text-[12.5px] font-medium transition-colors cursor-pointer",
+                  active
+                    ? "bg-[var(--color-brand-blue)] text-white"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+                )}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
-
-        <Button icon="plus" onClick={() => setRequestOpen(true)} className="hidden sm:inline-flex rounded-full">
-          Book PS Slot
-        </Button>
       </div>
 
-      {filteredPasses.length === 0 ? (
-        <EmptyState
-          title={passes.length === 0 ? "No PS slots" : "No matching slots"}
-          description={passes.length === 0 ? "Book a PS slot with course name, level, date, and timing." : "Switch filter tab."}
-          action={
-            passes.length === 0 ? (
-              <Button icon="plus" onClick={() => setRequestOpen(true)} className="rounded-full">
-                Book PS Slot
-              </Button>
-            ) : undefined
-          }
+      {activeTab === "skills" ? (
+        <MySkillsView
+          profile={skillProfile}
+          holder={holder}
+          onGoToSlots={() => setActiveTab("slots")}
         />
       ) : (
-        <ul className="grid gap-3 md:grid-cols-2">
-          {filteredPasses.map((pass) => (
-            <PsSlotCard
-              key={pass.id}
-              pass={pass}
-              now={now}
-              onView={setViewing}
-              onRemove={setRemoving}
-              onUpdated={() => router.refresh()}
+        <>
+          {/* Clean Google-style action + filter bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div
+              className="inline-flex flex-wrap items-center gap-1 rounded-full border p-1"
+              style={{ borderColor: "var(--line-default)", background: "var(--surface-raised)" }}
+            >
+              {[
+                { key: "ALL", label: `All (${passes.length})` },
+                { key: "SCHEDULED", label: "Scheduled" },
+                { key: "AWAITING_STATUS", label: "Pending Status" },
+                { key: "COMPLETED", label: "Completed" },
+                { key: "NOT_COMPLETED", label: "Not Completed" },
+              ].map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.key as typeof statusFilter)}
+                  className={cn(
+                    "h-7 rounded-full px-3 text-[12px] font-medium transition-colors cursor-pointer",
+                    statusFilter === tab.key
+                      ? "bg-[var(--color-brand-blue)] text-white"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+                  )}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <Button icon="plus" onClick={() => setRequestOpen(true)} className="hidden sm:inline-flex rounded-full">
+              Book Personalized Skill
+            </Button>
+          </div>
+
+          {filteredPasses.length === 0 ? (
+            <EmptyState
+              title={passes.length === 0 ? "No PS slots" : "No matching slots"}
+              description={passes.length === 0 ? "Book a PS slot with course name, level, date, and timing." : "Switch filter tab."}
+              action={
+                passes.length === 0 ? (
+                  <Button icon="plus" onClick={() => setRequestOpen(true)} className="rounded-full">
+                    Book Personalized Skill
+                  </Button>
+                ) : undefined
+              }
             />
-          ))}
-        </ul>
+          ) : (
+            <ul className="grid gap-3 md:grid-cols-2">
+              {filteredPasses.map((pass) => (
+                <PsSlotCard
+                  key={pass.id}
+                  pass={pass}
+                  now={now}
+                  onView={setViewing}
+                  onRemove={setRemoving}
+                  onUpdated={() => router.refresh()}
+                />
+              ))}
+            </ul>
+          )}
+        </>
       )}
 
       {/* Book PS Slot Modal */}
       <Modal
         open={requestOpen}
         onClose={() => setRequestOpen(false)}
-        title="Book PS Slot"
+        title="Book Personalized Skill"
         footer={
           <div className="flex w-full items-center justify-end gap-2">
             <Button variant="secondary" onClick={() => setRequestOpen(false)} disabled={busy} className="flex-1 sm:flex-initial">
               Cancel
             </Button>
             <Button type="submit" form="ps-slot-form" loading={busy} icon={busy ? undefined : "check"} className="flex-1 sm:flex-initial">
-              Save PS Slot
+              Save Personalized Skill
             </Button>
           </div>
         }
@@ -411,7 +467,7 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
       <Modal
         open={Boolean(viewing)}
         onClose={() => setViewing(null)}
-        title="PS Slot Slip"
+        title="Personalized Skill Slip"
         size="md"
         footer={
           <Button variant="secondary" icon="download" onClick={() => window.print()} className="no-print">
@@ -433,7 +489,9 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
         confirmLabel="Remove"
       />
 
-      <MobileFAB onClick={() => setRequestOpen(true)} label="Book PS Slot" />
+      {activeTab === "slots" ? (
+        <MobileFAB onClick={() => setRequestOpen(true)} label="Book Personalized Skill" />
+      ) : null}
     </div>
   );
 }
@@ -666,7 +724,7 @@ function PsSlotSlip({ pass, holder, now }: { pass: PassRow; holder: PassHolder; 
 
       <div className="p-4" style={{ background: "var(--surface-inset)" }}>
         <div className="flex items-start justify-between gap-3">
-          <LogoLockup height={20} subtitle="PS Slot Slip" />
+          <LogoLockup height={20} subtitle="Personalized Skill Slip" />
           <Badge tone={state === "COMPLETED" ? "green" : state === "NOT_COMPLETED" ? "red" : "blue"} solid>
             {state === "COMPLETED"
               ? "Completed"

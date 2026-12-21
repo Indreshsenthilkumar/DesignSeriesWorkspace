@@ -20,6 +20,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { isPortalModuleEnabled, type NavItem } from "@/lib/nav";
+import { SkillHead } from "@/components/ui/Icon";
 import type { NavBadges } from "./Sidebar";
 
 type NavTabItem = {
@@ -38,7 +39,8 @@ function iconForHref(href: string): typeof Home {
   if (href === "/worklog" || href === "/console/worklogs") return ClipboardList;
   if (href === "/tasks" || href === "/console/tasks") return ListTodo;
   if (href === "/leaves" || href === "/console/leaves") return Calendar;
-  if (href === "/passes" || href === "/console/passes" || href === "/console/extensions") return Ticket;
+  if (href === "/personalized-skill" || href === "/console/personalized-skills" || href === "/passes" || href === "/console/passes") return SkillHead as unknown as typeof Home;
+  if (href === "/console/extensions") return Ticket;
   if (href === "/rewards" || href === "/console/rewards") return Trophy;
   if (href === "/leaderboard") return Award;
   if (href === "/announcements" || href === "/console/announcements") return Bell;

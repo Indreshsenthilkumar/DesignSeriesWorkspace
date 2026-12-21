@@ -272,10 +272,10 @@ async function MentorDashboard({
             {hasPasses ? (
               <OverviewChip
                 done={pendingPassesCount === 0}
-                label="Passes"
+                label="Personalized Skills"
                 detail={pendingPassesCount > 0 ? `${pendingPassesCount} pending` : "All clear"}
-                href="/console/passes"
-                icon="ticket"
+                href="/console/personalized-skills"
+                icon="skill-head"
               />
             ) : null}
           </div>
@@ -353,13 +353,13 @@ async function MentorDashboard({
 
           {hasPasses ? (
             <StatTile
-              label="Gate Passes"
+              label="Personalized Skills"
               value={pendingPassesCount}
               unit="pending"
-              icon="ticket"
+              icon="skill-head"
               tone={pendingPassesCount > 0 ? "amber" : "slate"}
               caption={pendingPassesCount > 0 ? "Students awaiting approval" : "Queue is clear"}
-              href="/console/passes"
+              href="/console/personalized-skills"
             />
           ) : null}
 
@@ -605,11 +605,11 @@ async function MentorDashboard({
           {hasPasses ? (
             <Card className="animate-rise">
               <CardHeader
-                icon="ticket"
-                title="PS Slots"
+                icon="skill-head"
+                title="Personalized Skills"
                 subtitle="Recent student PS course slots."
                 action={
-                  <LinkButton href="/console/passes" size="sm" variant="ghost" iconRight="chevron-right">
+                  <LinkButton href="/console/personalized-skills" size="sm" variant="ghost" iconRight="chevron-right">
                     View all
                   </LinkButton>
                 }
@@ -627,7 +627,7 @@ async function MentorDashboard({
                   {recentPasses.map((pass) => (
                     <li key={pass.id}>
                       <Link
-                        href="/console/passes"
+                        href="/console/personalized-skills"
                         prefetch={false}
                         className="inset-panel flex items-center justify-between gap-3 p-3 transition-colors hover:border-[var(--accent)]"
                       >
@@ -777,7 +777,7 @@ function OverviewChip({
   label: string;
   detail: string;
   href: string;
-  icon: "calendar" | "target" | "clipboard" | "ticket" | "check";
+  icon: "calendar" | "target" | "clipboard" | "ticket" | "check" | "skill-head";
 }) {
   return (
     <Link
@@ -999,7 +999,7 @@ async function StudentDashboard({
   const showTasks = isPortalModuleEnabled(user.portalNavDisabled, "/tasks");
   const showLeaves = isPortalModuleEnabled(user.portalNavDisabled, "/leaves");
   const showAnnouncements = isPortalModuleEnabled(user.portalNavDisabled, "/announcements");
-  const showPasses = isPortalModuleEnabled(user.portalNavDisabled, "/passes");
+  const showPasses = isPortalModuleEnabled(user.portalNavDisabled, "/personalized-skill");
   const showLinkedin = isPortalModuleEnabled(user.portalNavDisabled, "/linkedin");
   const showSupport = isPortalModuleEnabled(user.portalNavDisabled, "/support");
   const rewardsStatHref = showRewards ? "/rewards" : showLeaderboard ? "/leaderboard" : undefined;
@@ -1109,11 +1109,11 @@ async function StudentDashboard({
       smartActionItems.push({
         id: `action-ps-status-${slot.id}`,
         group: "ACTION",
-        categoryLabel: "PS Slot Update",
-        title: "Update PS Slot Completion Status",
+        categoryLabel: "Personalized Skill Update",
+        title: "Update Personalized Skill Completion Status",
         subtitle: `${courseName} (${formatDay(slot.date, "short")} · ${slot.fromTime} – ${slot.toTime}) ended — mark Completed or Not Completed.`,
         ctaLabel: "Update Status",
-        href: "/passes",
+        href: "/personalized-skill",
         tone: "amber",
         icon: "ticket",
         badgeText: awaitStatusSlots.length > 1 ? `${awaitStatusSlots.length} slots` : undefined,
@@ -1129,11 +1129,11 @@ async function StudentDashboard({
       smartActionItems.push({
         id: `action-ps-upcoming-${nextSlot.id}`,
         group: "ACTION",
-        categoryLabel: "PS Slot",
-        title: `PS Slot ${nextSlot.date === today ? "Today" : formatDay(nextSlot.date, "medium")}`,
+        categoryLabel: "Personalized Skill",
+        title: `Personalized Skill ${nextSlot.date === today ? "Today" : formatDay(nextSlot.date, "medium")}`,
         subtitle: `${nextSlot.destination} · ${nextSlot.fromTime} to ${nextSlot.toTime}`,
         ctaLabel: "View Slot",
-        href: "/passes",
+        href: "/personalized-skill",
         tone: "blue",
         icon: "ticket",
       });
@@ -1591,11 +1591,11 @@ async function StudentDashboard({
           {showPasses ? (
             <Card className="animate-rise">
               <CardHeader
-                icon="ticket"
-                title="PS Slot"
+                icon="skill-head"
+                title="Personalized Skill"
                 subtitle="Recent PS course slots."
                 action={
-                  <LinkButton href="/passes" size="sm" variant="ghost" iconRight="chevron-right">
+                  <LinkButton href="/personalized-skill" size="sm" variant="ghost" iconRight="chevron-right">
                     All
                   </LinkButton>
                 }
@@ -1607,8 +1607,8 @@ async function StudentDashboard({
                   title="No PS slots booked yet"
                   description="Book a PS course slot with level and From–To timing."
                   action={
-                    <LinkButton href="/passes" size="sm" variant="secondary" icon="plus">
-                      Book PS Slot
+                    <LinkButton href="/personalized-skill" size="sm" variant="secondary" icon="plus">
+                      Book Personalized Skill
                     </LinkButton>
                   }
                 />
@@ -1697,8 +1697,8 @@ function StudentQuickLinks({
     isPortalModuleEnabled(portalNavDisabled, "/worklog")
       ? { href: "/worklog", icon: "clipboard" as const, label: "Log today's work", tone: "blue" as const }
       : null,
-    isPortalModuleEnabled(portalNavDisabled, "/passes")
-      ? { href: "/passes", icon: "ticket" as const, label: "Book PS Slot", tone: "amber" as const }
+    isPortalModuleEnabled(portalNavDisabled, "/personalized-skill")
+      ? { href: "/personalized-skill", icon: "skill-head" as const, label: "Book Personalized Skill", tone: "amber" as const }
       : null,
     { href: "/linkedin", icon: "linkedin" as const, label: "Submit LinkedIn post", tone: "green" as const },
     isStaff
@@ -1735,7 +1735,7 @@ function StudentQuickLink({
   tone,
 }: {
   href: string;
-  icon: "clipboard" | "ticket" | "note" | "chart" | "trophy" | "linkedin";
+  icon: "clipboard" | "ticket" | "note" | "chart" | "trophy" | "linkedin" | "skill-head";
   label: string;
   tone: "blue" | "red" | "amber" | "green";
 }) {

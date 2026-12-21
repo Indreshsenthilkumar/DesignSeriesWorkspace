@@ -159,7 +159,7 @@ export function ApprovalsClient({
                   return (
                     <TR key={pass.id} interactive>
                       <TD>
-                        <Link href={`/console/people/${pass.student.id}`} prefetch={false}>
+                        <Link href={`/console/people/${encodeURIComponent(pass.student.rollNo?.trim() || pass.student.id)}`} prefetch={false}>
                           <PersonCell
                             name={pass.student.name}
                             seed={pass.student.id}
@@ -219,7 +219,7 @@ export function ApprovalsClient({
               return (
                 <li key={pass.id} className="surface-flat min-w-0 overflow-hidden p-3.5">
                   <div className="flex min-w-0 items-start justify-between gap-2">
-                    <Link href={`/console/people/${pass.student.id}`} prefetch={false} className="min-w-0 flex-1">
+                    <Link href={`/console/people/${encodeURIComponent(pass.student.rollNo?.trim() || pass.student.id)}`} prefetch={false} className="min-w-0 flex-1">
                       <PersonCell
                         name={pass.student.name}
                         seed={pass.student.id}
@@ -264,7 +264,7 @@ export function ApprovalsClient({
         <Modal
           open
           onClose={() => setViewing(null)}
-          title="PS Slot Entry Details"
+          title="Personalized Skill Entry Details"
           size="md"
           footer={
             <Button variant="secondary" onClick={() => setViewing(null)}>

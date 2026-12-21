@@ -550,7 +550,7 @@ export function PersonDetailClient({
 
           {/* PS Slots */}
           <Card>
-            <CardHeader icon="ticket" title="PS Slots" subtitle="Booked course slots & completion status." />
+            <CardHeader icon="ticket" title="Personalized Skills" subtitle="Booked course slots & completion status." />
             {passes.length === 0 ? (
               <EmptyState compact icon="ticket" title="No PS slots booked" />
             ) : (

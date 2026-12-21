@@ -62,9 +62,9 @@ export const STUDENT_NAV: NavItem[] = [
     description: "Apply for leaves or OnDuty requests and track mentor approvals.",
   },
   {
-    href: "/passes",
-    label: "PS Slot",
-    icon: "ticket",
+    href: "/personalized-skill",
+    label: "Personalized Skill",
+    icon: "skill-head",
     description: "Book PS course slots with level & timing and log course completion status.",
   },
   {
@@ -148,9 +148,9 @@ export const CONSOLE_NAV: NavItem[] = [
     description: "Assign sprint work and track completion.",
   },
   {
-    href: "/console/passes",
-    label: "PS Slots",
-    icon: "ticket",
+    href: "/console/personalized-skills",
+    label: "Personalized Skills",
+    icon: "skill-head",
     permission: "permActivityApproval",
     description: "View student PS slot bookings and course completion statuses.",
   },
@@ -223,7 +223,11 @@ export function isPortalModuleEnabled(
   const disabled = parseDisabledPortalModules(disabledStr);
   if (disabled.size === 0) return true;
   const key = href.replace(/^\//, "").toLowerCase();
-  return !disabled.has(key) && !disabled.has(href.toLowerCase());
+  if (disabled.has(key) || disabled.has(href.toLowerCase())) return false;
+  if (key === "personalized-skill" && (disabled.has("passes") || disabled.has("/passes"))) {
+    return false;
+  }
+  return true;
 }
 
 /** Filter My Portal navigation items based on portalNavDisabled string. */
@@ -231,10 +235,7 @@ export function studentNavFor(disabledStr?: string | null): NavItem[] {
   const disabled = parseDisabledPortalModules(disabledStr);
   if (disabled.size === 0) return STUDENT_NAV;
 
-  return STUDENT_NAV.filter((item) => {
-    const itemKey = item.href.replace(/^\//, "").toLowerCase();
-    return !disabled.has(itemKey) && !disabled.has(item.href.toLowerCase());
-  });
+  return STUDENT_NAV.filter((item) => isPortalModuleEnabled(disabledStr, item.href));
 }
 
 /** First enabled My Portal route for redirects, or null if all are disabled. */
@@ -256,6 +257,14 @@ export function consoleNavFor(user: PermissionSubject): NavItem[] {
 export function isActive(pathname: string, href: string): boolean {
   if (href === "/dashboard" || href === "/console") return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+export function personProfileHref(person: { id: string; rollNo?: string | null }): string {
+  const roll = (person.rollNo ?? "").trim();
+  if (roll && !roll.includes("@")) {
+    return `/console/people/${encodeURIComponent(roll)}`;
+  }
+  return `/console/people/${encodeURIComponent(person.id)}`;
 }
 
 /** Human title for the current route, used by the top bar and <title>. */

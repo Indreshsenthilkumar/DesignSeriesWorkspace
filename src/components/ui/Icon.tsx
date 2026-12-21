@@ -31,7 +31,7 @@ export type IconName =
   | "logout" | "menu" | "more" | "alert" | "info" | "pin" | "edit" | "trash"
   | "link" | "paperclip" | "file" | "image" | "linkedin" | "github" | "mail" | "phone" | "sparkle" | "target"
   | "flag" | "lock" | "eye" | "eye-off" | "refresh" | "qr" | "ticket" | "book"
-  | "trophy" | "award" | "spinner" | "message";
+  | "trophy" | "award" | "spinner" | "message" | "skill-head";
 
 /** Lucide accepts `absoluteStrokeWidth`; the plain SVG brand marks ignore it. */
 type Glyph = (props: SVGProps<SVGSVGElement> & { absoluteStrokeWidth?: boolean }) => React.ReactNode;
@@ -98,6 +98,7 @@ const MAP: Record<IconName, Glyph> = {
   award: Award,
   spinner: Loader2,
   message: MessageSquare,
+  "skill-head": SkillHead,
 };
 
 /**
@@ -132,6 +133,21 @@ function BrandGithub({
   <svg viewBox="0 0 24 24" fill="currentColor" stroke="none" {...props}>
     <path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.26.8-.57v-2c-3.34.72-4.04-1.6-4.04-1.6-.54-1.39-1.33-1.76-1.33-1.76-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.43.37.81 1.1.81 2.22v3.29c0 .31.2.68.82.56A12 12 0 0 0 12 .3z" />
   </svg>
+  );
+}
+
+export function SkillHead({
+  absoluteStrokeWidth: _abs,
+  strokeWidth: _sw,
+  ...props
+}: SVGProps<SVGSVGElement> & { absoluteStrokeWidth?: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" stroke="none" {...props}>
+      {/* Head profile silhouette */}
+      <path d="M10.2 3.2c-3.5 0-6.2 2.6-6.2 6 0 1.4.4 2.5.7 3.2l-1.5 2.4c-.3.5 0 1.1.6 1.2l1.1.2v1.6c0 1.1.9 2 2 2h1.5v2.2h6.8v-3.1c2.5-1.1 4.1-3.5 4.1-6.3 0-.4 0-.8-.1-1.2a6.4 6.4 0 0 1-5.8-7.4c-1-.5-2.1-.8-3.2-.8zm-.7 14.3h-2v-1.9l-1-.2 1.1-1.8c-.4-.8-.9-2.1-.9-3.4 0-2.6 2.1-4.6 4.7-4.6.4 0 .8 0 1.2.1a6.4 6.4 0 0 0 4.6 7.8c-.3 1.7-1.4 3.1-3 3.8v2.2H9.5v-2z" />
+      {/* Gear */}
+      <path d="M16.7 2.2h-1.4l-.3 1.3c-.4.1-.8.3-1.2.5l-1.1-.7-1 1 .7 1.1c-.2.4-.4.8-.5 1.2l-1.3.3v1.4l1.3.3c.1.4.3.8.5 1.2l-.7 1.1 1 1 1.1-.7c.4.2.8.4 1.2.5l.3 1.3h1.4l.3-1.3c.4-.1.8-.3 1.2-.5l1.1.7 1-1-.7-1.1c.2-.4.4-.8.5-1.2l1.3-.3V6.9l-1.3-.3c-.1-.4-.3-.8-.5-1.2l.7-1.1-1-1-1.1.7c-.4-.2-.8-.4-1.2-.5l-.3-1.3zM16 9.8a2.2 2.2 0 1 1 0-4.4 2.2 2.2 0 0 1 0 4.4z" />
+    </svg>
   );
 }
 

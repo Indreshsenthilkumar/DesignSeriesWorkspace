@@ -1,0 +1,301 @@
+import { fail, handler, ok } from "@/lib/api";
+import { requireApiUser } from "@/lib/auth";
+import { can, type PermissionSubject } from "@/lib/permissions";
+import { prisma } from "@/lib/prisma";
+import {
+  buildStudentSkillProfile,
+  SKILL_CATEGORIES,
+  type ImportedPSkillRecord,
+  type SkillCategory,
+  type StudentSkillProfile,
+} from "@/lib/ps-skills";
+
+function isAuthorized(actor: PermissionSubject): boolean {
+  return (
+    can(actor, "permActivityApproval") ||
+    actor.role === "ADMIN" ||
+    actor.role === "SUPER_ADMIN"
+  );
+}
+
+export type AdminSkillStudentRow = {
+  id: string;
+  name: string;
+  rollNo: string;
+  department: string;
+  year: string;
+  domain: string;
+  profile: StudentSkillProfile;
+};
+
+export const GET = handler(async (request: Request) => {
+  const actor = await requireApiUser();
+  if (!isAuthorized(actor as PermissionSubject)) {
+    return fail("You do not have permission to view student skills.", 403);
+  }
+
+  const { searchParams } = new URL(request.url);
+  const studentId = searchParams.get("studentId")?.trim();
+
+  if (studentId) {
+    const student = await prisma.user.findUnique({
+      where: { id: studentId },
+      select: {
+        id: true,
+        name: true,
+        rollNo: true,
+        department: true,
+        year: true,
+        domain: true,
+        passes: {
+          where: { status: { not: "CANCELLED" } },
+          orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+          select: {
+            id: true,
+            date: true,
+            fromTime: true,
+            toTime: true,
+            destination: true,
+            reason: true,
+            category: true,
+            status: true,
+            remark: true,
+            reviewedAt: true,
+            createdAt: true,
+          },
+        },
+      },
+    });
+    if (!student) return fail("Student not found.", 404);
+
+    const imported = prisma.studentPSkillProfile
+      ? await prisma.studentPSkillProfile
+          .findUnique({
+            where: { userId: student.id },
+            select: {
+              softwareCount: true,
+              hardwareCount: true,
+              generalCount: true,
+              advancedCount: true,
+              beginnerCount: true,
+              otherCount: true,
+              totalCount: true,
+              skillsJson: true,
+              hasDiscrepancy: true,
+              discrepancyNote: true,
+              importedAt: true,
+            },
+          })
+          .catch(() => null)
+      : null;
+
+    const importedRecord: ImportedPSkillRecord | null = imported
+      ? { ...imported, importedAt: imported.importedAt.toISOString() }
+      : null;
+
+    const profile = buildStudentSkillProfile(
+      student.passes.map((p) => ({
+        id: p.id,
+        date: p.date,
+        fromTime: p.fromTime,
+        toTime: p.toTime,
+        destination: p.destination,
+        reason: p.reason,
+        category: p.category,
+        status: p.status,
+        remark: p.remark,
+        reviewedAt: p.reviewedAt?.toISOString() ?? null,
+        createdAt: p.createdAt.toISOString(),
+      })),
+      undefined,
+      importedRecord
+    );
+
+    return ok({
+      student: {
+        id: student.id,
+        name: student.name,
+        rollNo: student.rollNo,
+        department: student.department,
+        year: student.year,
+        domain: student.domain,
+      },
+      profile,
+    });
+  }
+
+  const q = (searchParams.get("q") ?? "").trim().toLowerCase();
+  const department = (searchParams.get("department") ?? "ALL").trim();
+  const year = (searchParams.get("year") ?? "ALL").trim();
+  const status = (searchParams.get("status") ?? "ALL").trim();
+  const category = (searchParams.get("category") ?? "ALL").trim();
+  const page = Math.max(1, Number(searchParams.get("page") ?? "1") || 1);
+  const pageSize = Math.min(50, Math.max(5, Number(searchParams.get("pageSize") ?? "20") || 20));
+
+  const [students, importedProfiles] = await Promise.all([
+    prisma.user.findMany({
+      where: {
+        systemStatus: "ACTIVE",
+        role: { in: ["STUDENT", "STUDENT_ADMIN"] },
+      },
+      orderBy: [{ name: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        rollNo: true,
+        department: true,
+        year: true,
+        domain: true,
+        passes: {
+          where: { status: { not: "CANCELLED" } },
+          orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+          select: {
+            id: true,
+            date: true,
+            fromTime: true,
+            toTime: true,
+            destination: true,
+            reason: true,
+            category: true,
+            status: true,
+            remark: true,
+            reviewedAt: true,
+            createdAt: true,
+          },
+        },
+      },
+    }),
+    prisma.studentPSkillProfile
+      ? prisma.studentPSkillProfile
+          .findMany({
+            select: {
+              userId: true,
+              softwareCount: true,
+              hardwareCount: true,
+              generalCount: true,
+              advancedCount: true,
+              beginnerCount: true,
+              otherCount: true,
+              totalCount: true,
+              skillsJson: true,
+              hasDiscrepancy: true,
+              discrepancyNote: true,
+              importedAt: true,
+            },
+          })
+          .catch(() => [])
+      : Promise.resolve([]),
+  ]);
+
+  const importedByUserId = new Map<string, ImportedPSkillRecord>();
+  for (const imp of importedProfiles) {
+    importedByUserId.set(imp.userId, {
+      ...imp,
+      importedAt: imp.importedAt.toISOString(),
+    });
+  }
+
+  const now = new Date();
+  const departmentsSet = new Set<string>();
+  const yearsSet = new Set<string>();
+
+  let completedStudents = 0;
+  let pendingStudents = 0;
+  let noBookingStudents = 0;
+  let totalRecordedSkills = 0;
+  const categoryDistribution: Record<SkillCategory, number> = {
+    "Software Skills": 0,
+    "Hardware Skills": 0,
+    "General Skills": 0,
+    "Advanced Skills": 0,
+    "Beginner Skills": 0,
+    "Other Skills": 0,
+  };
+
+  const allRows: AdminSkillStudentRow[] = students.map((s) => {
+    if (s.department) departmentsSet.add(s.department);
+    if (s.year) yearsSet.add(s.year);
+
+    const profile = buildStudentSkillProfile(
+      s.passes.map((p) => ({
+        id: p.id,
+        date: p.date,
+        fromTime: p.fromTime,
+        toTime: p.toTime,
+        destination: p.destination,
+        reason: p.reason,
+        category: p.category,
+        status: p.status,
+        remark: p.remark,
+        reviewedAt: p.reviewedAt?.toISOString() ?? null,
+        createdAt: p.createdAt.toISOString(),
+      })),
+      now,
+      importedByUserId.get(s.id) ?? null
+    );
+
+    if (profile.assessmentStatus === "COMPLETED") completedStudents++;
+    else if (profile.assessmentStatus === "PENDING") pendingStudents++;
+    else noBookingStudents++;
+
+    totalRecordedSkills += profile.totalSkills;
+    for (const cat of SKILL_CATEGORIES) {
+      categoryDistribution[cat] += profile.countsByCategory[cat];
+    }
+
+    return {
+      id: s.id,
+      name: s.name,
+      rollNo: s.rollNo,
+      department: s.department,
+      year: s.year,
+      domain: s.domain,
+      profile,
+    };
+  });
+
+  const filtered = allRows.filter((row) => {
+    if (department !== "ALL" && row.department !== department) return false;
+    if (year !== "ALL" && row.year !== year) return false;
+    if (status !== "ALL" && row.profile.assessmentStatus !== status) return false;
+    if (
+      category !== "ALL" &&
+      (row.profile.countsByCategory[category as SkillCategory] ?? 0) === 0
+    ) {
+      return false;
+    }
+    if (q) {
+      const hay = `${row.name} ${row.rollNo} ${row.department} ${row.year}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const totalFiltered = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const start = (safePage - 1) * pageSize;
+  const paginatedRows = filtered.slice(start, start + pageSize);
+
+  return ok({
+    overview: {
+      totalStudents: allRows.length,
+      completedStudents,
+      pendingStudents,
+      noBookingStudents,
+      totalRecordedSkills,
+      categoryDistribution,
+    },
+    filters: {
+      departments: Array.from(departmentsSet).sort(),
+      years: Array.from(yearsSet).sort(),
+    },
+    pagination: {
+      page: safePage,
+      pageSize,
+      total: totalFiltered,
+      totalPages,
+    },
+    rows: paginatedRows,
+  });
+});

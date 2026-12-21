@@ -54,6 +54,8 @@ model User {
   updatedAt            DateTime           @updatedAt
   reviewedPasses       ActivityPass[]     @relation("PassReviewer")
   passes               ActivityPass[]     @relation("PassOwner")
+  pSkillProfile        StudentPSkillProfile?
+  pSkillImportBatches  PSkillImportBatch[] @relation("PSkillImportActor")
   attendance           Attendance[]
   auditLogs            AuditLog[]
   reviewedExtensions   ExtensionRequest[] @relation("ExtensionReviewer")
@@ -774,5 +776,56 @@ model AnnouncementPushDelivery {
   @@unique([announcementId, subscriptionId])
   @@index([announcementId, status])
   @@index([userId])
+}
+
+model PSkillImportBatch {
+  id                  String                 @id @default(cuid())
+  fileName            String
+  fileHash            String
+  sheetName           String                 @default("ALL STUDENTS")
+  importedById        String
+  totalRows           Int                    @default(0)
+  matchedRows         Int                    @default(0)
+  unmatchedRows       Int                    @default(0)
+  createdProfiles     Int                    @default(0)
+  updatedProfiles     Int                    @default(0)
+  totalSkillsImported Int                    @default(0)
+  discrepancyCount    Int                    @default(0)
+  summaryJson         String                 @default("{}") @db.Text
+  createdAt           DateTime               @default(now())
+  importedBy          User                   @relation("PSkillImportActor", fields: [importedById], references: [id], onDelete: Cascade)
+  profiles            StudentPSkillProfile[]
+
+  @@index([fileHash])
+  @@index([createdAt])
+}
+
+model StudentPSkillProfile {
+  id              String             @id @default(cuid())
+  userId          String             @unique
+  importBatchId   String?
+  regNumber       String
+  studentName     String
+  mailId          String             @default("")
+  year            String             @default("")
+  department      String             @default("")
+  softwareCount   Int                @default(0)
+  hardwareCount   Int                @default(0)
+  generalCount    Int                @default(0)
+  advancedCount   Int                @default(0)
+  beginnerCount   Int                @default(0)
+  otherCount      Int                @default(0)
+  totalCount      Int                @default(0)
+  skillsJson      String             @default("[]") @db.Text
+  rawRowJson      String             @default("{}") @db.Text
+  hasDiscrepancy  Boolean            @default(false)
+  discrepancyNote String             @default("")
+  importedAt      DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  importBatch     PSkillImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+
+  @@index([regNumber])
+  @@index([importBatchId])
 }
 
