@@ -9,7 +9,7 @@ import { Barcode } from "@/components/ui/Barcode";
 import { Button } from "@/components/ui/Button";
 import { DataRow } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Field, Input, Textarea } from "@/components/ui/Field";
+import { Field, Input, Select, Textarea } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { MobileFAB } from "@/components/ui/MobileFAB";
 import { ConfirmDialog, Modal } from "@/components/ui/Modal";
@@ -17,8 +17,11 @@ import { useToast } from "@/components/ui/Toast";
 import { addDays, formatDay, toDayKey } from "@/lib/dates";
 import {
   getPsSlotDisplayState,
+  PS_COURSE_CATEGORIES,
+  PS_COURSES,
   PS_LEVEL_SUGGESTIONS,
   splitCourseAndLevel,
+  type PsCourseCategory,
   type PsSlotDisplayState,
 } from "@/lib/ps-slot";
 import { cn } from "@/lib/utils";
@@ -67,6 +70,8 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
   const today = toDayKey();
   const tomorrow = addDays(today, 1);
 
+  const [selectedCategory, setSelectedCategory] = useState<"ALL" | PsCourseCategory>("ALL");
+  const [customCourse, setCustomCourse] = useState("");
   const [form, setForm] = useState({
     courseName: "",
     level: "Level 1",
@@ -77,6 +82,16 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
+  const visibleCourses = useMemo(() => {
+    if (selectedCategory === "ALL") return PS_COURSES;
+    return PS_COURSES.filter((c) => c.category === selectedCategory);
+  }, [selectedCategory]);
+
+  const effectiveCourseName =
+    form.courseName === "OTHERS" && customCourse.trim().length >= 2
+      ? customCourse.trim()
+      : form.courseName.trim();
+
   const filteredPasses = useMemo(() => {
     if (statusFilter === "ALL") return passes;
     return passes.filter((p) => getPsSlotDisplayState(p.status, p.date, p.toTime, now) === statusFilter);
@@ -84,7 +99,7 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
 
   const submit = async () => {
     const next: Record<string, string> = {};
-    if (form.courseName.trim().length < 2) next.courseName = "Required";
+    if (effectiveCourseName.length < 2) next.courseName = "Required";
     if (!form.level.trim()) next.level = "Required";
     if (!form.date) next.date = "Required";
     if (form.toTime <= form.fromTime) next.toTime = "Must be after From time";
@@ -97,7 +112,7 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          courseName: form.courseName.trim(),
+          courseName: effectiveCourseName,
           level: form.level.trim(),
           date: form.date,
           fromTime: form.fromTime,
@@ -115,6 +130,8 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
 
       toast.success("PS slot saved");
       setRequestOpen(false);
+      setSelectedCategory("ALL");
+      setCustomCourse("");
       setForm({
         courseName: "",
         level: "Level 1",
@@ -242,14 +259,85 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
           }}
           className="flex flex-col gap-4"
         >
+          <Field label="Course Category" htmlFor="ps-category">
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSelectedCategory("ALL")}
+                className={cn(
+                  "rounded-full border px-3 py-1 text-[11.5px] font-medium transition-colors cursor-pointer",
+                  selectedCategory === "ALL"
+                    ? "border-[var(--color-brand-blue)] bg-[var(--color-brand-blue-050)] text-[var(--color-brand-blue)] dark:bg-blue-950/40"
+                    : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+                )}
+              >
+                All ({PS_COURSES.length})
+              </button>
+              {PS_COURSE_CATEGORIES.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory(cat);
+                    if (
+                      form.courseName &&
+                      !PS_COURSES.some((c) => c.category === cat && c.name === form.courseName)
+                    ) {
+                      setForm((prev) => ({ ...prev, courseName: "" }));
+                    }
+                  }}
+                  className={cn(
+                    "rounded-full border px-3 py-1 text-[11.5px] font-medium transition-colors cursor-pointer",
+                    selectedCategory === cat
+                      ? "border-[var(--color-brand-blue)] bg-[var(--color-brand-blue-050)] text-[var(--color-brand-blue)] dark:bg-blue-950/40"
+                      : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+                  )}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </Field>
+
           <Field label="Course Name" htmlFor="ps-course" required error={errors.courseName}>
-            <Input
-              id="ps-course"
-              value={form.courseName}
-              onChange={(e) => setForm((prev) => ({ ...prev, courseName: e.target.value }))}
-              placeholder="e.g. Python Programming"
-              invalid={Boolean(errors.courseName)}
-            />
+            <div className="space-y-2">
+              <Select
+                id="ps-course"
+                value={form.courseName}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setForm((prev) => ({ ...prev, courseName: val }));
+                  if (val !== "OTHERS") setCustomCourse("");
+                }}
+                invalid={Boolean(errors.courseName)}
+              >
+                <option value="">Select a course…</option>
+                {selectedCategory === "ALL"
+                  ? PS_COURSE_CATEGORIES.map((cat) => (
+                      <optgroup key={cat} label={cat}>
+                        {PS_COURSES.filter((c) => c.category === cat).map((course) => (
+                          <option key={`${cat}-${course.name}`} value={course.name}>
+                            {course.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))
+                  : visibleCourses.map((course) => (
+                      <option key={`${course.category}-${course.name}`} value={course.name}>
+                        {course.name}
+                      </option>
+                    ))}
+              </Select>
+
+              {form.courseName === "OTHERS" ? (
+                <Input
+                  id="ps-course-custom"
+                  value={customCourse}
+                  onChange={(e) => setCustomCourse(e.target.value)}
+                  placeholder="Optional: specify custom course name"
+                />
+              ) : null}
+            </div>
           </Field>
 
           <Field label="Level" htmlFor="ps-level" required error={errors.level}>
