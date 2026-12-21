@@ -26,26 +26,33 @@ export default async function ConsolePassesPage({
   const params = await searchParams;
   const filter = params.status ?? "ALL";
 
-  const passes = await prisma.activityPass.findMany({
-    where: { status: { not: "CANCELLED" } },
-    orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-    take: 250,
-    select: {
-      id: true,
-      date: true,
-      fromTime: true,
-      toTime: true,
-      destination: true,
-      reason: true,
-      category: true,
-      status: true,
-      passCode: true,
-      remark: true,
-      createdAt: true,
-      reviewer: { select: { name: true } },
-      user: { select: { id: true, name: true, rollNo: true, department: true, domain: true, year: true, mobile: true } },
-    },
-  });
+  const [passes, students] = await Promise.all([
+    prisma.activityPass.findMany({
+      where: { status: { not: "CANCELLED" } },
+      orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+      take: 250,
+      select: {
+        id: true,
+        date: true,
+        fromTime: true,
+        toTime: true,
+        destination: true,
+        reason: true,
+        category: true,
+        status: true,
+        passCode: true,
+        remark: true,
+        createdAt: true,
+        reviewer: { select: { name: true } },
+        user: { select: { id: true, name: true, rollNo: true, department: true, domain: true, year: true, mobile: true } },
+      },
+    }),
+    prisma.user.findMany({
+      where: { systemStatus: "ACTIVE", role: { in: ["STUDENT", "STUDENT_ADMIN"] } },
+      orderBy: [{ name: "asc" }],
+      select: { id: true, name: true, rollNo: true },
+    }),
+  ]);
 
   const now = new Date();
   let scheduledCount = 0;
@@ -105,7 +112,7 @@ export default async function ConsolePassesPage({
               />
             </StatGrid>
 
-            <ApprovalsClient passes={rows} filter={filter} />
+            <ApprovalsClient passes={rows} filter={filter} students={students} />
           </>
         }
         skillsView={<AdminSkillsView />}

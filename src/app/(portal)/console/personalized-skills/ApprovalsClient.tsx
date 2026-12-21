@@ -9,11 +9,12 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, DataRow } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Input } from "@/components/ui/Field";
+import { Field, Input, Select } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
 import { TBody, TD, TH, THead, TR, Table, TableWrap } from "@/components/ui/Table";
-import { formatDay, relativeTime } from "@/lib/dates";
-import { splitCourseAndLevel, type PsSlotDisplayState } from "@/lib/ps-slot";
+import { useToast } from "@/components/ui/Toast";
+import { formatDay, relativeTime, toDayKey } from "@/lib/dates";
+import { PS_COURSES, splitCourseAndLevel, type PsSlotDisplayState } from "@/lib/ps-slot";
 
 export type ApprovalRow = {
   id: string;
@@ -43,14 +44,57 @@ export type ApprovalRow = {
 export function ApprovalsClient({
   passes,
   filter,
+  students = [],
 }: {
   passes: ApprovalRow[];
   filter: string;
+  students?: Array<{ id: string; name: string; rollNo: string }>;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const [query, setQuery] = useState("");
   const [dateFilter, setDateFilter] = useState("");
   const [viewing, setViewing] = useState<ApprovalRow | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const [editForm, setEditForm] = useState({
+    courseName: "",
+    level: "",
+    date: "",
+    fromTime: "09:00",
+    toTime: "11:00",
+    status: "BOOKED",
+    remark: "",
+  });
+
+  const [addOpen, setAddOpen] = useState(false);
+  const [addForm, setAddForm] = useState({
+    studentId: students[0]?.id ?? "",
+    courseName: PS_COURSES[0]?.name ?? "",
+    level: "Level 1",
+    date: toDayKey(),
+    fromTime: "09:00",
+    toTime: "11:00",
+    status: "BOOKED",
+  });
+
+  const openEntry = (pass: ApprovalRow) => {
+    const parsed = splitCourseAndLevel(pass.destination);
+    setViewing(pass);
+    setEditing(false);
+    setConfirmDelete(false);
+    setEditForm({
+      courseName: parsed.courseName,
+      level: parsed.level,
+      date: pass.date,
+      fromTime: pass.fromTime,
+      toTime: pass.toTime,
+      status: pass.status === "COMPLETED" || pass.status === "NOT_COMPLETED" ? pass.status : "BOOKED",
+      remark: pass.remark || "",
+    });
+  };
 
   const activeFilter = ["ALL", "SCHEDULED", "AWAITING_STATUS", "COMPLETED", "NOT_COMPLETED"].includes(filter)
     ? filter
@@ -69,7 +113,7 @@ export function ApprovalsClient({
     });
   }, [passes, activeFilter, dateFilter, query]);
 
-  const setFilter = (next: string) => router.push(`/console/passes?status=${next}`);
+  const setFilter = (next: string) => router.push(`/console/personalized-skills?status=${next}`);
 
   const renderStateBadge = (state: PsSlotDisplayState) => {
     if (state === "COMPLETED") return <Badge tone="green" icon="check-circle">Completed</Badge>;
@@ -104,6 +148,18 @@ export function ApprovalsClient({
               All dates
             </Button>
           ) : null}
+          <Button
+            size="sm"
+            variant="primary"
+            icon="plus"
+            onClick={() => {
+              setAddForm((prev) => ({ ...prev, studentId: prev.studentId || students[0]?.id || "" }));
+              setAddOpen(true);
+            }}
+            className="ml-auto"
+          >
+            Add Slot
+          </Button>
 
           <div className="flex flex-wrap items-center gap-1 rounded-[10px] border p-0.5 ml-auto" style={{ borderColor: "var(--line-default)" }}>
             {[
@@ -201,7 +257,7 @@ export function ApprovalsClient({
                         </p>
                       </TD>
                       <TD>
-                        <Button size="sm" variant="ghost" onClick={() => setViewing(pass)}>
+                        <Button size="sm" variant="ghost" onClick={() => openEntry(pass)}>
                           View
                         </Button>
                       </TD>
@@ -249,7 +305,7 @@ export function ApprovalsClient({
 
                   <div className="mt-2.5 flex items-center justify-between text-[11px]" style={{ color: "var(--text-faint)" }}>
                     <span>Booked {relativeTime(pass.createdAt)}</span>
-                    <Button size="sm" variant="ghost" onClick={() => setViewing(pass)}>
+                    <Button size="sm" variant="ghost" onClick={() => openEntry(pass)}>
                       View details
                     </Button>
                   </div>
@@ -263,34 +319,340 @@ export function ApprovalsClient({
       {viewing ? (
         <Modal
           open
-          onClose={() => setViewing(null)}
+          onClose={() => {
+            if (busy) return;
+            setViewing(null);
+            setEditing(false);
+            setConfirmDelete(false);
+          }}
           title="Personalized Skill Entry Details"
           size="md"
           footer={
-            <Button variant="secondary" onClick={() => setViewing(null)}>
-              Close
-            </Button>
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                {confirmDelete ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      loading={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        try {
+                          const res = await fetch("/api/passes", {
+                            method: "DELETE",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ id: viewing.id }),
+                          });
+                          const json = await res.json();
+                          if (!json.ok) {
+                            toast.error("Delete failed", json.error);
+                            return;
+                          }
+                          toast.success("Slot deleted");
+                          setViewing(null);
+                          setConfirmDelete(false);
+                          router.refresh();
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      Confirm Delete
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => setConfirmDelete(false)}
+                    >
+                      Cancel
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    icon="trash"
+                    disabled={busy}
+                    onClick={() => setConfirmDelete(true)}
+                  >
+                    Delete
+                  </Button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {editing ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => setEditing(false)}
+                    >
+                      Cancel Edit
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      loading={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        try {
+                          const res = await fetch("/api/passes", {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              id: viewing.id,
+                              courseName: editForm.courseName.trim(),
+                              level: editForm.level.trim(),
+                              date: editForm.date,
+                              fromTime: editForm.fromTime,
+                              toTime: editForm.toTime,
+                              status: editForm.status,
+                              remark: editForm.remark.trim(),
+                            }),
+                          });
+                          const json = await res.json();
+                          if (!json.ok) {
+                            toast.error("Update failed", json.error);
+                            return;
+                          }
+                          toast.success("Slot updated");
+                          setViewing(null);
+                          setEditing(false);
+                          router.refresh();
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      Save Changes
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
+                      Edit
+                    </Button>
+                    <Button variant="secondary" onClick={() => setViewing(null)}>
+                      Close
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
           }
         >
-          <dl>
-            <DataRow label="Student" value={<strong>{viewing.student.name}</strong>} />
-            <DataRow label="Roll number" value={viewing.student.rollNo} mono />
-            <DataRow label="Domain" value={viewing.student.domain} />
-            <DataRow label="Course & Level" value={viewing.destination} />
-            <DataRow label="Slot Date" value={formatDay(viewing.date, "long")} />
-            <DataRow label="Slot Timing" value={`${viewing.fromTime} – ${viewing.toTime}`} mono />
-            <DataRow label="Slot Status" value={renderStateBadge(viewing.displayState)} />
-            <DataRow
-              label="Course Completion Note"
-              value={viewing.remark || "Not updated by student yet"}
-            />
-            {viewing.reason && !viewing.reason.startsWith("PS Slot") ? (
-              <DataRow label="Slot Notes" value={viewing.reason} />
-            ) : null}
-            <DataRow label="Code" value={viewing.passCode} mono />
-          </dl>
+          {editing ? (
+            <div className="space-y-3">
+              <Field label="Course Name" htmlFor="edit-course">
+                <Input
+                  id="edit-course"
+                  value={editForm.courseName}
+                  onChange={(e) => setEditForm((p) => ({ ...p, courseName: e.target.value }))}
+                />
+              </Field>
+              <Field label="Level" htmlFor="edit-level">
+                <Input
+                  id="edit-level"
+                  value={editForm.level}
+                  onChange={(e) => setEditForm((p) => ({ ...p, level: e.target.value }))}
+                />
+              </Field>
+              <div className="grid gap-2.5 sm:grid-cols-3">
+                <Field label="Date" htmlFor="edit-date">
+                  <Input
+                    id="edit-date"
+                    type="date"
+                    value={editForm.date}
+                    onChange={(e) => setEditForm((p) => ({ ...p, date: e.target.value }))}
+                  />
+                </Field>
+                <Field label="From" htmlFor="edit-from">
+                  <Input
+                    id="edit-from"
+                    type="time"
+                    value={editForm.fromTime}
+                    onChange={(e) => setEditForm((p) => ({ ...p, fromTime: e.target.value }))}
+                  />
+                </Field>
+                <Field label="To" htmlFor="edit-to">
+                  <Input
+                    id="edit-to"
+                    type="time"
+                    value={editForm.toTime}
+                    onChange={(e) => setEditForm((p) => ({ ...p, toTime: e.target.value }))}
+                  />
+                </Field>
+              </div>
+              <Field label="Status" htmlFor="edit-status">
+                <Select
+                  id="edit-status"
+                  value={editForm.status}
+                  onChange={(e) => setEditForm((p) => ({ ...p, status: e.target.value }))}
+                >
+                  <option value="BOOKED">Scheduled / Pending</option>
+                  <option value="COMPLETED">Completed</option>
+                  <option value="NOT_COMPLETED">Not Completed</option>
+                </Select>
+              </Field>
+              <Field label="Completion Note" htmlFor="edit-remark">
+                <Input
+                  id="edit-remark"
+                  value={editForm.remark}
+                  onChange={(e) => setEditForm((p) => ({ ...p, remark: e.target.value }))}
+                  placeholder="Optional completion note"
+                />
+              </Field>
+            </div>
+          ) : (
+            <dl>
+              <DataRow label="Student" value={<strong>{viewing.student.name}</strong>} />
+              <DataRow label="Roll number" value={viewing.student.rollNo} mono />
+              <DataRow label="Domain" value={viewing.student.domain} />
+              <DataRow label="Course & Level" value={viewing.destination} />
+              <DataRow label="Slot Date" value={formatDay(viewing.date, "long")} />
+              <DataRow label="Slot Timing" value={`${viewing.fromTime} – ${viewing.toTime}`} mono />
+              <DataRow label="Slot Status" value={renderStateBadge(viewing.displayState)} />
+              <DataRow
+                label="Course Completion Note"
+                value={viewing.remark || "Not updated by student yet"}
+              />
+              {viewing.reason && !viewing.reason.startsWith("PS Slot") && !viewing.reason.startsWith("Personalized Skill") ? (
+                <DataRow label="Slot Notes" value={viewing.reason} />
+              ) : null}
+              <DataRow label="Code" value={viewing.passCode} mono />
+            </dl>
+          )}
         </Modal>
       ) : null}
+
+      {/* Add Slot Modal */}
+      <Modal
+        open={addOpen}
+        onClose={() => !busy && setAddOpen(false)}
+        title="Add Personalized Skill Slot"
+        size="md"
+        footer={
+          <div className="flex w-full items-center justify-end gap-2">
+            <Button variant="secondary" disabled={busy} onClick={() => setAddOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              icon="check"
+              loading={busy}
+              disabled={!addForm.studentId || !addForm.courseName.trim()}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  const res = await fetch("/api/passes", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      studentId: addForm.studentId,
+                      courseName: addForm.courseName.trim(),
+                      level: addForm.level.trim(),
+                      date: addForm.date,
+                      fromTime: addForm.fromTime,
+                      toTime: addForm.toTime,
+                      status: addForm.status,
+                      category: "PS_SLOT",
+                    }),
+                  });
+                  const json = await res.json();
+                  if (!json.ok) {
+                    toast.error("Could not add slot", json.error);
+                    return;
+                  }
+                  toast.success("Personalized Skill slot added");
+                  setAddOpen(false);
+                  router.refresh();
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Add Slot
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <Field label="Student" htmlFor="add-student" required>
+            <Select
+              id="add-student"
+              value={addForm.studentId}
+              onChange={(e) => setAddForm((p) => ({ ...p, studentId: e.target.value }))}
+            >
+              {students.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.rollNo})
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Course Name" htmlFor="add-course" required>
+            <Select
+              id="add-course"
+              value={addForm.courseName}
+              onChange={(e) => setAddForm((p) => ({ ...p, courseName: e.target.value }))}
+            >
+              {PS_COURSES.map((c) => (
+                <option key={`${c.category}-${c.name}`} value={c.name}>
+                  {c.name} ({c.category})
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Level" htmlFor="add-level" required>
+            <Input
+              id="add-level"
+              value={addForm.level}
+              onChange={(e) => setAddForm((p) => ({ ...p, level: e.target.value }))}
+            />
+          </Field>
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            <Field label="Date" htmlFor="add-date" required>
+              <Input
+                id="add-date"
+                type="date"
+                value={addForm.date}
+                onChange={(e) => setAddForm((p) => ({ ...p, date: e.target.value }))}
+              />
+            </Field>
+            <Field label="From" htmlFor="add-from" required>
+              <Input
+                id="add-from"
+                type="time"
+                value={addForm.fromTime}
+                onChange={(e) => setAddForm((p) => ({ ...p, fromTime: e.target.value }))}
+              />
+            </Field>
+            <Field label="To" htmlFor="add-to" required>
+              <Input
+                id="add-to"
+                type="time"
+                value={addForm.toTime}
+                onChange={(e) => setAddForm((p) => ({ ...p, toTime: e.target.value }))}
+              />
+            </Field>
+          </div>
+          <Field label="Initial Status" htmlFor="add-status">
+            <Select
+              id="add-status"
+              value={addForm.status}
+              onChange={(e) => setAddForm((p) => ({ ...p, status: e.target.value }))}
+            >
+              <option value="BOOKED">Scheduled / Pending</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="NOT_COMPLETED">Not Completed</option>
+            </Select>
+          </Field>
+        </div>
+      </Modal>
     </>
   );
 }

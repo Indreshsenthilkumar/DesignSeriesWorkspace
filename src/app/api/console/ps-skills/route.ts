@@ -1,4 +1,5 @@
-import { fail, handler, ok } from "@/lib/api";
+import { z } from "zod";
+import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiUser } from "@/lib/auth";
 import { can, type PermissionSubject } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -298,4 +299,273 @@ export const GET = handler(async (request: Request) => {
     },
     rows: paginatedRows,
   });
+});
+
+const CATEGORY_TO_COUNT_FIELD: Record<
+  SkillCategory,
+  "softwareCount" | "hardwareCount" | "generalCount" | "advancedCount" | "beginnerCount" | "otherCount"
+> = {
+  "Software Skills": "softwareCount",
+  "Hardware Skills": "hardwareCount",
+  "General Skills": "generalCount",
+  "Advanced Skills": "advancedCount",
+  "Beginner Skills": "beginnerCount",
+  "Other Skills": "otherCount",
+};
+
+type StoredSkillItem = {
+  name: string;
+  category: SkillCategory;
+  levels: string[];
+  rawLine?: string;
+};
+
+function parseStoredSkills(skillsJson: string): StoredSkillItem[] {
+  try {
+    const arr = JSON.parse(skillsJson);
+    if (!Array.isArray(arr)) return [];
+    return arr.map((s) => ({
+      name: String(s?.name ?? "").trim(),
+      category: SKILL_CATEGORIES.includes(s?.category) ? s.category : "Other Skills",
+      levels: Array.isArray(s?.levels) ? s.levels.map((l: unknown) => String(l).trim()).filter(Boolean) : [],
+      rawLine: typeof s?.rawLine === "string" ? s.rawLine : undefined,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function recountSkills(skills: StoredSkillItem[]) {
+  const counts = {
+    softwareCount: 0,
+    hardwareCount: 0,
+    generalCount: 0,
+    advancedCount: 0,
+    beginnerCount: 0,
+    otherCount: 0,
+    totalCount: 0,
+  };
+  for (const s of skills) {
+    const field = CATEGORY_TO_COUNT_FIELD[s.category] ?? "otherCount";
+    counts[field]++;
+    counts.totalCount++;
+  }
+  return counts;
+}
+
+const addSkillSchema = z.object({
+  studentId: z.string().min(1),
+  name: z.string().trim().min(1, "Enter skill name.").max(160),
+  category: z.enum(SKILL_CATEGORIES),
+  levels: z.array(z.string().trim().min(1).max(60)).optional().default([]),
+});
+
+export const POST = handler(async (request: Request) => {
+  const actor = await requireApiUser();
+  if (!isAuthorized(actor as PermissionSubject)) {
+    return fail("You do not have permission to add student skills.", 403);
+  }
+  if (!prisma.studentPSkillProfile) {
+    return fail("P-Skill profile table is unavailable.", 503);
+  }
+
+  const data = addSkillSchema.parse(await request.json());
+  const student = await prisma.user.findUnique({
+    where: { id: data.studentId },
+    select: { id: true, name: true, rollNo: true, email: true, year: true, department: true },
+  });
+  if (!student) return fail("Student not found.", 404);
+
+  const existing = await prisma.studentPSkillProfile.findUnique({
+    where: { userId: student.id },
+  });
+
+  const skills = existing ? parseStoredSkills(existing.skillsJson) : [];
+  const nextLevels = data.levels.filter(Boolean);
+  skills.push({
+    name: data.name,
+    category: data.category,
+    levels: nextLevels,
+    rawLine: nextLevels.length > 0 ? `${data.name} – ${nextLevels.join(", ")}` : data.name,
+  });
+
+  const counts = existing
+    ? {
+        softwareCount: existing.softwareCount,
+        hardwareCount: existing.hardwareCount,
+        generalCount: existing.generalCount,
+        advancedCount: existing.advancedCount,
+        beginnerCount: existing.beginnerCount,
+        otherCount: existing.otherCount,
+        totalCount: existing.totalCount,
+      }
+    : recountSkills([]);
+  const field = CATEGORY_TO_COUNT_FIELD[data.category];
+  counts[field] += 1;
+  counts.totalCount += 1;
+
+  const saved = await prisma.studentPSkillProfile.upsert({
+    where: { userId: student.id },
+    create: {
+      userId: student.id,
+      regNumber: student.rollNo || student.id,
+      studentName: student.name,
+      mailId: student.email,
+      year: student.year,
+      department: student.department,
+      ...counts,
+      skillsJson: JSON.stringify(skills),
+    },
+    update: {
+      ...counts,
+      skillsJson: JSON.stringify(skills),
+      importedAt: new Date(),
+    },
+  });
+
+  await audit(actor.id, "PSKILL_ADMIN_ADD", "StudentPSkillProfile", saved.id, {
+    studentId: student.id,
+    skill: data.name,
+    category: data.category,
+  });
+
+  return ok({ profile: saved }, 201);
+});
+
+const patchProfileSchema = z.object({
+  studentId: z.string().min(1),
+  skills: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(160),
+        category: z.enum(SKILL_CATEGORIES),
+        levels: z.array(z.string().trim().min(1).max(60)).default([]),
+      })
+    )
+    .optional(),
+  counts: z
+    .object({
+      softwareCount: z.number().int().min(0),
+      hardwareCount: z.number().int().min(0),
+      generalCount: z.number().int().min(0),
+      advancedCount: z.number().int().min(0),
+      beginnerCount: z.number().int().min(0),
+      otherCount: z.number().int().min(0),
+      totalCount: z.number().int().min(0),
+    })
+    .optional(),
+});
+
+export const PATCH = handler(async (request: Request) => {
+  const actor = await requireApiUser();
+  if (!isAuthorized(actor as PermissionSubject)) {
+    return fail("You do not have permission to edit student skills.", 403);
+  }
+  if (!prisma.studentPSkillProfile) {
+    return fail("P-Skill profile table is unavailable.", 503);
+  }
+
+  const data = patchProfileSchema.parse(await request.json());
+  const existing = await prisma.studentPSkillProfile.findUnique({
+    where: { userId: data.studentId },
+  });
+  if (!existing) return fail("Student skill profile not found.", 404);
+
+  const nextSkills: StoredSkillItem[] = data.skills
+    ? data.skills.map((s) => ({
+        name: s.name,
+        category: s.category,
+        levels: s.levels,
+        rawLine: s.levels.length > 0 ? `${s.name} – ${s.levels.join(", ")}` : s.name,
+      }))
+    : parseStoredSkills(existing.skillsJson);
+
+  const nextCounts = data.counts ?? (data.skills ? recountSkills(nextSkills) : undefined);
+
+  const updated = await prisma.studentPSkillProfile.update({
+    where: { userId: data.studentId },
+    data: {
+      ...(nextCounts ?? {}),
+      skillsJson: JSON.stringify(nextSkills),
+      importedAt: new Date(),
+    },
+  });
+
+  await audit(actor.id, "PSKILL_ADMIN_EDIT", "StudentPSkillProfile", updated.id, {
+    studentId: data.studentId,
+    totalCount: updated.totalCount,
+  });
+
+  return ok({ profile: updated });
+});
+
+const deleteSkillSchema = z.object({
+  studentId: z.string().min(1),
+  skillIndex: z.number().int().min(0).optional(),
+  deleteProfile: z.boolean().optional(),
+});
+
+export const DELETE = handler(async (request: Request) => {
+  const actor = await requireApiUser();
+  if (!isAuthorized(actor as PermissionSubject)) {
+    return fail("You do not have permission to delete student skills.", 403);
+  }
+  if (!prisma.studentPSkillProfile) {
+    return fail("P-Skill profile table is unavailable.", 503);
+  }
+
+  const data = deleteSkillSchema.parse(await request.json());
+  const existing = await prisma.studentPSkillProfile.findUnique({
+    where: { userId: data.studentId },
+  });
+  if (!existing) return fail("Student skill profile not found.", 404);
+
+  if (data.deleteProfile) {
+    await prisma.studentPSkillProfile.delete({
+      where: { userId: data.studentId },
+    });
+    await audit(actor.id, "PSKILL_ADMIN_DELETE_PROFILE", "StudentPSkillProfile", existing.id, {
+      studentId: data.studentId,
+    });
+    return ok({ deleted: true, studentId: data.studentId });
+  }
+
+  if (data.skillIndex === undefined) {
+    return fail("Specify skillIndex or deleteProfile.", 400);
+  }
+
+  const skills = parseStoredSkills(existing.skillsJson);
+  if (data.skillIndex < 0 || data.skillIndex >= skills.length) {
+    return fail("Skill index out of range.", 404);
+  }
+
+  const [removed] = skills.splice(data.skillIndex, 1);
+  const counts = {
+    softwareCount: existing.softwareCount,
+    hardwareCount: existing.hardwareCount,
+    generalCount: existing.generalCount,
+    advancedCount: existing.advancedCount,
+    beginnerCount: existing.beginnerCount,
+    otherCount: existing.otherCount,
+    totalCount: existing.totalCount,
+  };
+  const field = CATEGORY_TO_COUNT_FIELD[removed.category];
+  counts[field] = Math.max(0, counts[field] - 1);
+  counts.totalCount = Math.max(0, counts.totalCount - 1);
+
+  const updated = await prisma.studentPSkillProfile.update({
+    where: { userId: data.studentId },
+    data: {
+      ...counts,
+      skillsJson: JSON.stringify(skills),
+      importedAt: new Date(),
+    },
+  });
+
+  await audit(actor.id, "PSKILL_ADMIN_DELETE_SKILL", "StudentPSkillProfile", updated.id, {
+    studentId: data.studentId,
+    removedSkill: removed.name,
+  });
+
+  return ok({ profile: updated });
 });

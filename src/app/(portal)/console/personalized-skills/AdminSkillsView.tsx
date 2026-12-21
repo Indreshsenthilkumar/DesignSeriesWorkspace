@@ -11,6 +11,7 @@ import { Input, Select } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { TBody, TD, TH, THead, TR, Table, TableWrap } from "@/components/ui/Table";
+import { useToast } from "@/components/ui/Toast";
 import { formatDay } from "@/lib/dates";
 import { SKILL_CATEGORIES, type SkillCategory, type StudentSkillProfile } from "@/lib/ps-skills";
 import { PSkillImportModal } from "./PSkillImportModal";
@@ -48,6 +49,7 @@ type DirectoryResponse = {
 };
 
 export function AdminSkillsView() {
+  const toast = useToast();
   const [data, setData] = useState<DirectoryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +62,33 @@ export function AdminSkillsView() {
   const [page, setPage] = useState(1);
   const [selectedStudent, setSelectedStudent] = useState<AdminSkillRow | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+
+  const [skillBusy, setSkillBusy] = useState(false);
+  const [newSkillName, setNewSkillName] = useState("");
+  const [newSkillCategory, setNewSkillCategory] = useState<SkillCategory>("Software Skills");
+  const [newSkillLevels, setNewSkillLevels] = useState("");
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editCategory, setEditCategory] = useState<SkillCategory>("Software Skills");
+  const [editLevels, setEditLevels] = useState("");
+  const [confirmDeleteProfile, setConfirmDeleteProfile] = useState(false);
+
+  const refreshSelectedStudent = useCallback(async (studentId: string) => {
+    try {
+      const res = await fetch(`/api/console/ps-skills?studentId=${encodeURIComponent(studentId)}`, {
+        cache: "no-store",
+      });
+      const json = await res.json();
+      if (json.ok && json.data?.student && json.data?.profile) {
+        setSelectedStudent({
+          ...json.data.student,
+          profile: json.data.profile,
+        });
+      }
+    } catch {
+      /* ignore transient error */
+    }
+  }, []);
 
   const loadDirectory = useCallback(async () => {
     setLoading(true);
@@ -344,7 +373,11 @@ export function AdminSkillsView() {
       {/* Admin Student Details Modal */}
       <Modal
         open={Boolean(selectedStudent)}
-        onClose={() => setSelectedStudent(null)}
+        onClose={() => {
+          setSelectedStudent(null);
+          setEditingIdx(null);
+          setConfirmDeleteProfile(false);
+        }}
         size="lg"
         title={selectedStudent ? `${selectedStudent.name} — Skill Profile` : "Skill Profile"}
         description={
@@ -353,9 +386,72 @@ export function AdminSkillsView() {
             : undefined
         }
         footer={
-          <Button variant="secondary" onClick={() => setSelectedStudent(null)}>
-            Close
-          </Button>
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            {selectedStudent && selectedStudent.profile.source === "EXCEL_IMPORT" ? (
+              confirmDeleteProfile ? (
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    loading={skillBusy}
+                    onClick={async () => {
+                      if (!selectedStudent) return;
+                      setSkillBusy(true);
+                      try {
+                        const res = await fetch("/api/console/ps-skills", {
+                          method: "DELETE",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ studentId: selectedStudent.id, deleteProfile: true }),
+                        });
+                        const json = await res.json();
+                        if (!json.ok) {
+                          toast.error("Delete failed", json.error);
+                          return;
+                        }
+                        toast.success("Skill profile deleted");
+                        setConfirmDeleteProfile(false);
+                        setSelectedStudent(null);
+                        void loadDirectory();
+                      } finally {
+                        setSkillBusy(false);
+                      }
+                    }}
+                  >
+                    Confirm Delete Profile
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={skillBusy}
+                    onClick={() => setConfirmDeleteProfile(false)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  icon="trash"
+                  onClick={() => setConfirmDeleteProfile(true)}
+                >
+                  Delete Profile
+                </Button>
+              )
+            ) : (
+              <span />
+            )}
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setSelectedStudent(null);
+                setEditingIdx(null);
+                setConfirmDeleteProfile(false);
+              }}
+            >
+              Close
+            </Button>
+          </div>
         }
       >
         {selectedStudent ? (
@@ -401,6 +497,79 @@ export function AdminSkillsView() {
               ))}
             </div>
 
+            {/* Add Skill Form */}
+            <div
+              className="rounded-[10px] border p-3 space-y-2"
+              style={{ borderColor: "var(--line-soft)", background: "var(--surface-sunken)" }}
+            >
+              <p className="text-[12px] font-semibold text-[var(--text-strong)]">
+                Add Skill
+              </p>
+              <div className="grid gap-2 sm:grid-cols-4">
+                <Input
+                  value={newSkillName}
+                  onChange={(e) => setNewSkillName(e.target.value)}
+                  placeholder="Skill name…"
+                  className="sm:col-span-2"
+                />
+                <Select
+                  value={newSkillCategory}
+                  onChange={(e) => setNewSkillCategory(e.target.value as SkillCategory)}
+                >
+                  {SKILL_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </Select>
+                <Input
+                  value={newSkillLevels}
+                  onChange={(e) => setNewSkillLevels(e.target.value)}
+                  placeholder="Levels (e.g. LEVEL 1,2)"
+                />
+              </div>
+              <div className="flex justify-end">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon="plus"
+                  loading={skillBusy}
+                  disabled={!newSkillName.trim()}
+                  onClick={async () => {
+                    if (!selectedStudent || !newSkillName.trim()) return;
+                    setSkillBusy(true);
+                    try {
+                      const levels = newSkillLevels.trim() ? [newSkillLevels.trim()] : [];
+                      const res = await fetch("/api/console/ps-skills", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          studentId: selectedStudent.id,
+                          name: newSkillName.trim(),
+                          category: newSkillCategory,
+                          levels,
+                        }),
+                      });
+                      const json = await res.json();
+                      if (!json.ok) {
+                        toast.error("Could not add skill", json.error);
+                        return;
+                      }
+                      toast.success("Skill added");
+                      setNewSkillName("");
+                      setNewSkillLevels("");
+                      await refreshSelectedStudent(selectedStudent.id);
+                      void loadDirectory();
+                    } finally {
+                      setSkillBusy(false);
+                    }
+                  }}
+                >
+                  Add Skill
+                </Button>
+              </div>
+            </div>
+
             {/* Recorded Skills List */}
             <div className="space-y-2">
               <h4 className="text-[13px] font-semibold text-[var(--text-strong)]">
@@ -412,28 +581,152 @@ export function AdminSkillsView() {
                 </p>
               ) : (
                 <div className="max-h-60 divide-y overflow-y-auto rounded-[10px] border" style={{ borderColor: "var(--line-soft)" }}>
-                  {selectedStudent.profile.skills.map((skill) => (
+                  {selectedStudent.profile.skills.map((skill, idx) => (
                     <div
-                      key={`${skill.category}-${skill.name}`}
-                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                      key={`${skill.category}-${skill.name}-${idx}`}
+                      className="px-3 py-2 space-y-2"
                     >
-                      <div>
-                        <p className="font-medium text-[var(--text-strong)]">{skill.name}</p>
-                        <p className="text-[11.5px] text-[var(--text-faint)]">
-                          {skill.category} · {formatDay(skill.latestDate, "medium")}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap gap-1">
-                        {skill.levels.length > 0 ? (
-                          skill.levels.map((lvl) => (
-                            <Badge key={lvl} tone="blue">
-                              {lvl}
-                            </Badge>
-                          ))
-                        ) : (
-                          <Badge tone="slate">Completed</Badge>
-                        )}
-                      </div>
+                      {editingIdx === idx ? (
+                        <div className="space-y-2">
+                          <div className="grid gap-2 sm:grid-cols-3">
+                            <Input
+                              value={editName}
+                              onChange={(e) => setEditName(e.target.value)}
+                              placeholder="Skill name"
+                            />
+                            <Select
+                              value={editCategory}
+                              onChange={(e) => setEditCategory(e.target.value as SkillCategory)}
+                            >
+                              {SKILL_CATEGORIES.map((c) => (
+                                <option key={c} value={c}>
+                                  {c}
+                                </option>
+                              ))}
+                            </Select>
+                            <Input
+                              value={editLevels}
+                              onChange={(e) => setEditLevels(e.target.value)}
+                              placeholder="Levels (e.g. LEVEL 1,2)"
+                            />
+                          </div>
+                          <div className="flex justify-end gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={skillBusy}
+                              onClick={() => setEditingIdx(null)}
+                            >
+                              Cancel
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              loading={skillBusy}
+                              disabled={!editName.trim()}
+                              onClick={async () => {
+                                if (!selectedStudent || !editName.trim()) return;
+                                setSkillBusy(true);
+                                try {
+                                  const nextSkills = selectedStudent.profile.skills.map((s, i) =>
+                                    i === idx
+                                      ? {
+                                          name: editName.trim(),
+                                          category: editCategory,
+                                          levels: editLevels.trim() ? [editLevels.trim()] : [],
+                                        }
+                                      : { name: s.name, category: s.category, levels: s.levels }
+                                  );
+                                  const res = await fetch("/api/console/ps-skills", {
+                                    method: "PATCH",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({
+                                      studentId: selectedStudent.id,
+                                      skills: nextSkills,
+                                    }),
+                                  });
+                                  const json = await res.json();
+                                  if (!json.ok) {
+                                    toast.error("Update failed", json.error);
+                                    return;
+                                  }
+                                  toast.success("Skill updated");
+                                  setEditingIdx(null);
+                                  await refreshSelectedStudent(selectedStudent.id);
+                                  void loadDirectory();
+                                } finally {
+                                  setSkillBusy(false);
+                                }
+                              }}
+                            >
+                              Save
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="font-medium text-[var(--text-strong)]">{skill.name}</p>
+                            <p className="text-[11.5px] text-[var(--text-faint)]">
+                              {skill.category} · {formatDay(skill.latestDate, "medium")}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {skill.levels.length > 0 ? (
+                              skill.levels.map((lvl) => (
+                                <Badge key={lvl} tone="blue">
+                                  {lvl}
+                                </Badge>
+                              ))
+                            ) : (
+                              <Badge tone="slate">Completed</Badge>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setEditingIdx(idx);
+                                setEditName(skill.name);
+                                setEditCategory(skill.category);
+                                setEditLevels(skill.levels.join(", "));
+                              }}
+                            >
+                              Edit
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={skillBusy}
+                              onClick={async () => {
+                                if (!selectedStudent) return;
+                                setSkillBusy(true);
+                                try {
+                                  const res = await fetch("/api/console/ps-skills", {
+                                    method: "DELETE",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({
+                                      studentId: selectedStudent.id,
+                                      skillIndex: idx,
+                                    }),
+                                  });
+                                  const json = await res.json();
+                                  if (!json.ok) {
+                                    toast.error("Delete failed", json.error);
+                                    return;
+                                  }
+                                  toast.success("Skill removed");
+                                  await refreshSelectedStudent(selectedStudent.id);
+                                  void loadDirectory();
+                                } finally {
+                                  setSkillBusy(false);
+                                }
+                              }}
+                            >
+                              Delete
+                            </Button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
