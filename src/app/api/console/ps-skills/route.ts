@@ -130,6 +130,9 @@ export const GET = handler(async (request: Request) => {
   const year = (searchParams.get("year") ?? "ALL").trim();
   const status = (searchParams.get("status") ?? "ALL").trim();
   const category = (searchParams.get("category") ?? "ALL").trim();
+  const minSkillsRaw = Number(searchParams.get("minSkills") ?? "0");
+  const minSkills = Number.isFinite(minSkillsRaw) && minSkillsRaw > 0 ? minSkillsRaw : 0;
+  const sort = (searchParams.get("sort") ?? "name_asc").trim();
   const page = Math.max(1, Number(searchParams.get("page") ?? "1") || 1);
   const pageSize = Math.min(50, Math.max(5, Number(searchParams.get("pageSize") ?? "20") || 20));
 
@@ -265,12 +268,25 @@ export const GET = handler(async (request: Request) => {
     ) {
       return false;
     }
+    if (minSkills > 0 && row.profile.totalSkills < minSkills) return false;
     if (q) {
-      const hay = `${row.name} ${row.rollNo} ${row.department} ${row.year}`.toLowerCase();
+      const skillHay = row.profile.skills.map((s) => s.name).join(" ");
+      const hay = `${row.name} ${row.rollNo} ${row.department} ${row.year} ${skillHay}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
+
+  if (sort === "skills_desc") {
+    filtered.sort((a, b) => b.profile.totalSkills - a.profile.totalSkills || a.name.localeCompare(b.name));
+  } else if (sort === "skills_asc") {
+    filtered.sort((a, b) => a.profile.totalSkills - b.profile.totalSkills || a.name.localeCompare(b.name));
+  } else if (sort === "updated_desc") {
+    filtered.sort((a, b) =>
+      (b.profile.lastAssessmentDate ?? "").localeCompare(a.profile.lastAssessmentDate ?? "") ||
+      a.name.localeCompare(b.name)
+    );
+  }
 
   const totalFiltered = filtered.length;
   const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));

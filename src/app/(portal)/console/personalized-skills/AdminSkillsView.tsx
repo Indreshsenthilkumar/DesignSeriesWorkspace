@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input, Select } from "@/components/ui/Field";
+import { GmailSectionSearch, type SectionFilter } from "@/components/ui/GmailSectionSearch";
 import { Modal } from "@/components/ui/Modal";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { TBody, TD, TH, THead, TR, Table, TableWrap } from "@/components/ui/Table";
@@ -59,6 +60,8 @@ export function AdminSkillsView() {
   const [year, setYear] = useState("ALL");
   const [status, setStatus] = useState("ALL");
   const [category, setCategory] = useState("ALL");
+  const [minSkills, setMinSkills] = useState("ALL");
+  const [sortBy, setSortBy] = useState("name_asc");
   const [page, setPage] = useState(1);
   const [selectedStudent, setSelectedStudent] = useState<AdminSkillRow | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -100,6 +103,8 @@ export function AdminSkillsView() {
         year,
         status,
         category,
+        minSkills: minSkills === "ALL" ? "0" : minSkills,
+        sort: sortBy,
         page: String(page),
         pageSize: "20",
       });
@@ -117,7 +122,7 @@ export function AdminSkillsView() {
     } finally {
       setLoading(false);
     }
-  }, [query, department, year, status, category, page]);
+  }, [query, department, year, status, category, minSkills, sortBy, page]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -197,78 +202,130 @@ export function AdminSkillsView() {
         </Card>
       ) : null}
 
-      {/* Filters */}
-      <Card className="p-4">
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
-          <Input
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
+      {/* Advanced Gmail-Style Search & Filters */}
+      <GmailSectionSearch
+        searchQuery={query}
+        onSearchChange={(q) => {
+          setQuery(q);
+          setPage(1);
+        }}
+        placeholder="Search name, register no, or skill…"
+        totalResults={data?.pagination.total}
+        onRefresh={() => void loadDirectory()}
+        refreshing={loading}
+        hasActiveFilters={
+          Boolean(query.trim()) ||
+          department !== "ALL" ||
+          year !== "ALL" ||
+          status !== "ALL" ||
+          category !== "ALL" ||
+          minSkills !== "ALL" ||
+          sortBy !== "name_asc"
+        }
+        onClearAll={() => {
+          setQuery("");
+          setDepartment("ALL");
+          setYear("ALL");
+          setStatus("ALL");
+          setCategory("ALL");
+          setMinSkills("ALL");
+          setSortBy("name_asc");
+          setPage(1);
+        }}
+        filters={[
+          {
+            id: "department",
+            label: "Department",
+            icon: "users",
+            value: department,
+            onChange: (val) => {
+              setDepartment(val);
               setPage(1);
-            }}
-            placeholder="Search name or register no…"
-            aria-label="Search students"
-          />
-          <Select
-            value={department}
-            onChange={(e) => {
-              setDepartment(e.target.value);
+            },
+            options: [
+              { label: "All Departments", value: "ALL" },
+              ...(data?.filters.departments ?? []).map((d) => ({ label: d, value: d })),
+            ],
+          },
+          {
+            id: "year",
+            label: "Year / Batch",
+            icon: "calendar",
+            value: year,
+            onChange: (val) => {
+              setYear(val);
               setPage(1);
-            }}
-            aria-label="Filter by department"
-          >
-            <option value="ALL">All Departments</option>
-            {(data?.filters.departments ?? []).map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </Select>
-          <Select
-            value={year}
-            onChange={(e) => {
-              setYear(e.target.value);
+            },
+            options: [
+              { label: "All Years / Batches", value: "ALL" },
+              ...(data?.filters.years ?? []).map((y) => ({ label: y, value: y })),
+            ],
+          },
+          {
+            id: "status",
+            label: "Status",
+            icon: "check-circle",
+            value: status,
+            onChange: (val) => {
+              setStatus(val);
               setPage(1);
-            }}
-            aria-label="Filter by year or batch"
-          >
-            <option value="ALL">All Years / Batches</option>
-            {(data?.filters.years ?? []).map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </Select>
-          <Select
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
+            },
+            options: [
+              { label: "All Statuses", value: "ALL" },
+              { label: "Completed", value: "COMPLETED" },
+              { label: "Pending", value: "PENDING" },
+              { label: "No Booking", value: "NO_BOOKING" },
+            ],
+          },
+          {
+            id: "category",
+            label: "Skill Category",
+            icon: "layers",
+            value: category,
+            onChange: (val) => {
+              setCategory(val);
               setPage(1);
-            }}
-            aria-label="Filter by assessment status"
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="COMPLETED">Completed</option>
-            <option value="PENDING">Pending</option>
-            <option value="NO_BOOKING">No Booking</option>
-          </Select>
-          <Select
-            value={category}
-            onChange={(e) => {
-              setCategory(e.target.value);
+            },
+            options: [
+              { label: "All Skill Categories", value: "ALL" },
+              ...SKILL_CATEGORIES.map((cat) => ({ label: cat, value: cat })),
+            ],
+          },
+          {
+            id: "minSkills",
+            label: "Skill Count",
+            icon: "award",
+            value: minSkills,
+            onChange: (val) => {
+              setMinSkills(val);
               setPage(1);
-            }}
-            aria-label="Filter by skill category"
-          >
-            <option value="ALL">All Skill Categories</option>
-            {SKILL_CATEGORIES.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </Card>
+            },
+            options: [
+              { label: "Any Skill Count", value: "ALL" },
+              { label: "1+ Skills", value: "1" },
+              { label: "5+ Skills", value: "5" },
+              { label: "10+ Skills", value: "10" },
+              { label: "20+ Skills", value: "20" },
+            ],
+          },
+          {
+            id: "sort",
+            label: "Sort",
+            icon: "filter",
+            value: sortBy,
+            onChange: (val) => {
+              setSortBy(val);
+              setPage(1);
+            },
+            options: [
+              { label: "Name (A–Z)", value: "name_asc" },
+              { label: "Most Skills", value: "skills_desc" },
+              { label: "Least Skills", value: "skills_asc" },
+              { label: "Recently Updated", value: "updated_desc" },
+            ],
+          },
+        ] satisfies SectionFilter[]}
+      />
 
       {/* Directory Table */}
       {error ? (
