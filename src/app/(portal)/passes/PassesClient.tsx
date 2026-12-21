@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { LogoLockup } from "@/components/brand/Logo";
@@ -9,7 +9,7 @@ import { Barcode } from "@/components/ui/Barcode";
 import { Button } from "@/components/ui/Button";
 import { DataRow } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Field, Input, Select, Textarea } from "@/components/ui/Field";
+import { Field, Input } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { MobileFAB } from "@/components/ui/MobileFAB";
 import { ConfirmDialog, Modal } from "@/components/ui/Modal";
@@ -17,11 +17,8 @@ import { useToast } from "@/components/ui/Toast";
 import { addDays, formatDay, toDayKey } from "@/lib/dates";
 import {
   getPsSlotDisplayState,
-  PS_COURSE_CATEGORIES,
   PS_COURSES,
-  PS_LEVEL_SUGGESTIONS,
   splitCourseAndLevel,
-  type PsCourseCategory,
   type PsSlotDisplayState,
 } from "@/lib/ps-slot";
 import { cn } from "@/lib/utils";
@@ -70,22 +67,36 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
   const today = toDayKey();
   const tomorrow = addDays(today, 1);
 
-  const [selectedCategory, setSelectedCategory] = useState<"ALL" | PsCourseCategory>("ALL");
+  const [courseQuery, setCourseQuery] = useState("");
+  const [courseDropdownOpen, setCourseDropdownOpen] = useState(false);
   const [customCourse, setCustomCourse] = useState("");
+  const courseContainerRef = useRef<HTMLDivElement>(null);
   const [form, setForm] = useState({
     courseName: "",
     level: "Level 1",
     date: tomorrow,
     fromTime: "09:00",
     toTime: "11:00",
-    reason: "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const visibleCourses = useMemo(() => {
-    if (selectedCategory === "ALL") return PS_COURSES;
-    return PS_COURSES.filter((c) => c.category === selectedCategory);
-  }, [selectedCategory]);
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (courseContainerRef.current && !courseContainerRef.current.contains(e.target as Node)) {
+        setCourseDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
+
+  const matchingCourses = useMemo(() => {
+    const q = courseQuery.trim().toLowerCase();
+    if (!q) return PS_COURSES;
+    return PS_COURSES.filter(
+      (c) => c.name.toLowerCase().includes(q) || c.category.toLowerCase().includes(q)
+    );
+  }, [courseQuery]);
 
   const effectiveCourseName =
     form.courseName === "OTHERS" && customCourse.trim().length >= 2
@@ -99,7 +110,7 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
 
   const submit = async () => {
     const next: Record<string, string> = {};
-    if (effectiveCourseName.length < 2) next.courseName = "Required";
+    if (effectiveCourseName.length < 2) next.courseName = "Select a course";
     if (!form.level.trim()) next.level = "Required";
     if (!form.date) next.date = "Required";
     if (form.toTime <= form.fromTime) next.toTime = "Must be after From time";
@@ -117,7 +128,7 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
           date: form.date,
           fromTime: form.fromTime,
           toTime: form.toTime,
-          reason: form.reason.trim(),
+          reason: "",
           category: "PS_SLOT",
         }),
       });
@@ -130,7 +141,8 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
 
       toast.success("PS slot saved");
       setRequestOpen(false);
-      setSelectedCategory("ALL");
+      setCourseQuery("");
+      setCourseDropdownOpen(false);
       setCustomCourse("");
       setForm({
         courseName: "",
@@ -138,7 +150,6 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
         date: tomorrow,
         fromTime: "09:00",
         toTime: "11:00",
-        reason: "",
       });
       router.refresh();
     } catch {
@@ -259,75 +270,90 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
           }}
           className="flex flex-col gap-4"
         >
-          <Field label="Course Category" htmlFor="ps-category">
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setSelectedCategory("ALL")}
-                className={cn(
-                  "rounded-full border px-3 py-1 text-[11.5px] font-medium transition-colors cursor-pointer",
-                  selectedCategory === "ALL"
-                    ? "border-[var(--color-brand-blue)] bg-[var(--color-brand-blue-050)] text-[var(--color-brand-blue)] dark:bg-blue-950/40"
-                    : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
-                )}
-              >
-                All ({PS_COURSES.length})
-              </button>
-              {PS_COURSE_CATEGORIES.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => {
-                    setSelectedCategory(cat);
-                    if (
-                      form.courseName &&
-                      !PS_COURSES.some((c) => c.category === cat && c.name === form.courseName)
-                    ) {
-                      setForm((prev) => ({ ...prev, courseName: "" }));
-                    }
-                  }}
-                  className={cn(
-                    "rounded-full border px-3 py-1 text-[11.5px] font-medium transition-colors cursor-pointer",
-                    selectedCategory === cat
-                      ? "border-[var(--color-brand-blue)] bg-[var(--color-brand-blue-050)] text-[var(--color-brand-blue)] dark:bg-blue-950/40"
-                      : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
-                  )}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-          </Field>
-
           <Field label="Course Name" htmlFor="ps-course" required error={errors.courseName}>
-            <div className="space-y-2">
-              <Select
-                id="ps-course"
-                value={form.courseName}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setForm((prev) => ({ ...prev, courseName: val }));
-                  if (val !== "OTHERS") setCustomCourse("");
-                }}
-                invalid={Boolean(errors.courseName)}
-              >
-                <option value="">Select a course…</option>
-                {selectedCategory === "ALL"
-                  ? PS_COURSE_CATEGORIES.map((cat) => (
-                      <optgroup key={cat} label={cat}>
-                        {PS_COURSES.filter((c) => c.category === cat).map((course) => (
-                          <option key={`${cat}-${course.name}`} value={course.name}>
-                            {course.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))
-                  : visibleCourses.map((course) => (
-                      <option key={`${course.category}-${course.name}`} value={course.name}>
-                        {course.name}
-                      </option>
-                    ))}
-              </Select>
+            <div ref={courseContainerRef} className="relative space-y-2">
+              <div className="relative">
+                <Input
+                  id="ps-course"
+                  value={courseQuery}
+                  onFocus={() => setCourseDropdownOpen(true)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCourseQuery(val);
+                    setCourseDropdownOpen(true);
+                    const exact = PS_COURSES.find(
+                      (c) => c.name.toLowerCase() === val.trim().toLowerCase()
+                    );
+                    setForm((prev) => ({
+                      ...prev,
+                      courseName: exact ? exact.name : "",
+                    }));
+                    if (!exact) setCustomCourse("");
+                  }}
+                  placeholder="Search and select course…"
+                  autoComplete="off"
+                  invalid={Boolean(errors.courseName)}
+                  className={courseQuery ? "pr-8" : undefined}
+                />
+                {courseQuery ? (
+                  <button
+                    type="button"
+                    aria-label="Clear course search"
+                    onClick={() => {
+                      setCourseQuery("");
+                      setCustomCourse("");
+                      setForm((prev) => ({ ...prev, courseName: "" }));
+                      setCourseDropdownOpen(true);
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--text-faint)] hover:text-[var(--text-strong)]"
+                  >
+                    <Icon name="close" className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
+              </div>
+
+              {courseDropdownOpen ? (
+                <div
+                  className="absolute left-0 right-0 z-30 mt-1 max-h-56 overflow-y-auto rounded-[10px] border shadow-lg"
+                  style={{
+                    background: "var(--surface-raised)",
+                    borderColor: "var(--line-default)",
+                  }}
+                >
+                  {matchingCourses.length === 0 ? (
+                    <div className="px-3 py-2.5 text-[12.5px] text-[var(--text-faint)]">
+                      No matching courses found.
+                    </div>
+                  ) : (
+                    matchingCourses.map((course) => {
+                      const isSelected = form.courseName === course.name;
+                      return (
+                        <button
+                          key={`${course.category}-${course.name}`}
+                          type="button"
+                          onClick={() => {
+                            setForm((prev) => ({ ...prev, courseName: course.name }));
+                            setCourseQuery(course.name);
+                            setCourseDropdownOpen(false);
+                            if (course.name !== "OTHERS") setCustomCourse("");
+                          }}
+                          className={cn(
+                            "flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12.8px] transition-colors cursor-pointer",
+                            isSelected
+                              ? "bg-[var(--color-brand-blue-050)] text-[var(--color-brand-blue)] dark:bg-blue-950/40"
+                              : "text-[var(--text-strong)] hover:bg-[var(--surface-sunken)]"
+                          )}
+                        >
+                          <span className="truncate">{course.name}</span>
+                          <span className="shrink-0 rounded-full border border-[var(--line-soft)] px-2 py-0.5 text-[10.5px] text-[var(--text-muted)]">
+                            {course.category}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              ) : null}
 
               {form.courseName === "OTHERS" ? (
                 <Input
@@ -341,71 +367,24 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
           </Field>
 
           <Field label="Level" htmlFor="ps-level" required error={errors.level}>
-            <div className="space-y-2">
-              <div className="flex flex-wrap gap-1.5">
-                {PS_LEVEL_SUGGESTIONS.map((lvl) => (
-                  <button
-                    key={lvl}
-                    type="button"
-                    onClick={() => setForm((prev) => ({ ...prev, level: lvl }))}
-                    className={cn(
-                      "rounded-full border px-3 py-1 text-[11.5px] font-medium transition-colors cursor-pointer",
-                      form.level.trim().toLowerCase() === lvl.toLowerCase()
-                        ? "border-[var(--color-brand-blue)] bg-[var(--color-brand-blue-050)] text-[var(--color-brand-blue)] dark:bg-blue-950/40"
-                        : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
-                    )}
-                  >
-                    {lvl}
-                  </button>
-                ))}
-              </div>
-              <Input
-                id="ps-level"
-                value={form.level}
-                onChange={(e) => setForm((prev) => ({ ...prev, level: e.target.value }))}
-                placeholder="e.g. Level 2"
-                invalid={Boolean(errors.level)}
-              />
-            </div>
+            <Input
+              id="ps-level"
+              value={form.level}
+              onChange={(e) => setForm((prev) => ({ ...prev, level: e.target.value }))}
+              placeholder="e.g. Level 2"
+              invalid={Boolean(errors.level)}
+            />
           </Field>
 
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Slot Date" htmlFor="ps-date" required error={errors.date}>
-              <div className="space-y-1.5">
-                <Input
-                  id="ps-date"
-                  type="date"
-                  value={form.date}
-                  onChange={(e) => setForm((prev) => ({ ...prev, date: e.target.value }))}
-                  invalid={Boolean(errors.date)}
-                />
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setForm((prev) => ({ ...prev, date: today }))}
-                    className={cn(
-                      "rounded-full px-2.5 py-0.5 text-[10.5px] font-medium border cursor-pointer",
-                      form.date === today
-                        ? "border-[var(--color-brand-blue)] text-[var(--color-brand-blue)] bg-[var(--color-brand-blue-050)]"
-                        : "border-[var(--line-soft)] text-[var(--text-muted)]"
-                    )}
-                  >
-                    Today
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setForm((prev) => ({ ...prev, date: tomorrow }))}
-                    className={cn(
-                      "rounded-full px-2.5 py-0.5 text-[10.5px] font-medium border cursor-pointer",
-                      form.date === tomorrow
-                        ? "border-[var(--color-brand-blue)] text-[var(--color-brand-blue)] bg-[var(--color-brand-blue-050)]"
-                        : "border-[var(--line-soft)] text-[var(--text-muted)]"
-                    )}
-                  >
-                    Tomorrow
-                  </button>
-                </div>
-              </div>
+              <Input
+                id="ps-date"
+                type="date"
+                value={form.date}
+                onChange={(e) => setForm((prev) => ({ ...prev, date: e.target.value }))}
+                invalid={Boolean(errors.date)}
+              />
             </Field>
             <Field label="From" htmlFor="ps-from" required>
               <Input
@@ -425,16 +404,6 @@ export function PassesClient({ passes, holder }: { passes: PassRow[]; holder: Pa
               />
             </Field>
           </div>
-
-          <Field label="Notes (Optional)" htmlFor="ps-notes">
-            <Textarea
-              id="ps-notes"
-              value={form.reason}
-              onChange={(e) => setForm((prev) => ({ ...prev, reason: e.target.value }))}
-              placeholder="Optional notes"
-              rows={2}
-            />
-          </Field>
         </form>
       </Modal>
 
