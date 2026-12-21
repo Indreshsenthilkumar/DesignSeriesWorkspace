@@ -41,7 +41,7 @@ const getCachedRecentNotifications = unstable_cache(
   async () => {
     return prisma.notification.findMany({
       select: NOTIFICATION_SELECT,
-      orderBy: [{ pinned: "desc" }, { createdAt: "desc" }],
+      orderBy: [{ createdAt: "desc" }],
       take: 150,
     });
   },

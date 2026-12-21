@@ -8,11 +8,15 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/Field";
+import { Field, Input, Select, Textarea } from "@/components/ui/Field";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { ConfirmDialog, Modal } from "@/components/ui/Modal";
 import { MobileFAB } from "@/components/ui/MobileFAB";
 import { useToast } from "@/components/ui/Toast";
+import {
+  ANNOUNCEMENT_TEXT_COLORS,
+  FormattedAnnouncementText,
+} from "@/lib/announcement-format";
 import { NOTIFICATION_CATEGORY, ROLES, ROLE_LABEL, type Role } from "@/lib/constants";
 import { relativeTime } from "@/lib/dates";
 import {
@@ -120,6 +124,7 @@ export function AnnouncementConsole({
   const [deleting, setDeleting] = useState<PublishedRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
 
   const menuContainerRef = useRef<HTMLUListElement>(null);
 
@@ -179,7 +184,7 @@ export function AnnouncementConsole({
         <EmptyState
           icon="bell"
           title="Nothing published yet"
-          description="Announcements reach students on their dashboard, in the bell menu and on the announcements page. Pin the ones that must not scroll away."
+          description="Announcements reach students on their dashboard, in the bell menu and on the announcements page. Newest notices appear at the top."
           action={
             <Button icon="plus" onClick={() => setComposing(true)}>
               Write the first one
@@ -223,7 +228,6 @@ export function AnnouncementConsole({
                             <h3 className="text-[14px] font-semibold leading-snug" style={{ color: "var(--text-strong)" }}>
                               {item.title}
                             </h3>
-                            {item.pinned ? <Badge tone="amber" icon="pin">Pinned</Badge> : null}
                           </div>
                           <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-faint)" }}>
                             {item.authorName} · <span suppressHydrationWarning>{relativeTime(item.createdAt)}</span>
@@ -301,9 +305,39 @@ export function AnnouncementConsole({
                       </div>
                     </div>
 
-                    <p className="mt-2.5 whitespace-pre-wrap break-words text-[12.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
-                      {item.body}
-                    </p>
+                    {(() => {
+                      const isExpanded = expandedIds.has(item.id);
+                      const isLong = item.body.length > 180 || item.body.split("\n").length > 3;
+                      return (
+                        <div className="mt-2.5">
+                          <div
+                            className={cn(
+                              "whitespace-pre-wrap break-words text-[12.5px] leading-relaxed",
+                              !isExpanded && isLong && "line-clamp-3"
+                            )}
+                            style={{ color: "var(--text-muted)" }}
+                          >
+                            <FormattedAnnouncementText text={item.body} />
+                          </div>
+                          {isLong ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(item.id)) next.delete(item.id);
+                                  else next.add(item.id);
+                                  return next;
+                                })
+                              }
+                              className="mt-1 text-[11.5px] font-semibold text-[var(--color-brand-blue)] hover:underline cursor-pointer"
+                            >
+                              {isExpanded ? "Show less" : "Show more"}
+                            </button>
+                          ) : null}
+                        </div>
+                      );
+                    })()}
 
                     {item.attachments && item.attachments.length > 0 ? (
                       <AttachmentGallery attachments={item.attachments} compact />
@@ -608,7 +642,26 @@ function AnnouncementEditorDialog({
   const [body, setBody] = useState(initial?.body ?? "");
   const [category, setCategory] = useState(initial?.category ?? "GENERAL");
   const [link, setLink] = useState(initial?.link ?? "");
-  const [pinned, setPinned] = useState(initial?.pinned ?? false);
+  const [showBodyPreview, setShowBodyPreview] = useState(false);
+
+  const wrapBodySelection = (prefix: string, suffix: string, fallbackText: string) => {
+    const el = document.getElementById("a-body") as HTMLTextAreaElement | null;
+    if (!el) {
+      setBody((prev) => `${prev}${prefix}${fallbackText}${suffix}`.slice(0, 4000));
+      return;
+    }
+    const start = el.selectionStart ?? body.length;
+    const end = el.selectionEnd ?? body.length;
+    const selected = body.slice(start, end) || fallbackText;
+    const next = `${body.slice(0, start)}${prefix}${selected}${suffix}${body.slice(end)}`.slice(0, 4000);
+    setBody(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      const cursorStart = start + prefix.length;
+      const cursorEnd = cursorStart + selected.length;
+      el.setSelectionRange(cursorStart, cursorEnd);
+    });
+  };
 
   const isEveryStudentTarget =
     !initialTargets.all &&
@@ -767,7 +820,7 @@ function AnnouncementEditorDialog({
           title: title.trim(),
           body: body.trim(),
           category,
-          pinned,
+          pinned: false,
           link: link.trim(),
           audienceTargets: currentTargets,
         }),
@@ -855,16 +908,98 @@ function AnnouncementEditorDialog({
           required
           error={errors.body}
           hint={`${body.length}/4000`}
-          help="Line breaks and spacing are preserved cleanly for readers."
+          help="Select text and use Bold or Color, or toggle Preview before publishing."
         >
-          <Textarea
-            id="a-body"
-            value={body}
-            onChange={(e) => setBody(e.target.value.slice(0, 4000))}
-            rows={5}
-            placeholder="Write the announcement details…"
-            invalid={Boolean(errors.body)}
-          />
+          <div className="space-y-2">
+            {/* Formatting Toolbar */}
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border px-2.5 py-1.5"
+              style={{ borderColor: "var(--line-default)", background: "var(--surface-sunken)" }}
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => wrapBodySelection("**", "**", "bold text")}
+                  title="Bold selected text"
+                  className="inline-flex h-7 items-center justify-center rounded-md border px-2.5 text-[12px] font-bold transition-colors hover:bg-[var(--surface-raised)] cursor-pointer"
+                  style={{ borderColor: "var(--line-default)", color: "var(--text-strong)" }}
+                >
+                  B
+                </button>
+                <span className="h-4 w-px mx-0.5" style={{ background: "var(--line-default)" }} />
+                {ANNOUNCEMENT_TEXT_COLORS.map((c) => (
+                  <button
+                    key={c.hex}
+                    type="button"
+                    title={`Color: ${c.label}`}
+                    onClick={() => wrapBodySelection(`[color=${c.hex}]`, "[/color]", "colored text")}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors hover:bg-[var(--surface-raised)] cursor-pointer"
+                    style={{ borderColor: "var(--line-default)", color: c.hex }}
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ background: c.hex }}
+                    />
+                    <span className="hidden sm:inline">{c.label}</span>
+                  </button>
+                ))}
+                <label
+                  title="Custom text color"
+                  className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium cursor-pointer hover:bg-[var(--surface-raised)]"
+                  style={{ borderColor: "var(--line-default)", color: "var(--text-muted)" }}
+                >
+                  <span>Custom</span>
+                  <input
+                    type="color"
+                    defaultValue="#1A73E8"
+                    onChange={(e) =>
+                      wrapBodySelection(`[color=${e.target.value.toUpperCase()}]`, "[/color]", "colored text")
+                    }
+                    className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+                  />
+                </label>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBodyPreview((v) => !v)}
+                className={cn(
+                  "inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11.5px] font-semibold transition-colors cursor-pointer",
+                  showBodyPreview
+                    ? "bg-[var(--color-brand-blue)] text-white"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+                )}
+              >
+                <Icon name="eye" className="h-3.5 w-3.5" />
+                {showBodyPreview ? "Edit" : "Preview"}
+              </button>
+            </div>
+
+            {showBodyPreview ? (
+              <div
+                className="min-h-[120px] whitespace-pre-wrap break-words rounded-[10px] border p-3 text-[13px] leading-relaxed"
+                style={{
+                  borderColor: "var(--line-default)",
+                  background: "var(--surface-raised)",
+                  color: "var(--text-default)",
+                }}
+              >
+                {body.trim() ? (
+                  <FormattedAnnouncementText text={body} />
+                ) : (
+                  <span className="text-[var(--text-faint)]">Nothing to preview yet.</span>
+                )}
+              </div>
+            ) : (
+              <Textarea
+                id="a-body"
+                value={body}
+                onChange={(e) => setBody(e.target.value.slice(0, 4000))}
+                rows={5}
+                placeholder="Write the announcement details…"
+                invalid={Boolean(errors.body)}
+              />
+            )}
+          </div>
         </Field>
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -1223,12 +1358,6 @@ function AnnouncementEditorDialog({
           ) : null}
         </div>
 
-        <Checkbox
-          id="a-pinned"
-          checked={pinned}
-          onChange={(e) => setPinned(e.target.checked)}
-          label="Pin announcement to the top"
-        />
       </div>
     </Modal>
   );

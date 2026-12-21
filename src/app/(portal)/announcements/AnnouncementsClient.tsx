@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 
 import { AttachmentChipStrip, AttachmentGallery } from "@/components/features/AnnouncementAttachments";
+import { FormattedAnnouncementText, stripAnnouncementFormatting } from "@/lib/announcement-format";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon, type IconName } from "@/components/ui/Icon";
@@ -188,7 +189,7 @@ export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
             const isRead = item.read || locallyRead.has(item.id);
             const isOpen = openId === item.id;
             const tone = CATEGORY_TONE[item.category] ?? "blue";
-            const previewText = item.body.replace(/\s+/g, " ").trim();
+            const previewText = stripAnnouncementFormatting(item.body).replace(/\s+/g, " ").trim();
             const catLabel = CATEGORY_LABEL[item.category] ?? item.category;
 
             return (
@@ -261,12 +262,6 @@ export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
                           >
                             {catLabel}
                           </span>
-                          {item.pinned ? (
-                            <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-700 dark:text-amber-300 leading-none">
-                              <Icon name="pin" className="h-2.5 w-2.5" />
-                              Pinned
-                            </span>
-                          ) : null}
                         </span>
                       </span>
 
@@ -321,12 +316,12 @@ export function AnnouncementsClient({ items }: { items: AnnouncementRow[] }) {
                 {isOpen ? (
                   <div className="px-4 pb-5 pt-1 sm:pl-[70px] sm:pr-6">
                     <div className="border-t pt-4" style={{ borderColor: "var(--line-soft)" }}>
-                      <p
+                      <div
                         className="whitespace-pre-wrap break-words text-[14px] leading-[1.7]"
                         style={{ color: "var(--text-default)" }}
                       >
-                        {item.body}
-                      </p>
+                        <FormattedAnnouncementText text={item.body} />
+                      </div>
 
                       {item.attachments && item.attachments.length > 0 ? (
                         <AttachmentGallery attachments={item.attachments} />

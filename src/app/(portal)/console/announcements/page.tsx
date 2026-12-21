@@ -17,7 +17,7 @@ export default async function ConsoleAnnouncementsPage() {
 
   const [notifications, options, activeUsers] = await Promise.all([
     prisma.notification.findMany({
-      orderBy: [{ pinned: "desc" }, { createdAt: "desc" }],
+      orderBy: [{ createdAt: "desc" }],
       take: 80,
       select: {
         id: true,
@@ -81,7 +81,6 @@ export default async function ConsoleAnnouncementsPage() {
   });
 
   const audienceSize = members.length;
-  const pinned = rows.filter((r) => r.pinned).length;
   const totalTargeted = rows.reduce((sum, r) => sum + r.targetCount, 0);
   const totalReads = rows.reduce((sum, r) => sum + r.readCount, 0);
   const avgReadRate =
@@ -94,9 +93,8 @@ export default async function ConsoleAnnouncementsPage() {
         description="Publish notices to everyone, combine multiple years, domains, or roles, or target specific students — and inspect live read & unread receipts."
       />
 
-      <StatGrid>
+      <StatGrid className="lg:grid-cols-3">
         <StatTile label="Published" value={rows.length} icon="bell" tone="blue" caption="Most recent 80 shown" />
-        <StatTile label="Pinned" value={pinned} icon="pin" tone={pinned > 3 ? "amber" : "green"} caption={pinned > 3 ? "Consider unpinning some" : "Held at the top"} />
         <StatTile label="Audience" value={audienceSize} icon="users" tone="slate" caption="Active accounts" />
         <StatTile
           label="Average read rate"
