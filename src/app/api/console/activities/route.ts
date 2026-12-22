@@ -18,6 +18,8 @@ const createActivitySchema = z.object({
   description: z.string().trim().max(4000).optional().default(""),
   activityType: z.enum(ACTIVITY_TYPES).default("EXTRA_CLASS"),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD"),
+  repeatUntilDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  excludeSundays: z.boolean().optional().default(true),
   startTime: z.string().regex(/^\d{2}:\d{2}$/, "Start time must be HH:mm"),
   endTime: z.string().regex(/^\d{2}:\d{2}$/, "End time must be HH:mm"),
   mode: z.enum(ACTIVITY_MODES).default("OFFLINE"),
@@ -276,44 +278,69 @@ export const POST = handler(async (req: NextRequest) => {
     return fail("Select at least one active student to assign this activity.", 400);
   }
 
-  const created = await prisma.$transaction(async (tx) => {
-    const activity = await tx.activity.create({
-      data: {
-        title: data.title,
-        description: data.description,
-        activityType: data.activityType,
-        date: data.date,
-        startTime: data.startTime,
-        endTime: data.endTime,
-        mode: data.mode,
-        location: data.location,
-        targetType: data.targetType,
-        targetYearsJson: JSON.stringify(data.targetYears),
-        targetDepartmentsJson: JSON.stringify(data.targetDepartments),
-        status: data.status as (typeof ACTIVITY_STATUSES)[number],
-        startOtpGraceMinutes: data.startOtpGraceMinutes,
-        endOtpGraceMinutes: data.endOtpGraceMinutes,
-        requireBothOtps: data.requireBothOtps,
-        allowLateStart: data.allowLateStart,
-        rewardDeductionEnabled: data.rewardDeductionEnabled,
-        rewardDeductionPoints: data.rewardDeductionEnabled
-          ? data.rewardDeductionPoints
-          : 0,
-        createdById: actor.id,
-      },
-    });
+  // Build list of dates (single day or daily schedule series up to repeatUntilDate)
+  const targetDates: string[] = [];
+  if (data.repeatUntilDate && data.repeatUntilDate >= data.date) {
+    const startD = new Date(`${data.date}T00:00:00Z`);
+    const endD = new Date(`${data.repeatUntilDate}T00:00:00Z`);
+    for (
+      let cur = new Date(startD);
+      cur.getTime() <= endD.getTime() && targetDates.length < 60;
+      cur.setUTCDate(cur.getUTCDate() + 1)
+    ) {
+      if (data.excludeSundays && cur.getUTCDay() === 0) continue;
+      targetDates.push(cur.toISOString().slice(0, 10));
+    }
+  }
+  if (targetDates.length === 0) {
+    targetDates.push(data.date);
+  }
 
-    await tx.activityAssignment.createMany({
-      data: Array.from(assignedSet).map((userId) => ({
-        activityId: activity.id,
-        userId,
-        assignedById: actor.id,
-      })),
-      skipDuplicates: true,
-    });
+  const assignedList = Array.from(assignedSet);
+  const createdActivities = await prisma.$transaction(async (tx) => {
+    const list = [];
+    for (const dayKey of targetDates) {
+      const activity = await tx.activity.create({
+        data: {
+          title: data.title,
+          description: data.description,
+          activityType: data.activityType,
+          date: dayKey,
+          startTime: data.startTime,
+          endTime: data.endTime,
+          mode: data.mode,
+          location: data.location,
+          targetType: data.targetType,
+          targetYearsJson: JSON.stringify(data.targetYears),
+          targetDepartmentsJson: JSON.stringify(data.targetDepartments),
+          status: data.status as (typeof ACTIVITY_STATUSES)[number],
+          startOtpGraceMinutes: data.startOtpGraceMinutes,
+          endOtpGraceMinutes: data.endOtpGraceMinutes,
+          requireBothOtps: data.requireBothOtps,
+          allowLateStart: data.allowLateStart,
+          rewardDeductionEnabled: data.rewardDeductionEnabled,
+          rewardDeductionPoints: data.rewardDeductionEnabled
+            ? data.rewardDeductionPoints
+            : 0,
+          createdById: actor.id,
+        },
+      });
 
-    return activity;
+      await tx.activityAssignment.createMany({
+        data: assignedList.map((userId) => ({
+          activityId: activity.id,
+          userId,
+          assignedById: actor.id,
+        })),
+        skipDuplicates: true,
+      });
+
+      list.push(activity);
+    }
+    return list;
   });
+
+  const created = createdActivities[0];
 
   await audit(
     actor.id,
@@ -323,10 +350,18 @@ export const POST = handler(async (req: NextRequest) => {
     {
       title: created.title,
       date: created.date,
+      createdDaysCount: createdActivities.length,
       assignedCount: assignedSet.size,
       targetType: data.targetType,
     }
   );
 
-  return ok({ activity: created, assignedCount: assignedSet.size }, 201);
+  return ok(
+    {
+      activity: created,
+      createdCount: createdActivities.length,
+      assignedCount: assignedSet.size,
+    },
+    201
+  );
 });

@@ -47,6 +47,21 @@ const STATUS_PILLS = [
   { key: "MISSED", label: "Missed" },
 ] as const;
 
+function resolveDisplayStatus(act: StudentActivityItem): string {
+  if (act.participationStatus === "NOT_STARTED") {
+    const startMs = new Date(`${act.date}T${act.startTime}:00+05:30`).getTime();
+    const endMs = new Date(`${act.date}T${act.endTime}:00+05:30`).getTime();
+    const nowMs = Date.now();
+    if (
+      act.status === "ACTIVE" ||
+      (!Number.isNaN(startMs) && !Number.isNaN(endMs) && nowMs >= startMs && nowMs <= endMs)
+    ) {
+      return "IN_PROGRESS";
+    }
+  }
+  return act.participationStatus;
+}
+
 function statusLabel(status: string): string {
   switch (status) {
     case "NOT_STARTED":
@@ -105,6 +120,9 @@ function calendarChipStyle(status: string): string {
 function formatTotalDuration(act: StudentActivityItem): string {
   if (act.attendance?.startAt && act.attendance?.endAt) {
     return act.attendance.durationLabel || `${act.attendance.durationMinutes}m`;
+  }
+  if (act.participationStatus === "MISSED" && act.attendance?.startAt) {
+    return "Incomplete";
   }
   if (act.attendance?.startAt && !act.attendance?.endAt) {
     return "In Progress";
@@ -167,12 +185,6 @@ export function StudentActivitiesTab() {
   const { push } = useToast();
   const [loading, setLoading] = useState(true);
   const [migrationPending, setMigrationPending] = useState(false);
-  const [summary, setSummary] = useState({
-    assigned: 0,
-    completed: 0,
-    inProgress: 0,
-    pending: 0,
-  });
   const [activities, setActivities] = useState<StudentActivityItem[]>([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
@@ -199,7 +211,6 @@ export function StudentActivitiesTab() {
       if (!res.ok) throw new Error(json.error ?? "Failed to load activities");
       const payload = json.data ?? json;
       setMigrationPending(Boolean(payload.migrationPending));
-      setSummary(payload.summary ?? { assigned: 0, completed: 0, inProgress: 0, pending: 0 });
       setActivities(
         (payload.activities ?? []).filter(
           (a: StudentActivityItem) => a.status !== "CANCELLED"
@@ -220,21 +231,44 @@ export function StudentActivitiesTab() {
     loadActivities();
   }, [loadActivities]);
 
+  const enriched = useMemo(
+    () =>
+      activities.map((a) => ({
+        ...a,
+        displayStatus: resolveDisplayStatus(a),
+      })),
+    [activities]
+  );
+
+  const summary = useMemo(() => {
+    let completed = 0;
+    let active = 0;
+    let upcoming = 0;
+    for (const a of enriched) {
+      if (a.displayStatus === "COMPLETED") completed += 1;
+      else if (a.displayStatus === "IN_PROGRESS") active += 1;
+      else if (a.displayStatus === "NOT_STARTED" || a.displayStatus === "PENDING_LEAVE") {
+        upcoming += 1;
+      }
+    }
+    return { assigned: enriched.length, completed, active, upcoming };
+  }, [enriched]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return activities.filter((a) => {
+    return enriched.filter((a) => {
       if (a.status === "CANCELLED") return false;
-      if (statusFilter !== "ALL" && a.participationStatus !== statusFilter) return false;
+      if (statusFilter !== "ALL" && a.displayStatus !== statusFilter) return false;
       if (q) {
         const hay = `${a.title} ${a.location} ${a.activityType}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [activities, search, statusFilter]);
+  }, [enriched, search, statusFilter]);
 
   const activitiesByDate = useMemo(() => {
-    const map = new Map<string, StudentActivityItem[]>();
+    const map = new Map<string, (StudentActivityItem & { displayStatus: string })[]>();
     for (const act of filtered) {
       const list = map.get(act.date) ?? [];
       list.push(act);
@@ -299,8 +333,8 @@ export function StudentActivitiesTab() {
       <StatGrid>
         <StatTile label="Assigned" value={summary.assigned} tone="blue" />
         <StatTile label="Completed" value={summary.completed} tone="green" />
-        <StatTile label="Active" value={summary.inProgress} tone="blue" />
-        <StatTile label="Upcoming" value={summary.pending} tone="amber" />
+        <StatTile label="Active" value={summary.active} tone="blue" />
+        <StatTile label="Upcoming" value={summary.upcoming} tone="amber" />
       </StatGrid>
 
       {/* Unified Website-Theme Search & Filter Bar */}
@@ -374,7 +408,6 @@ export function StudentActivitiesTab() {
           </div>
         </Card>
       ) : viewMode === "calendar" ? (
-        /* ENHANCED THEME-ALIGNED GOOGLE CALENDAR */
         <div className="space-y-4">
           <div className="surface rounded-[16px] overflow-hidden shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line-soft)] bg-[var(--surface-raised)] px-4 py-3">
@@ -464,7 +497,7 @@ export function StudentActivitiesTab() {
                               type="button"
                               onClick={() => setSelectedActivity(act)}
                               className={`w-full truncate rounded-[5px] px-1.5 py-0.5 text-left text-[11px] font-medium transition-opacity hover:opacity-85 cursor-pointer ${calendarChipStyle(
-                                act.participationStatus
+                                act.displayStatus
                               )}`}
                               title={`${act.startTime} ${act.title}`}
                             >
@@ -480,7 +513,6 @@ export function StudentActivitiesTab() {
             </div>
           </div>
 
-          {/* Clean Month Agenda Summary */}
           {monthAgenda.length > 0 && (
             <div className="surface rounded-[14px] p-4 space-y-2.5 shadow-xs">
               <div className="text-[12.5px] font-semibold text-[var(--text-strong)]">
@@ -505,8 +537,8 @@ export function StudentActivitiesTab() {
                           : ""}
                       </div>
                     </div>
-                    <Badge tone={statusTone(act.participationStatus)} dot>
-                      {statusLabel(act.participationStatus)}
+                    <Badge tone={statusTone(act.displayStatus)} dot>
+                      {statusLabel(act.displayStatus)}
                     </Badge>
                   </button>
                 ))}
@@ -522,7 +554,6 @@ export function StudentActivitiesTab() {
           />
         </Card>
       ) : (
-        /* CLEAN CARDS VIEW (NO ACTION BUTTONS INSIDE CARD) */
         <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
           {filtered.map((act) => (
             <button
@@ -543,8 +574,8 @@ export function StudentActivitiesTab() {
                       {act.title}
                     </h3>
                   </div>
-                  <Badge tone={statusTone(act.participationStatus)} dot>
-                    {statusLabel(act.participationStatus)}
+                  <Badge tone={statusTone(act.displayStatus)} dot>
+                    {statusLabel(act.displayStatus)}
                   </Badge>
                 </div>
 
@@ -578,7 +609,15 @@ export function StudentActivitiesTab() {
                   </div>
                   <div>
                     <div className="text-[11px] text-[var(--text-faint)]">Total Duration</div>
-                    <div className="font-semibold text-[#1a73e8]">
+                    <div
+                      className={`font-semibold ${
+                        act.displayStatus === "MISSED"
+                          ? "text-[#c5221f]"
+                          : act.displayStatus === "COMPLETED"
+                          ? "text-[#137333]"
+                          : "text-[#1a73e8]"
+                      }`}
+                    >
                       {formatTotalDuration(act)}
                     </div>
                   </div>
@@ -595,85 +634,121 @@ export function StudentActivitiesTab() {
         </div>
       )}
 
-      {/* Activity Details Modal */}
+      {/* Redesigned Activity Details Modal */}
       <Modal
         open={Boolean(selectedActivity)}
         onClose={() => setSelectedActivity(null)}
         title={selectedActivity?.title ?? "Activity Details"}
       >
-        {selectedActivity && (
-          <div className="space-y-4 text-sm text-[var(--text-default)]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#1a73e8]">
-                {ACTIVITY_TYPE_LABELS[selectedActivity.activityType as ActivityType] ??
-                  selectedActivity.activityType}{" "}
-                · {selectedActivity.mode}
-              </span>
-              <Badge tone={statusTone(selectedActivity.participationStatus)} dot>
-                {statusLabel(selectedActivity.participationStatus)}
-              </Badge>
-            </div>
-
-            <div className="space-y-1 text-[13px]">
-              <div>
-                <strong>Schedule:</strong> {selectedActivity.date} ·{" "}
-                {selectedActivity.startTime} – {selectedActivity.endTime} IST
+        {selectedActivity && (() => {
+          const dispStatus = resolveDisplayStatus(selectedActivity);
+          return (
+            <div className="space-y-4">
+              {/* Header Banner */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--line-soft)] bg-[var(--surface-sunken)] px-3.5 py-2.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#1a73e8]">
+                  <Icon name="calendar" className="h-3.5 w-3.5" />
+                  <span>
+                    {ACTIVITY_TYPE_LABELS[selectedActivity.activityType as ActivityType] ??
+                      selectedActivity.activityType}{" "}
+                    · {selectedActivity.mode}
+                  </span>
+                </div>
+                <Badge tone={statusTone(dispStatus)} dot>
+                  {statusLabel(dispStatus)}
+                </Badge>
               </div>
-              {selectedActivity.location && (
-                <div>
-                  <strong>Location:</strong> {selectedActivity.location}
+
+              {/* Schedule & Location Grid */}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="rounded-[10px] border border-[var(--line-soft)] bg-[var(--surface-raised)] p-3">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-faint)]">
+                    Scheduled Date &amp; Time
+                  </div>
+                  <div className="mt-1 text-[13px] font-semibold text-[var(--text-strong)]">
+                    {selectedActivity.date}
+                  </div>
+                  <div className="text-[12px] text-[var(--text-muted)]">
+                    {selectedActivity.startTime} – {selectedActivity.endTime} IST
+                  </div>
+                </div>
+
+                <div className="rounded-[10px] border border-[var(--line-soft)] bg-[var(--surface-raised)] p-3">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-faint)]">
+                    Location / Mode
+                  </div>
+                  <div className="mt-1 text-[13px] font-semibold text-[var(--text-strong)]">
+                    {selectedActivity.location || selectedActivity.mode}
+                  </div>
+                  <div className="text-[12px] text-[var(--text-muted)]">
+                    {selectedActivity.mode} Session
+                  </div>
+                </div>
+              </div>
+
+              {selectedActivity.description && (
+                <div className="rounded-[10px] border border-[var(--line-soft)] bg-[var(--surface-sunken)] p-3 text-[12.5px] text-[var(--text-default)]">
+                  {selectedActivity.description}
+                </div>
+              )}
+
+              {/* Participation Timeline & Total Duration */}
+              <div className="rounded-[12px] border border-[var(--line-soft)] bg-[var(--surface-sunken)] p-3.5">
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">
+                  Your Attendance Summary
+                </div>
+                <div className="grid grid-cols-3 gap-3 text-xs">
+                  <div className="rounded-[8px] bg-[var(--surface-raised)] p-2.5 border border-[var(--line-soft)]">
+                    <div className="text-[11px] text-[var(--text-faint)]">Start Time</div>
+                    <div className="mt-0.5 text-[13px] font-semibold text-[var(--text-strong)]">
+                      {selectedActivity.attendance?.startAt
+                        ? new Date(selectedActivity.attendance.startAt).toLocaleTimeString(
+                            "en-IN",
+                            { hour: "2-digit", minute: "2-digit" }
+                          )
+                        : "—"}
+                    </div>
+                  </div>
+                  <div className="rounded-[8px] bg-[var(--surface-raised)] p-2.5 border border-[var(--line-soft)]">
+                    <div className="text-[11px] text-[var(--text-faint)]">End Time</div>
+                    <div className="mt-0.5 text-[13px] font-semibold text-[var(--text-strong)]">
+                      {selectedActivity.attendance?.endAt
+                        ? new Date(selectedActivity.attendance.endAt).toLocaleTimeString(
+                            "en-IN",
+                            { hour: "2-digit", minute: "2-digit" }
+                          )
+                        : "—"}
+                    </div>
+                  </div>
+                  <div className="rounded-[8px] bg-[var(--surface-raised)] p-2.5 border border-[var(--line-soft)]">
+                    <div className="text-[11px] text-[var(--text-faint)]">Total Duration</div>
+                    <div
+                      className={`mt-0.5 text-[13px] font-semibold ${
+                        dispStatus === "MISSED"
+                          ? "text-[#c5221f]"
+                          : dispStatus === "COMPLETED"
+                          ? "text-[#137333]"
+                          : "text-[#1a73e8]"
+                      }`}
+                    >
+                      {formatTotalDuration(selectedActivity)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {selectedActivity.leave && (
+                <div className="rounded-[10px] border border-[var(--line-soft)] bg-[#fef7e0] p-3 text-xs text-[#3c4043]">
+                  <strong>Activity Leave ({selectedActivity.leave.status}):</strong>{" "}
+                  {selectedActivity.leave.reason}
+                  {selectedActivity.leave.reviewNote
+                    ? ` · Note: ${selectedActivity.leave.reviewNote}`
+                    : ""}
                 </div>
               )}
             </div>
-
-            {selectedActivity.description && (
-              <div className="rounded-[10px] bg-[var(--surface-sunken)] p-3 text-xs">
-                {selectedActivity.description}
-              </div>
-            )}
-
-            <div className="rounded-[12px] border border-[var(--line-soft)] bg-[var(--surface-sunken)] p-3.5 grid grid-cols-3 gap-3 text-xs">
-              <div>
-                <div className="text-[var(--text-faint)]">Start Time</div>
-                <div className="mt-0.5 font-semibold text-[var(--text-strong)]">
-                  {selectedActivity.attendance?.startAt
-                    ? new Date(selectedActivity.attendance.startAt).toLocaleTimeString(
-                        "en-IN",
-                        { hour: "2-digit", minute: "2-digit" }
-                      )
-                    : "—"}
-                </div>
-              </div>
-              <div>
-                <div className="text-[var(--text-faint)]">End Time</div>
-                <div className="mt-0.5 font-semibold text-[var(--text-strong)]">
-                  {selectedActivity.attendance?.endAt
-                    ? new Date(selectedActivity.attendance.endAt).toLocaleTimeString(
-                        "en-IN",
-                        { hour: "2-digit", minute: "2-digit" }
-                      )
-                    : "—"}
-                </div>
-              </div>
-              <div>
-                <div className="text-[var(--text-faint)]">Total Duration</div>
-                <div className="mt-0.5 font-semibold text-[#1a73e8]">
-                  {formatTotalDuration(selectedActivity)}
-                </div>
-              </div>
-            </div>
-
-            {selectedActivity.leave && (
-              <div className="rounded-[10px] border border-[var(--line-soft)] bg-[#fef7e0] p-3 text-xs text-[#3c4043]">
-                <strong>Leave ({selectedActivity.leave.status}):</strong>{" "}
-                {selectedActivity.leave.reason}
-                {selectedActivity.leave.reviewNote
-                  ? ` · Note: ${selectedActivity.leave.reviewNote}`
-                  : ""}
-              </div>
-            )}
-          </div>
-        )}
+          );
+        })()}
       </Modal>
     </div>
   );

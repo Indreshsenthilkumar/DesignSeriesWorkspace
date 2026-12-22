@@ -1049,20 +1049,26 @@ async function StudentDashboard({
       const att = act.attendances[0];
       const lv = act.leaves[0];
       if (lv?.status === "APPROVED" || (att?.startAt && att?.endAt)) continue;
+      const actStartMs = new Date(`${act.date}T${act.startTime}:00+05:30`).getTime();
+      const actEndMs = new Date(`${act.date}T${act.endTime}:00+05:30`).getTime();
+      const nowMs = Date.now();
+      if (!Number.isNaN(actEndMs) && nowMs > actEndMs + (act.endOtpGraceMinutes ?? 15) * 60000) {
+        continue;
+      }
+      const isLiveNow =
+        act.status === "ACTIVE" ||
+        (!Number.isNaN(actStartMs) && nowMs >= actStartMs && nowMs <= actEndMs);
       smartActionItems.push({
         id: `action-activity-${act.id}`,
         group: "ACTION",
-        categoryLabel: "Activity",
-        title:
-          act.status === "ACTIVE"
-            ? `Live Activity: ${act.title}`
-            : `Today's Activity: ${act.title}`,
+        categoryLabel: isLiveNow ? "Live Activity" : "Upcoming Activity",
+        title: isLiveNow ? `Active: ${act.title}` : `Upcoming: ${act.title}`,
         subtitle: `${act.date} · ${act.startTime}–${act.endTime} IST${
           act.location ? ` · ${act.location}` : ""
         }`,
         ctaLabel: att?.startAt ? "End Activity" : "Open Activities",
         href: "/checkin?tab=activities",
-        tone: att?.startAt || act.status === "ACTIVE" ? "blue" : "amber",
+        tone: isLiveNow ? "blue" : "amber",
         icon: "qr",
       });
     }

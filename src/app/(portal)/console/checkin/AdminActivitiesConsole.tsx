@@ -206,6 +206,9 @@ export function AdminActivitiesConsole() {
   const [description, setDescription] = useState("");
   const [activityType, setActivityType] = useState<ActivityType>("EXTRA_CLASS");
   const [date, setDate] = useState(getTodayDateString());
+  const [scheduleMode, setScheduleMode] = useState<"SINGLE" | "DAILY">("SINGLE");
+  const [repeatUntilDate, setRepeatUntilDate] = useState(getTodayDateString());
+  const [excludeSundays, setExcludeSundays] = useState(true);
   const [startTime, setStartTime] = useState("17:00");
   const [endTime, setEndTime] = useState("19:00");
   const [mode, setMode] = useState<"OFFLINE" | "ONLINE" | "HYBRID">("OFFLINE");
@@ -312,6 +315,9 @@ export function AdminActivitiesConsole() {
     setDescription("");
     setActivityType("EXTRA_CLASS");
     setDate(getTodayDateString());
+    setScheduleMode("SINGLE");
+    setRepeatUntilDate(getTodayDateString());
+    setExcludeSundays(true);
     setStartTime("17:00");
     setEndTime("19:00");
     setMode("OFFLINE");
@@ -353,6 +359,9 @@ export function AdminActivitiesConsole() {
             description,
             activityType,
             date,
+            ...(scheduleMode === "DAILY"
+              ? { repeatUntilDate, excludeSundays }
+              : {}),
             startTime,
             endTime,
             mode,
@@ -377,6 +386,9 @@ export function AdminActivitiesConsole() {
             description,
             activityType,
             date,
+            ...(scheduleMode === "DAILY"
+              ? { repeatUntilDate, excludeSundays }
+              : {}),
             startTime,
             endTime,
             mode,
@@ -399,7 +411,10 @@ export function AdminActivitiesConsole() {
         const payload = json.data ?? json;
         push({
           kind: "success",
-          title: "Activity created",
+          title:
+            (payload.createdCount ?? 1) > 1
+              ? `Scheduled ${payload.createdCount} daily activities`
+              : "Activity created",
           description: `Assigned to ${payload.assignedCount} student(s).`,
         });
         resetForm();
@@ -635,214 +650,159 @@ export function AdminActivitiesConsole() {
             <StatTile label="Completed" value={overview.completedActivities} tone="green" />
           </StatGrid>
 
-          <Card>
-            <CardHeader
-              title="Activity History"
-              subtitle="Click any activity to generate Start/End OTP & QR codes, view leaves, or manually edit attendance. Missed-activity reward points are configured in Reward Points → Configure by Batch Year."
-            />
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Input
-                placeholder="Search activity title or location..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              <Select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-              >
-                <option value="">All Statuses</option>
-                <option value="SCHEDULED">Scheduled</option>
-                <option value="ACTIVE">Active</option>
-                <option value="COMPLETED">Completed</option>
-                <option value="CANCELLED">Cancelled</option>
-              </Select>
+          <div className="surface rounded-[14px] p-4 sm:p-5 space-y-4 shadow-xs">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="text-[15px] font-semibold text-[var(--text-strong)]">
+                  Activity History
+                </h3>
+                <p className="text-[12px] text-[var(--text-muted)]">
+                  Manage daily schedules, generate Start/End OTP &amp; QR, or cancel any specific day.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  className="w-full sm:w-56"
+                  placeholder="Search title or location…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                <Select
+                  className="w-full sm:w-40"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                >
+                  <option value="">All Statuses</option>
+                  <option value="SCHEDULED">Scheduled</option>
+                  <option value="ACTIVE">Active</option>
+                  <option value="COMPLETED">Completed</option>
+                  <option value="CANCELLED">Cancelled</option>
+                </Select>
+              </div>
             </div>
 
             {loading ? (
-              <div className="py-10 text-center text-sm text-[#5f6368]">
-                Loading activities...
+              <div className="py-10 text-center text-sm text-[var(--text-muted)]">
+                Loading activities…
               </div>
             ) : activities.length === 0 ? (
               <div className="py-6">
                 <EmptyState
                   title="No activities yet"
-                  description="Create an evening class, special class, workshop, or training session."
+                  description="Create a single or daily scheduled evening class, workshop, or training session."
                 />
               </div>
             ) : (
-              <>
-                <div className="mt-4 hidden md:block">
-                  <TableWrap>
-                    <Table>
-                      <THead>
-                        <TR>
-                          <TH>Activity</TH>
-                          <TH>Date & Time (IST)</TH>
-                          <TH>Assigned</TH>
-                          <TH>Progress</TH>
-                          <TH>Status</TH>
-                          <TH>Actions</TH>
-                        </TR>
-                      </THead>
-                      <TBody>
-                        {activities.map((act) => (
-                          <TR key={act.id}>
-                            <TD>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedActivityId(act.id);
-                                  loadDetail(act.id);
-                                  setView("detail");
-                                }}
-                                className="text-left font-medium text-[#1a73e8] hover:underline"
-                              >
-                                {act.title}
-                              </button>
-                              <div className="text-xs text-[#5f6368]">
-                                {ACTIVITY_TYPE_LABELS[act.activityType as ActivityType] ??
-                                  act.activityType}{" "}
-                                · {act.mode}
-                                {act.location ? ` · ${act.location}` : ""}
-                              </div>
-                            </TD>
-                            <TD className="text-xs text-[#202124]">
-                              <div>{act.date}</div>
-                              <div className="text-[#5f6368]">
-                                {act.startTime} – {act.endTime}
-                              </div>
-                            </TD>
-                            <TD>{act.assignedCount}</TD>
-                            <TD className="text-xs text-[#5f6368]">
-                              <span className="font-medium text-[#137333]">
-                                {act.completedCount} done
-                              </span>
-                              {" · "}
-                              <span className="text-[#1a73e8]">
-                                {act.inProgressCount} live
-                              </span>
-                              {" · "}
-                              <span className="text-[#b06000]">
-                                {act.approvedLeaveCount} leave
-                              </span>
-                            </TD>
-                            <TD>
-                              <Badge tone={statusTone(act.status)} dot>
-                                {formatStatusLabel(act.status)}
-                              </Badge>
-                            </TD>
-                            <TD>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                {isWithinActivityWindow(act) && (
-                                  <>
-                                    <Button
-                                      size="sm"
-                                      variant="primary"
-                                      onClick={() => handleQuickOtpFromHistory(act, "START")}
-                                    >
-                                      Start OTP
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="secondary"
-                                      disabled={!act.hasStartOtp}
-                                      title={
-                                        !act.hasStartOtp
-                                          ? "Generate Start OTP first"
-                                          : "Show or generate End OTP & QR"
-                                      }
-                                      onClick={() => handleQuickOtpFromHistory(act, "END")}
-                                    >
-                                      End OTP
-                                    </Button>
-                                  </>
-                                )}
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  onClick={() => {
-                                    setSelectedActivityId(act.id);
-                                    loadDetail(act.id);
-                                    setView("detail");
-                                  }}
-                                >
-                                  Open
-                                </Button>
-                                {act.status !== "CANCELLED" && (
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={() => openEditForm(act)}
-                                  >
-                                    Edit
-                                  </Button>
-                                )}
-                              </div>
-                            </TD>
-                          </TR>
-                        ))}
-                      </TBody>
-                    </Table>
-                  </TableWrap>
-                </div>
-
-                {/* Mobile Cards */}
-                <div className="mt-4 space-y-3 md:hidden">
-                  {activities.map((act) => (
+              <div className="divide-y divide-[var(--line-soft)] rounded-[12px] border border-[var(--line-soft)] bg-[var(--surface-raised)]">
+                {activities.map((act) => {
+                  const pct =
+                    act.assignedCount > 0
+                      ? Math.round((act.completedCount / act.assignedCount) * 100)
+                      : 0;
+                  const liveWindow = isWithinActivityWindow(act);
+                  return (
                     <div
                       key={act.id}
-                      onClick={() => {
-                        setSelectedActivityId(act.id);
-                        loadDetail(act.id);
-                        setView("detail");
-                      }}
-                      className="rounded-xl border border-[#dadce0] bg-white p-4 space-y-2 cursor-pointer"
+                      className="flex flex-col gap-3 p-3.5 sm:p-4 lg:flex-row lg:items-center lg:justify-between hover:bg-[var(--surface-sunken)]/40 transition-colors"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="font-medium text-[#202124]">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedActivityId(act.id);
+                              loadDetail(act.id);
+                              setView("detail");
+                            }}
+                            className="text-left text-[14px] font-semibold text-[var(--text-strong)] hover:text-[#1a73e8] hover:underline cursor-pointer"
+                          >
                             {act.title}
-                          </div>
-                          <div className="text-xs text-[#5f6368]">
+                          </button>
+                          <Badge tone={statusTone(act.status)} dot>
+                            {formatStatusLabel(act.status)}
+                          </Badge>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[var(--text-muted)]">
+                          <span>
+                            {ACTIVITY_TYPE_LABELS[act.activityType as ActivityType] ??
+                              act.activityType}{" "}
+                            · {act.mode}
+                            {act.location ? ` · ${act.location}` : ""}
+                          </span>
+                          <span className="font-medium text-[var(--text-default)]">
                             {act.date} · {act.startTime}–{act.endTime} IST
-                          </div>
+                          </span>
+                          <span>
+                            {act.completedCount}/{act.assignedCount} done ({pct}%)
+                            {act.inProgressCount > 0 ? ` · ${act.inProgressCount} live` : ""}
+                            {act.approvedLeaveCount > 0
+                              ? ` · ${act.approvedLeaveCount} leave`
+                              : ""}
+                          </span>
                         </div>
-                        <Badge tone={statusTone(act.status)} dot>
-                          {formatStatusLabel(act.status)}
-                        </Badge>
                       </div>
-                      <div className="text-xs text-[#5f6368]">
-                        Assigned: {act.assignedCount} · Done: {act.completedCount} · Live:{" "}
-                        {act.inProgressCount}
-                      </div>
-                      {isWithinActivityWindow(act) && (
-                        <div
-                          className="flex flex-wrap gap-2 pt-1"
-                          onClick={(e) => e.stopPropagation()}
+
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {liveWindow && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              onClick={() => handleQuickOtpFromHistory(act, "START")}
+                            >
+                              Start OTP
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={!act.hasStartOtp}
+                              title={
+                                !act.hasStartOtp
+                                  ? "Generate Start OTP first"
+                                  : "Show or generate End OTP & QR"
+                              }
+                              onClick={() => handleQuickOtpFromHistory(act, "END")}
+                            >
+                              End OTP
+                            </Button>
+                          </>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            setSelectedActivityId(act.id);
+                            loadDetail(act.id);
+                            setView("detail");
+                          }}
                         >
-                          <Button
-                            size="sm"
-                            variant="primary"
-                            onClick={() => handleQuickOtpFromHistory(act, "START")}
-                          >
-                            Start OTP
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            disabled={!act.hasStartOtp}
-                            onClick={() => handleQuickOtpFromHistory(act, "END")}
-                          >
-                            End OTP
-                          </Button>
-                        </div>
-                      )}
+                          Manage
+                        </Button>
+                        {act.status !== "CANCELLED" && act.status !== "COMPLETED" && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => openEditForm(act)}
+                            >
+                              Edit
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleCancelActivity(act.id)}
+                            >
+                              Cancel
+                            </Button>
+                          </>
+                        )}
+                      </div>
                     </div>
-                  ))}
-                </div>
-              </>
+                  );
+                })}
+              </div>
             )}
-          </Card>
+          </div>
         </div>
       )}
 
@@ -874,7 +834,65 @@ export function AdminActivitiesConsole() {
                 ))}
               </Select>
             </Field>
-            <Field label="Date (IST)" required>
+            {!editingId && (
+              <div className="md:col-span-2 rounded-xl border border-[#dadce0] bg-[#f8f9fa] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-medium text-[#202124]">
+                      Schedule Mode
+                    </div>
+                    <div className="text-xs text-[#5f6368]">
+                      Schedule for a single day or repeat daily up to an end date (you can cancel any single day later in History).
+                    </div>
+                  </div>
+                  <div className="inline-flex rounded-lg border border-[#dadce0] bg-white p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setScheduleMode("SINGLE")}
+                      className={`rounded-md px-3 py-1 text-xs font-medium cursor-pointer ${
+                        scheduleMode === "SINGLE"
+                          ? "bg-[#e8f0fe] text-[#1a73e8]"
+                          : "text-[#5f6368]"
+                      }`}
+                    >
+                      Single Day
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScheduleMode("DAILY")}
+                      className={`rounded-md px-3 py-1 text-xs font-medium cursor-pointer ${
+                        scheduleMode === "DAILY"
+                          ? "bg-[#e8f0fe] text-[#1a73e8]"
+                          : "text-[#5f6368]"
+                      }`}
+                    >
+                      Repeat Daily
+                    </button>
+                  </div>
+                </div>
+                {scheduleMode === "DAILY" && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 items-center">
+                    <Field label="Repeat Until Date (max 60 days)" required>
+                      <Input
+                        type="date"
+                        min={date}
+                        value={repeatUntilDate}
+                        onChange={(e) => setRepeatUntilDate(e.target.value)}
+                      />
+                    </Field>
+                    <label className="flex items-center gap-2 text-sm pt-4">
+                      <input
+                        type="checkbox"
+                        checked={excludeSundays}
+                        onChange={(e) => setExcludeSundays(e.target.checked)}
+                      />
+                      Skip Sundays
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
+            <Field label={scheduleMode === "DAILY" && !editingId ? "From Date (IST)" : "Date (IST)"} required>
               <Input
                 type="date"
                 value={date}
