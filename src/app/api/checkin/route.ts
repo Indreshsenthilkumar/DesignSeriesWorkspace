@@ -2,6 +2,7 @@ import { unstable_cache } from "next/cache";
 import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
+import { tryHandleActivityTokenInScanner } from "@/lib/activity-scan";
 import { requireApiUser } from "@/lib/auth";
 import { extractQrTokenFromScan, formatDurationMinutes, formatIstTime } from "@/lib/checkin";
 import {
@@ -165,13 +166,32 @@ export const POST = handler(async (request: Request) => {
   }
 
   const body = scanSchema.parse(await request.json());
+  const now = new Date();
+
+  const activityResult = await tryHandleActivityTokenInScanner({
+    userId: user.id,
+    rawToken: body.token,
+    now,
+  });
+  if (activityResult.handled) {
+    if (!activityResult.ok) {
+      return fail(activityResult.error, 400);
+    }
+    return ok({
+      activityAccepted: true,
+      kind: activityResult.kind,
+      activityTitle: activityResult.activityTitle,
+      durationLabel: activityResult.durationLabel ?? null,
+      message: activityResult.message,
+    });
+  }
+
   const token = extractQrTokenFromScan(body.token);
   if (!token) {
     return fail("Invalid QR code scanned.", 400);
   }
 
   const today = toDayKey();
-  const now = new Date();
 
   const qrSession =
     (await findQrSessionForScan(await getCachedActiveQrSessions(today), token, today, now.getTime())) ??

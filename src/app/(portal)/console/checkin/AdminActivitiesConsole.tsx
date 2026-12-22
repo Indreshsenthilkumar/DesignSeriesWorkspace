@@ -48,6 +48,13 @@ type ActivitySummaryRow = {
   inProgressCount: number;
   approvedLeaveCount: number;
   missedCount: number;
+  hasStartOtp?: boolean;
+  activeOtps?: Array<{
+    id: string;
+    kind: string;
+    codeDisplay: string;
+    expiresAt: string;
+  }>;
 };
 
 type StudentOption = {
@@ -137,8 +144,8 @@ function isWithinActivityWindow(act: ActivitySummaryRow): boolean {
   const end = new Date(`${act.date}T${act.endTime}:00+05:30`);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return true;
   const nowMs = Date.now();
-  const openMs = start.getTime() - 15 * 60000;
-  const closeMs = end.getTime() + Math.max(0, act.endOtpGraceMinutes) * 60000;
+  const openMs = start.getTime() - 30 * 60000;
+  const closeMs = end.getTime();
   return nowMs >= openMs && nowMs <= closeMs;
 }
 
@@ -212,7 +219,7 @@ export function AdminActivitiesConsole() {
   const [endOtpGraceMinutes, setEndOtpGraceMinutes] = useState(15);
   const [allowLateStart, setAllowLateStart] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [otpValidity, setOtpValidity] = useState(60);
+  const [otpValidity, setOtpValidity] = useState(30);
 
   const loadActivities = useCallback(async () => {
     setLoading(true);
@@ -459,6 +466,42 @@ export function AdminActivitiesConsole() {
     setQrModal({ kind, code, dataUrl, expiresAt });
   };
 
+  const handleQuickOtpFromHistory = async (
+    act: ActivitySummaryRow,
+    kind: "START" | "END"
+  ) => {
+    const existing = act.activeOtps?.find(
+      (o) => o.kind === kind && new Date(o.expiresAt) > new Date()
+    );
+    if (existing) {
+      await openQrForOtp(act.id, kind, existing.codeDisplay, existing.expiresAt);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/console/activities/${act.id}/otp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, action: "GENERATE", validityMinutes: otpValidity }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Failed to generate OTP");
+      const payload = json.data ?? json;
+      await loadActivities();
+      await openQrForOtp(
+        act.id,
+        kind,
+        payload.otp.codeDisplay,
+        payload.otp.expiresAt
+      );
+    } catch (err) {
+      push({
+        kind: "error",
+        title: `${kind} OTP error`,
+        description: err instanceof Error ? err.message : "Unknown error",
+      });
+    }
+  };
+
   const handleManualSave = async () => {
     if (!detail || !editRow) return;
     setEditSaving(true);
@@ -689,7 +732,31 @@ export function AdminActivitiesConsole() {
                               </Badge>
                             </TD>
                             <TD>
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {isWithinActivityWindow(act) && (
+                                  <>
+                                    <Button
+                                      size="sm"
+                                      variant="primary"
+                                      onClick={() => handleQuickOtpFromHistory(act, "START")}
+                                    >
+                                      Start OTP
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="secondary"
+                                      disabled={!act.hasStartOtp}
+                                      title={
+                                        !act.hasStartOtp
+                                          ? "Generate Start OTP first"
+                                          : "Show or generate End OTP & QR"
+                                      }
+                                      onClick={() => handleQuickOtpFromHistory(act, "END")}
+                                    >
+                                      End OTP
+                                    </Button>
+                                  </>
+                                )}
                                 <Button
                                   size="sm"
                                   variant="secondary"
@@ -748,6 +815,28 @@ export function AdminActivitiesConsole() {
                         Assigned: {act.assignedCount} · Done: {act.completedCount} · Live:{" "}
                         {act.inProgressCount}
                       </div>
+                      {isWithinActivityWindow(act) && (
+                        <div
+                          className="flex flex-wrap gap-2 pt-1"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            onClick={() => handleQuickOtpFromHistory(act, "START")}
+                          >
+                            Start OTP
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={!act.hasStartOtp}
+                            onClick={() => handleQuickOtpFromHistory(act, "END")}
+                          >
+                            End OTP
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1119,14 +1208,18 @@ export function AdminActivitiesConsole() {
                               value={String(otpValidity)}
                               onChange={(e) => setOtpValidity(Number(e.target.value))}
                             >
-                              <option value="15">15m</option>
                               <option value="30">30m</option>
                               <option value="60">60m</option>
+                              <option value="90">90m</option>
                               <option value="120">2h</option>
                             </Select>
                             <Button
                               size="sm"
                               variant="primary"
+                              disabled={
+                                kind === "END" &&
+                                !detail.activity.otps.some((o) => o.kind === "START")
+                              }
                               onClick={() =>
                                 handleOtpAction(detail.activity.id, kind, "GENERATE")
                               }

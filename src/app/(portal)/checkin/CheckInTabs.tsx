@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { StudentActivitiesTab } from "./StudentActivitiesTab";
 
 export function CheckInTabs({
@@ -8,7 +9,9 @@ export function CheckInTabs({
 }: {
   regularView: React.ReactNode;
 }) {
-  const [tab, setTab] = useState<"regular" | "activities">("regular");
+  const searchParams = useSearchParams();
+  const initialTab = searchParams.get("tab") === "activities" ? "activities" : "regular";
+  const [tab, setTab] = useState<"regular" | "activities">(initialTab);
 
   return (
     <div className="space-y-4">

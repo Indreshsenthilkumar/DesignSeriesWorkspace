@@ -141,6 +141,8 @@ export const POST = handler(
       return fail("Activity already started.", 409);
     }
 
+    await prisma.user.update({ where: { id: user.id }, data: { rewardDirty: true } });
+
     await audit(user.id, "ACTIVITY_STARTED", "ActivityAttendance", updated.id, {
       activityId: id,
       isLateStart: Boolean(eligibility.isLateStart),

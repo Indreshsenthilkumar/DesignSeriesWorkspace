@@ -1026,6 +1026,48 @@ async function StudentDashboard({
   // ── Smart Action Center reminders & status updates ────────────────────────
   const smartActionItems: SmartActionItem[] = [];
 
+  if ("activityAssignment" in prisma && (prisma as { activityAssignment?: unknown }).activityAssignment) {
+    const activeAssignments = await prisma.activityAssignment.findMany({
+      where: {
+        userId: user.id,
+        activity: {
+          date: today,
+          status: { in: ["SCHEDULED", "ACTIVE"] },
+        },
+      },
+      include: {
+        activity: {
+          include: {
+            attendances: { where: { userId: user.id } },
+            leaves: { where: { userId: user.id } },
+          },
+        },
+      },
+    });
+    for (const assign of activeAssignments) {
+      const act = assign.activity;
+      const att = act.attendances[0];
+      const lv = act.leaves[0];
+      if (lv?.status === "APPROVED" || (att?.startAt && att?.endAt)) continue;
+      smartActionItems.push({
+        id: `action-activity-${act.id}`,
+        group: "ACTION",
+        categoryLabel: "Activity",
+        title:
+          act.status === "ACTIVE"
+            ? `Live Activity: ${act.title}`
+            : `Today's Activity: ${act.title}`,
+        subtitle: `${act.date} · ${act.startTime}–${act.endTime} IST${
+          act.location ? ` · ${act.location}` : ""
+        }`,
+        ctaLabel: att?.startAt ? "End Activity" : "Open Activities",
+        href: "/checkin?tab=activities",
+        tone: att?.startAt || act.status === "ACTIVE" ? "blue" : "amber",
+        icon: "qr",
+      });
+    }
+  }
+
   // 1. Check-In reminder (non-holiday/non-leave days)
   if (showCheckIn && !todayIsHolidayOrSunday && !todayActiveLeave && !todayCheckIn?.checkInAt && todayCheckIn?.status !== "CHECKED_OUT") {
     smartActionItems.push({

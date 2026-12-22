@@ -76,10 +76,21 @@ export function CheckInClient({
   const router = useRouter();
   const toast = useToast();
 
-  const [records, setRecords] = useState<CheckInRow[]>(initialRecords);
-  useEffect(() => {
-    setRecords(initialRecords);
-  }, [initialRecords]);
+  const [recordsOverlay, setRecordsOverlay] = useState<{
+    base: CheckInRow[];
+    rows: CheckInRow[];
+  } | null>(null);
+  const records =
+    recordsOverlay?.base === initialRecords ? recordsOverlay.rows : initialRecords;
+  const setRecords = useCallback(
+    (updater: (prev: CheckInRow[]) => CheckInRow[]) => {
+      setRecordsOverlay((cur) => ({
+        base: initialRecords,
+        rows: updater(cur?.base === initialRecords ? cur.rows : initialRecords),
+      }));
+    },
+    [initialRecords]
+  );
 
   const [nowMs, setNowMs] = useState<number>(serverNow);
   const [calMonth, setCalMonth] = useState(() => today.slice(0, 7));
@@ -213,6 +224,22 @@ export function CheckInClient({
           } else {
             toast.error("Check-In / Out failed", msg);
           }
+          return;
+        }
+        if (json.data?.activityAccepted) {
+          setManualToken("");
+          const title = "Activity OTP Accepted";
+          setScanFeedback({
+            tone: "green",
+            title,
+            detail: json.data.message,
+          });
+          if (fromModal) {
+            setModalResult({ tone: "green", title, detail: json.data.message });
+          } else {
+            toast.success(title, json.data.message);
+          }
+          router.refresh();
           return;
         }
         const updatedRecord = json.data.record as CheckInRow;

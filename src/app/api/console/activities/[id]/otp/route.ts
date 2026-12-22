@@ -2,14 +2,18 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
-import { generateActivityOtpCode, hashActivityOtp } from "@/lib/activities";
+import {
+  generateActivityOtpCode,
+  hashActivityOtp,
+  parseActivityDateTimeIST,
+} from "@/lib/activities";
 import { requireApiPermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 const otpActionSchema = z.object({
   kind: z.enum(["START", "END"]),
   action: z.enum(["GENERATE", "EXPIRE"]).default("GENERATE"),
-  validityMinutes: z.number().int().min(5).max(360).optional().default(60),
+  validityMinutes: z.number().int().min(30).max(360).optional().default(30),
 });
 
 export const POST = handler(
@@ -24,8 +28,11 @@ export const POST = handler(
 
     const activity = await prisma.activity.findUnique({ where: { id } });
     if (!activity) return fail("Activity not found.", 404);
-    if (activity.status === "CANCELLED") {
-      return fail("Cannot manage OTPs for a cancelled activity.", 400);
+    if (activity.status === "CANCELLED" || activity.status === "COMPLETED") {
+      return fail(
+        `Cannot manage OTPs for a ${activity.status.toLowerCase()} activity.`,
+        400
+      );
     }
 
     const { kind, action, validityMinutes } = parsed.data;
@@ -39,6 +46,31 @@ export const POST = handler(
 
       await audit(actor.id, "ACTIVITY_OTP_EXPIRED", "Activity", id, { kind });
       return ok({ expired: true, kind });
+    }
+
+    // Enforce >=30m before start through end time window for OTP generation
+    const scheduledStart = parseActivityDateTimeIST(activity.date, activity.startTime);
+    const scheduledEnd = parseActivityDateTimeIST(activity.date, activity.endTime);
+    if (scheduledStart && scheduledEnd) {
+      const openWindowMs = scheduledStart.getTime() - 30 * 60000;
+      const closeWindowMs = scheduledEnd.getTime();
+      if (now.getTime() < openWindowMs || now.getTime() > closeWindowMs) {
+        return fail(
+          `OTP can only be generated during the activity window (${activity.date} ${activity.startTime}–${activity.endTime} IST, up to 30 min before start).`,
+          400
+        );
+      }
+    }
+
+    // Enforce Start OTP before End OTP
+    if (kind === "END") {
+      const startOtpExists = await prisma.activityOtp.findFirst({
+        where: { activityId: id, kind: "START" },
+        select: { id: true },
+      });
+      if (!startOtpExists) {
+        return fail("Generate Start OTP before generating End OTP.", 400);
+      }
     }
 
     const code = generateActivityOtpCode();
@@ -76,6 +108,7 @@ export const POST = handler(
     await audit(actor.id, "ACTIVITY_OTP_GENERATED", "Activity", id, {
       kind,
       otpId: created.id,
+      validityMinutes,
       expiresAt: created.expiresAt.toISOString(),
     });
 

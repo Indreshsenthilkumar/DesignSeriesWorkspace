@@ -86,8 +86,7 @@ export const GET = handler(async (req: NextRequest) => {
         },
         leaves: { select: { userId: true, status: true } },
         otps: {
-          where: { isActive: true },
-          select: { id: true, kind: true, codeDisplay: true, expiresAt: true },
+          select: { id: true, kind: true, codeDisplay: true, isActive: true, expiresAt: true },
         },
       },
     }),
@@ -193,7 +192,8 @@ export const GET = handler(async (req: NextRequest) => {
       approvedLeaveCount,
       pendingLeaveCount,
       missedCount,
-      activeOtps: act.otps,
+      hasStartOtp: act.otps.some((o) => o.kind === "START"),
+      activeOtps: act.otps.filter((o) => o.isActive && o.expiresAt > now),
       createdAt: act.createdAt,
     };
   });
