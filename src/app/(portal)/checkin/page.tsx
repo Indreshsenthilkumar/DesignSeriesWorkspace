@@ -9,6 +9,7 @@ import { doesHolidayApplyToUser } from "@/lib/holidays";
 import { prisma } from "@/lib/prisma";
 
 import { CheckInClient, type CheckInRow } from "./CheckInClient";
+import { CheckInTabs } from "./CheckInTabs";
 
 export const metadata: Metadata = { title: "Check-In / Out" };
 export const dynamic = "force-dynamic";
@@ -194,18 +195,22 @@ export default async function CheckInPage({
         description="Multi-session studio attendance · 8:45 AM – 4:30 PM IST."
       />
 
-      <CheckInClient
-        today={today}
-        serverNow={Date.now()}
-        initialRecords={serializedRows}
-        initialQrToken={initialQr}
-        openScannerInitially={openScannerInitially}
-        attendanceSummary={{
-          percentage,
-          presentMinutes,
-          expectedMinutes,
-          workingDays,
-        }}
+      <CheckInTabs
+        regularView={
+          <CheckInClient
+            today={today}
+            serverNow={Date.now()}
+            initialRecords={serializedRows}
+            initialQrToken={initialQr}
+            openScannerInitially={openScannerInitially}
+            attendanceSummary={{
+              percentage,
+              presentMinutes,
+              expectedMinutes,
+              workingDays,
+            }}
+          />
+        }
       />
     </div>
   );

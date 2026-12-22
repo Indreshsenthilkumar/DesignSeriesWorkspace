@@ -89,6 +89,13 @@ model User {
   correctedCheckInSessions CheckInSession[]  @relation("CheckInSessionCorrector")
   createdCheckInQrs       CheckInQrSession[] @relation("CheckInQrCreator")
   pushSubscriptions       PushSubscription[]
+  createdActivities       Activity[]         @relation("ActivityCreator")
+  activityAssignments     ActivityAssignment[] @relation("ActivityAssignee")
+  createdActivityOtps     ActivityOtp[]      @relation("ActivityOtpCreator")
+  activityAttendances     ActivityAttendance[] @relation("ActivityAttendanceUser")
+  activityLeaves          ActivityLeave[]    @relation("ActivityLeaveUser")
+  reviewedActivityLeaves  ActivityLeave[]    @relation("ActivityLeaveReviewer")
+  activityRewardTxns      ActivityRewardTransaction[] @relation("ActivityRewardUser")
 
   @@index([role])
   @@index([year])
@@ -841,5 +848,142 @@ model StudentPSkillProfile {
 
   @@index([regNumber])
   @@index([importBatchId])
+}
+
+model Activity {
+  id                     String                      @id @default(cuid())
+  title                  String
+  description            String                      @default("") @db.Text
+  activityType           String                      @default("EXTRA_CLASS")
+  date                   String
+  startTime              String
+  endTime                String
+  mode                   String                      @default("OFFLINE")
+  location               String                      @default("")
+  targetType             String                      @default("CUSTOM")
+  targetYearsJson        String                      @default("[]") @db.Text
+  targetDepartmentsJson  String                      @default("[]") @db.Text
+  status                 String                      @default("SCHEDULED")
+  startOtpGraceMinutes   Int                         @default(15)
+  endOtpGraceMinutes     Int                         @default(15)
+  requireBothOtps        Boolean                     @default(true)
+  allowLateStart         Boolean                     @default(false)
+  rewardDeductionPoints  Float                       @default(0)
+  rewardDeductionEnabled Boolean                     @default(false)
+  cancelledReason        String                      @default("")
+  cancelledAt            DateTime?
+  createdById            String
+  createdAt              DateTime                    @default(now())
+  updatedAt              DateTime                    @updatedAt
+  createdBy              User                        @relation("ActivityCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  assignments            ActivityAssignment[]
+  otps                   ActivityOtp[]
+  attendances            ActivityAttendance[]
+  leaves                 ActivityLeave[]
+  rewardTransactions     ActivityRewardTransaction[]
+
+  @@index([date])
+  @@index([status])
+  @@index([createdById])
+}
+
+model ActivityAssignment {
+  id           String   @id @default(cuid())
+  activityId   String
+  userId       String
+  assignedById String
+  assignedAt   DateTime @default(now())
+  activity     Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  user         User     @relation("ActivityAssignee", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([activityId, userId])
+  @@index([userId])
+  @@index([activityId])
+}
+
+model ActivityOtp {
+  id          String    @id @default(cuid())
+  activityId  String
+  kind        String
+  codeHash    String
+  codeDisplay String
+  isActive    Boolean   @default(true)
+  expiresAt   DateTime
+  expiredAt   DateTime?
+  createdById String
+  createdAt   DateTime  @default(now())
+  activity    Activity  @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  createdBy   User      @relation("ActivityOtpCreator", fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([activityId, kind, isActive])
+}
+
+model ActivityAttendance {
+  id                  String    @id @default(cuid())
+  activityId          String
+  userId              String
+  startAt             DateTime?
+  endAt               DateTime?
+  durationMinutes     Int       @default(0)
+  startOtpId          String?
+  endOtpId            String?
+  isLateStart         Boolean   @default(false)
+  failedStartAttempts Int       @default(0)
+  failedEndAttempts   Int       @default(0)
+  lastFailedAttemptAt DateTime?
+  lockedUntil         DateTime?
+  markedByAdmin       Boolean   @default(false)
+  note                String    @default("")
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  activity            Activity  @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  user                User      @relation("ActivityAttendanceUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([activityId, userId])
+  @@index([userId])
+  @@index([activityId])
+}
+
+model ActivityLeave {
+  id           String    @id @default(cuid())
+  activityId   String
+  userId       String
+  leaveType    String    @default("EVENING_CLASS_LEAVE")
+  reason       String    @db.Text
+  status       String    @default("PENDING")
+  reviewedById String?
+  reviewedAt   DateTime?
+  reviewNote   String    @default("")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  activity     Activity  @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  user         User      @relation("ActivityLeaveUser", fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy   User?     @relation("ActivityLeaveReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([activityId, userId])
+  @@index([status])
+  @@index([userId])
+}
+
+model ActivityRewardTransaction {
+  id           String    @id @default(cuid())
+  activityId   String
+  userId       String
+  ruleCode     String    @default("ACTIVITY_MISSED")
+  pointsDelta  Float
+  status       String    @default("APPLIED")
+  reason       String    @default("")
+  waivedById   String?
+  waivedAt     DateTime?
+  waiveReason  String    @default("")
+  createdById  String
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  activity     Activity  @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  user         User      @relation("ActivityRewardUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([activityId, userId, ruleCode])
+  @@index([userId])
+  @@index([activityId, status])
 }
 

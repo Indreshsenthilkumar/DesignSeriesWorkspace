@@ -12,6 +12,7 @@ import {
   type AdminCheckInRosterRow,
   type AdminQrSession,
 } from "./AdminCheckInConsole";
+import { ConsoleCheckInTabs } from "./ConsoleCheckInTabs";
 
 export const metadata: Metadata = { title: "Check-In/Out QR & log" };
 export const dynamic = "force-dynamic";
@@ -114,12 +115,16 @@ export default async function ConsoleCheckInPage() {
         description="Generate dynamic Check-In/Out QR codes (8:45 AM – 4:30 PM IST), review multi-session logs, and edit session timestamps."
       />
 
-      <AdminCheckInConsole
-        today={today}
-        serverNow={Date.now()}
-        initialSessions={initialSessions}
-        initialRows={initialRows}
-        options={options}
+      <ConsoleCheckInTabs
+        regularView={
+          <AdminCheckInConsole
+            today={today}
+            serverNow={Date.now()}
+            initialSessions={initialSessions}
+            initialRows={initialRows}
+            options={options}
+          />
+        }
       />
     </div>
   );
