@@ -76,7 +76,8 @@ Generate a session secret and paste it into `AUTH_SECRET`:
 node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ```
 
-Create the database and load the roster:
+Put the **test database** URL in `.env` as `DATABASE_URL` (never the live one), set `TEST_PASSWORD`,
+then create the tables and sample data:
 
 ```bash
 npm run setup
@@ -95,41 +96,28 @@ The portal is at **http://localhost:3000**.
 | Command | What it does |
 | :-- | :-- |
 | `npm run dev` | Development server |
-| `npm run build` | Production build (runs `prisma generate` first) |
+| `npm run build` | Tests, production build, then pending migrations (live only from Vercel production) |
 | `npm start` | Serve the production build |
 | `npm run typecheck` | `tsc --noEmit` |
-| `npm run setup` | Generate client + push schema + seed |
-| `npm run db:seed` | Seed only |
-| `npm run db:reset` | Wipe and reseed |
+| `npm run setup` | Generate client, create tables, add sample data |
+| `npm run db:migrate -- short_name` | Create and apply a migration after editing `schema.prisma` |
+| `npm run db:seed:test` | Add made-up sample data |
+| `npm run db:reset` | Wipe the test database and add sample data again |
+| `npm run db:copy` | Copy all rows from `SOURCE_DATABASE_URL` into `DATABASE_URL` |
 | `npm run db:studio` | Prisma Studio |
 
 ---
 
 ## Signing in
 
-The seed imports the **real roster of 74 people** from `prisma/data/roster.csv`
-(63 students, 11 staff accounts) and generates six weeks of plausible operating history on top of
-it — around 12,000 attendance records, 1,500 worklogs, 137 tasks, 50 gate passes and a full
-reward ledger.
-
-Sign in with any roster email address. Every seeded account shares one password:
-
-```
-designseries@2026
-```
-
-Accounts to try:
+The sample data has made-up people only. Sign in with the `TEST_PASSWORD` you set:
 
 | Role | Email |
 | :-- | :-- |
-| Super Admin | `do20354@bitsathy.ac.in` |
-| Admin | `harishahamedk.it24@bitsathy.ac.in` |
-| Student | `rhythanut.ad24@bitsathy.ac.in` |
+| Super Admin | `admin@example.test` |
+| Student | `student01@example.test` to `student12@example.test` |
 
-Every seeded account is flagged `mustChangePassword`, so the portal prompts for a real password on
-first use. Change `SEED_DEFAULT_PASSWORD` in `.env` before seeding a real deployment.
-
-> The seed uses a fixed-seed PRNG, so re-seeding reproduces the same database every time.
+Commands that reset, seed or change tables refuse to run against the live database.
 
 ---
 
@@ -140,7 +128,7 @@ Browser (React 19, client components only where interaction demands it)
    │
    ├── Server Components ──► src/lib/queries.ts ──┐
    │   (every page reads its own data directly)   │
-   │                                              ├──► Prisma ──► SQLite / Postgres
+   │                                              ├──► Prisma ──► Azure Postgres
    └── fetch() ──► Route Handlers (Node runtime) ─┘
                   src/app/api/**  ·  zod validation  ·  audit log
                         │
@@ -223,8 +211,7 @@ Eleven models in `prisma/schema.prisma`:
 | `RewardEntry` | The points ledger. `User.rewardPoints` is its running total. |
 | `AuditLog` | Every privileged mutation. |
 
-Enums are modelled as strings validated in `src/lib/constants.ts`, so the schema stays portable
-between SQLite and Postgres with a one-line provider change.
+Enums are modelled as strings validated in `src/lib/constants.ts`, not as Postgres enum types.
 
 ---
 
@@ -323,24 +310,46 @@ src/
 
 ## Deploying
 
-The project runs on Vercel with two changes:
+The app runs on Vercel with its database on **Azure Database for PostgreSQL Flexible Server**.
 
-1. **Swap the database.** SQLite does not persist on serverless. In `prisma/schema.prisma`:
+1. **Create the server** in the Azure portal: Burstable **B1ms**, 32 GB storage, storage
+   autogrow off, high availability off, PostgreSQL authentication, public access. Create a
+   database named `designseries`.
+2. **Allow connections** under Networking. Add your own IP for setup. Vercel has no fixed
+   outbound IPs by default, so it needs the range `0.0.0.0`-`255.255.255.255`; the password and TLS are
+   then the only protection, so use a long random password.
+3. **Set `DATABASE_URL`** in `.env` using the format in `.env.example`, then create the tables:
 
-   ```prisma
-   datasource db {
-     provider = "postgresql"
-     url      = env("DATABASE_URL")
-   }
+   ```bash
+   npx prisma migrate deploy
    ```
 
-   Point `DATABASE_URL` at Neon, Supabase or Vercel Postgres. No other schema change is needed —
-   the models deliberately avoid provider-specific features.
+4. **Fill the database.** To move existing data, stop using the app, set `SOURCE_DATABASE_URL`
+   to the old database and run the command below. It only reads from the old database and
+   refuses to run if the new one already has rows.
 
-2. **Set the environment variables** in the Vercel dashboard: `DATABASE_URL`, `AUTH_SECRET`,
-   `SESSION_DAYS`, `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_APP_URL`.
+   ```bash
+   npm run db:copy
+   ```
 
-Then `npx prisma db push` against the production database and `npm run db:seed` once.
+5. **Set the environment variables** in the Vercel dashboard: `DATABASE_URL`, `AUTH_SECRET`,
+   `SESSION_DAYS`, `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_APP_URL`. Then redeploy. Do this after
+   step 3: the build expects the tables to exist.
+
+### Changing the app safely
+
+1. Create a branch, make the change, and test it with the test database.
+2. If `schema.prisma` changed, run `npm run db:migrate -- short_name` and commit the new folder in
+   `prisma/migrations`. Never use `db push` or edit tables by hand on the live database.
+3. Open a pull request. GitHub runs the checks and Vercel builds a preview on the test database.
+4. Merge into `main` when the checks pass. Vercel runs the tests, builds, applies new migrations
+   to the live database and then goes live. If any step fails, the current site stays up.
+
+Migrations should only add things. To remove a column, first ship code that no longer uses it, then
+remove the column in a later pull request.
+
+In Vercel, `DATABASE_URL` must be the live database for **Production** and the test database for
+**Preview**.
 
 Cookies are already `secure` in production, `httpOnly` and `sameSite=lax`, and the app sends
 `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy` headers.
