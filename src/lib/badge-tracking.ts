@@ -125,7 +125,7 @@ export const getPortalBadgeSnapshot = cache(
           (SELECT COUNT(*)::int FROM "Task" t, th WHERE t."assigneeId" = ${userId} AND t.status IN ('TODO', 'IN_PROGRESS', 'BLOCKED') AND t."createdAt" > th.tasks_th) AS unread_tasks,
           (SELECT COUNT(*)::int FROM "LeaveRequest" l, th WHERE l."userId" = ${userId} AND l.status IN ('APPROVED', 'REJECTED') AND l."reviewedAt" > th.leaves_th) AS unread_my_leaves,
           (SELECT COUNT(*)::int FROM "Worklog" w, th WHERE w."userId" = ${userId} AND w.status = 'FLAGGED' AND w."updatedAt" > th.worklog_th) AS flagged_worklogs,
-          (SELECT COUNT(*)::int FROM "ActivityPass" p, th WHERE p."userId" = ${userId} AND p.status IN ('APPROVED', 'REJECTED') AND p."updatedAt" > th.passes_th) AS unread_my_passes,
+          (SELECT COUNT(*)::int FROM "PersonalizedSkill" p, th WHERE p."userId" = ${userId} AND p.status IN ('APPROVED', 'REJECTED') AND p."updatedAt" > th.passes_th) AS unread_my_passes,
           (SELECT COUNT(*)::int FROM "LinkedinPost" lp WHERE lp."userId" = ${userId} AND lp.verified = false AND lp."reviewStatus" = 'FLAGGED') AS flagged_linkedin_posts,
           (SELECT COUNT(*)::int FROM "TicketMessage" tm INNER JOIN "SupportTicket" st ON st.id = tm."ticketId" WHERE st."userId" = ${userId} AND tm."senderId" <> ${userId} AND tm."isInternalNote" = false AND tm."readAt" IS NULL) AS unread_support_messages,
           (SELECT COUNT(*)::int FROM "SupportTicket" st WHERE st."userId" = ${userId} AND st.status NOT IN ('RESOLVED', 'CLOSED')) AS open_student_ticket_count,

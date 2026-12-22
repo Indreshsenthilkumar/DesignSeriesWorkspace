@@ -258,7 +258,7 @@ export async function getExportSummary(
         (SELECT COUNT(*)::int FROM "RewardTransaction" WHERE "userId" = ${userId}) AS reward_tx_count,
         (SELECT COUNT(*)::int FROM "RewardEntry" WHERE "userId" = ${userId}) AS reward_entry_count,
         (SELECT COUNT(*)::int FROM "LeaveRequest" WHERE "userId" = ${userId}) AS leave_count,
-        (SELECT COUNT(*)::int FROM "ActivityPass" WHERE "userId" = ${userId}) AS pass_count,
+        (SELECT COUNT(*)::int FROM "PersonalizedSkill" WHERE "userId" = ${userId}) AS pass_count,
         (SELECT COUNT(*)::int FROM "Note" WHERE "userId" = ${userId}) AS note_count,
         (SELECT COUNT(*)::int FROM "SupportTicket" WHERE "userId" = ${userId}) AS ticket_count,
         (SELECT COUNT(*)::int FROM "LinkedinPost" WHERE "userId" = ${userId}) AS linkedin_count,
