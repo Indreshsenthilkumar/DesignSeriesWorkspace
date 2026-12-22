@@ -39,6 +39,7 @@ type DirectoryResponse = {
   filters: {
     departments: string[];
     years: string[];
+    availableSkills?: Array<{ name: string; category: SkillCategory }>;
   };
   pagination: {
     page: number;
@@ -62,6 +63,10 @@ export function AdminSkillsView() {
   const [category, setCategory] = useState("ALL");
   const [minSkills, setMinSkills] = useState("ALL");
   const [sortBy, setSortBy] = useState("name_asc");
+  const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
+  const [skillLevel, setSkillLevel] = useState("ALL");
+  const [skillMatch, setSkillMatch] = useState("ALL");
+  const [skillPickerSearch, setSkillPickerSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selectedStudent, setSelectedStudent] = useState<AdminSkillRow | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -104,6 +109,9 @@ export function AdminSkillsView() {
         status,
         category,
         minSkills: minSkills === "ALL" ? "0" : minSkills,
+        skills: selectedSkills.join("||"),
+        skillLevel,
+        skillMatch,
         sort: sortBy,
         page: String(page),
         pageSize: "20",
@@ -122,7 +130,7 @@ export function AdminSkillsView() {
     } finally {
       setLoading(false);
     }
-  }, [query, department, year, status, category, minSkills, sortBy, page]);
+  }, [query, department, year, status, category, minSkills, selectedSkills, skillLevel, skillMatch, sortBy, page]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -220,6 +228,9 @@ export function AdminSkillsView() {
           status !== "ALL" ||
           category !== "ALL" ||
           minSkills !== "ALL" ||
+          selectedSkills.length > 0 ||
+          skillLevel !== "ALL" ||
+          skillMatch !== "ALL" ||
           sortBy !== "name_asc"
         }
         onClearAll={() => {
@@ -229,6 +240,10 @@ export function AdminSkillsView() {
           setStatus("ALL");
           setCategory("ALL");
           setMinSkills("ALL");
+          setSelectedSkills([]);
+          setSkillLevel("ALL");
+          setSkillMatch("ALL");
+          setSkillPickerSearch("");
           setSortBy("name_asc");
           setPage(1);
         }}
@@ -327,6 +342,140 @@ export function AdminSkillsView() {
         ] satisfies SectionFilter[]}
       />
 
+      {/* Advanced Multi-Skill & Level Comparison Filter */}
+      <Card className="p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-[13.5px] font-semibold text-[var(--text-strong)]">
+              Compare Multiple Skills &amp; Levels
+            </h3>
+            <p className="text-[12px] text-[var(--text-muted)]">
+              Select one or more skills (filtered by the Skill Category above) and compare who completed vs not completed at a specific level.
+            </p>
+          </div>
+          {selectedSkills.length > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setSelectedSkills([]);
+                setSkillLevel("ALL");
+                setSkillMatch("ALL");
+                setPage(1);
+              }}
+            >
+              Clear Skill Comparison
+            </Button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-end">
+          <div className="md:col-span-5">
+            <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-muted)]">
+              Add Skill to Compare ({category === "ALL" ? "All Categories" : category})
+            </label>
+            <div className="flex gap-2">
+              <Input
+                placeholder="Search skill name..."
+                value={skillPickerSearch}
+                onChange={(e) => setSkillPickerSearch(e.target.value)}
+              />
+              <Select
+                value=""
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val && !selectedSkills.includes(val)) {
+                    setSelectedSkills((prev) => [...prev, val]);
+                    setPage(1);
+                  }
+                }}
+              >
+                <option value="">+ Pick Skill</option>
+                {(data?.filters.availableSkills ?? [])
+                  .filter((sk) => {
+                    if (category !== "ALL" && sk.category !== category) return false;
+                    if (
+                      skillPickerSearch.trim() &&
+                      !sk.name.toLowerCase().includes(skillPickerSearch.trim().toLowerCase())
+                    ) {
+                      return false;
+                    }
+                    return !selectedSkills.includes(sk.name);
+                  })
+                  .map((sk) => (
+                    <option key={`${sk.category}-${sk.name}`} value={sk.name}>
+                      {sk.name} ({sk.category})
+                    </option>
+                  ))}
+              </Select>
+            </div>
+          </div>
+
+          <div className="md:col-span-3">
+            <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-muted)]">
+              Skill Level
+            </label>
+            <Select
+              value={skillLevel}
+              onChange={(e) => {
+                setSkillLevel(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="ALL">Any Level</option>
+              <option value="Level 1">Level 1</option>
+              <option value="Level 2">Level 2</option>
+              <option value="Level 3">Level 3</option>
+              <option value="Level 4">Level 4</option>
+              <option value="Level 5">Level 5</option>
+              <option value="Level 6">Level 6</option>
+            </Select>
+          </div>
+
+          <div className="md:col-span-4">
+            <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-muted)]">
+              Completion Filter
+            </label>
+            <Select
+              value={skillMatch}
+              onChange={(e) => {
+                setSkillMatch(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="ALL">Compare All Students</option>
+              <option value="COMPLETED">Completed Selected Skills</option>
+              <option value="NOT_COMPLETED">Not Completed Selected Skills</option>
+            </Select>
+          </div>
+        </div>
+
+        {selectedSkills.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            {selectedSkills.map((sk) => (
+              <span
+                key={sk}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#1a73e8]/30 bg-[#e8f0fe] px-3 py-1 text-[12px] font-medium text-[#1a73e8]"
+              >
+                {sk}
+                {skillLevel !== "ALL" ? ` · ${skillLevel}` : ""}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSkills((prev) => prev.filter((x) => x !== sk));
+                    setPage(1);
+                  }}
+                  className="ml-0.5 text-[#1a73e8] hover:text-[#174ea6] cursor-pointer"
+                  aria-label={`Remove ${sk}`}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+      </Card>
+
       {/* Directory Table */}
       {error ? (
         <EmptyState title="Unable to load skills" description={error} />
@@ -350,6 +499,7 @@ export function AdminSkillsView() {
                   <TH>Department</TH>
                   <TH>Year / Batch</TH>
                   <TH>Assessment Status</TH>
+                  {selectedSkills.length > 0 && <TH>Skill Comparison</TH>}
                   <TH className="text-right">Total Skills</TH>
                   <TH>Last Updated</TH>
                   <TH className="text-right">Details</TH>
@@ -376,6 +526,39 @@ export function AdminSkillsView() {
                         <Badge tone="slate">No Booking</Badge>
                       )}
                     </TD>
+                    {selectedSkills.length > 0 && (
+                      <TD>
+                        {(() => {
+                          const lvlNum = skillLevel.match(/\d+/)?.[0] ?? null;
+                          const matched: string[] = [];
+                          const missing: string[] = [];
+                          for (const targetName of selectedSkills) {
+                            const found = row.profile.skills.find((sk) => {
+                              if (sk.name.toLowerCase() !== targetName.toLowerCase()) return false;
+                              if (!lvlNum) return true;
+                              return new RegExp(`(^|[^0-9])${lvlNum}([^0-9]|$)`).test(
+                                (sk.levels ?? []).join(" ").toUpperCase()
+                              );
+                            });
+                            if (found) matched.push(found.levels?.length ? `${targetName} (${found.levels.join(", ")})` : targetName);
+                            else missing.push(targetName);
+                          }
+                          return (
+                            <div className="space-y-1 text-[11.5px]">
+                              {missing.length === 0 ? (
+                                <Badge tone="green">
+                                  Completed ({matched.length}/{selectedSkills.length})
+                                </Badge>
+                              ) : (
+                                <Badge tone="amber">
+                                  {matched.length}/{selectedSkills.length} · Missing: {missing.join(", ")}
+                                </Badge>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </TD>
+                    )}
                     <TD className="text-right font-semibold tabular-nums">
                       {row.profile.totalSkills}
                     </TD>

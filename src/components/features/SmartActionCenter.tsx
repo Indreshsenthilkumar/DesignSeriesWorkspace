@@ -76,23 +76,24 @@ const RICH_SWATCHES: Record<string, RichSwatch> = {
   },
 };
 
-const FALLBACK_ORDER = ["blue", "pink", "violet", "green", "amber", "maroon", "red", "teal", "indigo"] as const;
+const FALLBACK_ORDER = ["pink", "amber", "violet", "blue", "teal", "green", "maroon", "indigo", "red"] as const;
 
-function pickSwatch(item: SmartActionItem, idx: number): RichSwatch {
+function preferredSwatchKey(item: SmartActionItem): (typeof FALLBACK_ORDER)[number] | null {
   const key = item.id.toLowerCase();
-  if (key.includes("task")) return RICH_SWATCHES.violet;
-  if (key.includes("ps-status")) return RICH_SWATCHES.pink;
-  if (key.includes("ps-upcoming")) return RICH_SWATCHES.teal;
-  if (key.includes("reward")) return RICH_SWATCHES.maroon;
-  if (key.includes("leave")) return RICH_SWATCHES.green;
-  if (key.includes("ext")) return RICH_SWATCHES.indigo;
-  if (key.includes("worklog")) return RICH_SWATCHES.amber;
-  if (key.includes("checkout-cutoff") || key.includes("flagged")) return RICH_SWATCHES.red;
-  if (key.includes("checkin")) return RICH_SWATCHES.amber;
-  if (key.includes("checkout")) return RICH_SWATCHES.blue;
-  if (key.includes("linkedin")) return RICH_SWATCHES.indigo;
-  if (key.includes("ticket")) return RICH_SWATCHES.amber;
-  return RICH_SWATCHES[FALLBACK_ORDER[idx % FALLBACK_ORDER.length]];
+  if (key.includes("task")) return "violet";
+  if (key.includes("ps-status")) return "pink";
+  if (key.includes("ps-upcoming")) return "teal";
+  if (key.includes("activity")) return "pink";
+  if (key.includes("reward")) return "maroon";
+  if (key.includes("leave")) return "green";
+  if (key.includes("ext")) return "indigo";
+  if (key.includes("worklog")) return "amber";
+  if (key.includes("checkout-cutoff") || key.includes("flagged")) return "red";
+  if (key.includes("checkin")) return "amber";
+  if (key.includes("checkout")) return "blue";
+  if (key.includes("linkedin")) return "indigo";
+  if (key.includes("ticket")) return "teal";
+  return null;
 }
 
 export function SmartActionCenter({ items }: { items: SmartActionItem[] }) {
@@ -104,6 +105,19 @@ export function SmartActionCenter({ items }: { items: SmartActionItem[] }) {
   const visibleItems = items.filter((item) => {
     if (filter === "ALL") return true;
     return item.group === filter;
+  });
+
+  const usedSwatchKeys = new Set<string>();
+  const itemSwatches = visibleItems.map((item, idx) => {
+    const preferred = preferredSwatchKey(item);
+    if (preferred && !usedSwatchKeys.has(preferred)) {
+      usedSwatchKeys.add(preferred);
+      return RICH_SWATCHES[preferred];
+    }
+    const nextUnused = FALLBACK_ORDER.find((k) => !usedSwatchKeys.has(k));
+    const chosen = nextUnused ?? FALLBACK_ORDER[idx % FALLBACK_ORDER.length];
+    usedSwatchKeys.add(chosen);
+    return RICH_SWATCHES[chosen];
   });
 
   return (
@@ -167,7 +181,7 @@ export function SmartActionCenter({ items }: { items: SmartActionItem[] }) {
       {visibleItems.length > 0 ? (
         <div className="mt-2.5 flex flex-nowrap gap-2.5 overflow-x-auto pb-1 snap-x snap-mandatory scrollbar-none sm:grid sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 sm:overflow-visible sm:pb-0">
           {visibleItems.map((item, idx) => {
-            const swatch = pickSwatch(item, idx);
+            const swatch = itemSwatches[idx] ?? RICH_SWATCHES.blue;
             return (
               <Link
                 key={item.id}

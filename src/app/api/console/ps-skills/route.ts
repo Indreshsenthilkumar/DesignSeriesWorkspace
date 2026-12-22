@@ -132,6 +132,15 @@ export const GET = handler(async (request: Request) => {
   const category = (searchParams.get("category") ?? "ALL").trim();
   const minSkillsRaw = Number(searchParams.get("minSkills") ?? "0");
   const minSkills = Number.isFinite(minSkillsRaw) && minSkillsRaw > 0 ? minSkillsRaw : 0;
+  const selectedSkillsRaw = (searchParams.get("skills") ?? "").trim();
+  const selectedSkills = selectedSkillsRaw
+    ? selectedSkillsRaw
+        .split("||")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+  const skillLevel = (searchParams.get("skillLevel") ?? "ALL").trim();
+  const skillMatch = (searchParams.get("skillMatch") ?? "ALL").trim();
   const sort = (searchParams.get("sort") ?? "name_asc").trim();
   const page = Math.max(1, Number(searchParams.get("page") ?? "1") || 1);
   const pageSize = Math.min(50, Math.max(5, Number(searchParams.get("pageSize") ?? "20") || 20));
@@ -202,6 +211,7 @@ export const GET = handler(async (request: Request) => {
   const now = new Date();
   const departmentsSet = new Set<string>();
   const yearsSet = new Set<string>();
+  const skillCatalogMap = new Map<string, SkillCategory>();
 
   let completedStudents = 0;
   let pendingStudents = 0;
@@ -246,6 +256,11 @@ export const GET = handler(async (request: Request) => {
     for (const cat of SKILL_CATEGORIES) {
       categoryDistribution[cat] += profile.countsByCategory[cat];
     }
+    for (const sk of profile.skills) {
+      if (sk.name && !skillCatalogMap.has(sk.name.toLowerCase())) {
+        skillCatalogMap.set(sk.name.toLowerCase(), sk.category);
+      }
+    }
 
     return {
       id: s.id,
@@ -269,6 +284,21 @@ export const GET = handler(async (request: Request) => {
       return false;
     }
     if (minSkills > 0 && row.profile.totalSkills < minSkills) return false;
+    if (selectedSkills.length > 0 && (skillMatch === "COMPLETED" || skillMatch === "NOT_COMPLETED")) {
+      const levelNumMatch = skillLevel.match(/\d+/);
+      const targetLevelNum = levelNumMatch ? levelNumMatch[0] : null;
+      const matchesAll = selectedSkills.every((targetName) => {
+        const lowerTarget = targetName.toLowerCase();
+        return row.profile.skills.some((sk) => {
+          if (sk.name.toLowerCase() !== lowerTarget) return false;
+          if (!targetLevelNum) return true;
+          const lvl = (sk.levels ?? []).join(" ").toUpperCase();
+          return new RegExp(`(^|[^0-9])${targetLevelNum}([^0-9]|$)`).test(lvl);
+        });
+      });
+      if (skillMatch === "COMPLETED" && !matchesAll) return false;
+      if (skillMatch === "NOT_COMPLETED" && matchesAll) return false;
+    }
     if (q) {
       const skillHay = row.profile.skills.map((s) => s.name).join(" ");
       const hay = `${row.name} ${row.rollNo} ${row.department} ${row.year} ${skillHay}`.toLowerCase();
@@ -306,6 +336,15 @@ export const GET = handler(async (request: Request) => {
     filters: {
       departments: Array.from(departmentsSet).sort(),
       years: Array.from(yearsSet).sort(),
+      availableSkills: Array.from(skillCatalogMap.entries())
+        .map(([lower, cat]) => ({
+          name:
+            allRows
+              .flatMap((r) => r.profile.skills)
+              .find((s) => s.name.toLowerCase() === lower)?.name ?? lower,
+          category: cat,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
     },
     pagination: {
       page: safePage,
