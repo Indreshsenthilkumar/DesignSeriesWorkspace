@@ -461,15 +461,17 @@ export function CheckInClient({
               size="lg"
               variant={uiState === "CHECKED_IN" ? "danger" : "primary"}
               icon="qr"
-              disabled={beforeOpening || afterDeadline || submitting}
+              disabled={submitting}
               onClick={() => setScannerOpen(true)}
               className="w-full sm:w-auto"
             >
-              {uiState === "CHECKED_IN"
-                ? "Scan Check-Out QR"
-                : uiState === "CHECKED_OUT"
-                  ? `Check In (Session #${completedCount + 1})`
-                  : "Scan Check-In QR"}
+              {beforeOpening || afterDeadline
+                ? "Scan QR / Enter OTP"
+                : uiState === "CHECKED_IN"
+                  ? "Scan Check-Out QR"
+                  : uiState === "CHECKED_OUT"
+                    ? `Check In (Session #${completedCount + 1})`
+                    : "Scan Check-In QR"}
             </Button>
           </div>
         </div>
