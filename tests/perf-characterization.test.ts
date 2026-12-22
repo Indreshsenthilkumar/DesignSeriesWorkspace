@@ -416,7 +416,35 @@ describe("Pre-Merge Verification: Frozen holiday cache & 220-user differential t
 
       const oldOut = evaluateUserComplianceBaseline(user, policy, holidays, today, nowMs);
       const newOut = evaluateUserCompliance(user, policy, holidays, today, nowMs);
-      assert.deepEqual(newOut, oldOut, `Mismatch for user-${u}`);
+      const { TASK: _taskBreakdown, ...newBreakdownWithoutTask } = newOut.breakdown;
+      assert.deepEqual(_taskBreakdown, { additions: 0, deductions: 0, net: 0, count: 0 });
+      const stripTxTimestamps = <
+        T extends {
+          createdAt: Date;
+          sortMs: number;
+          previousScore: number;
+          newScore: number;
+          entityId: string;
+          ruleCode: string;
+        }
+      >(
+        list: T[]
+      ) =>
+        list
+          .map(({ createdAt: _c, sortMs: _s, previousScore: _p, newScore: _n, ...rest }) => rest)
+          .sort((a, b) => a.entityId.localeCompare(b.entityId) || a.ruleCode.localeCompare(b.ruleCode));
+      assert.deepEqual(
+        {
+          ...newOut,
+          breakdown: newBreakdownWithoutTask,
+          finalTransactions: stripTxTimestamps(newOut.finalTransactions),
+        },
+        {
+          ...oldOut,
+          finalTransactions: stripTxTimestamps(oldOut.finalTransactions),
+        },
+        `Mismatch for user-${u}`
+      );
     }
   });
 });

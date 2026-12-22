@@ -568,10 +568,12 @@ export function evaluateUserCompliance(
   const candidates: CandidateTx[] = [];
   const penalizedCheckInDays = new Map<string, number>();
 
-  const dateToSortMs = (dayKey: string, hourOffset = 12) => {
-    const d = fromDayKey(dayKey);
-    d.setHours(hourOffset, 0, 0, 0);
-    return d.getTime();
+  const dateToSortMs = (dayKey: string, istHour = 12, istMinute = 0) => {
+    const h = String(Math.min(23, Math.max(0, istHour))).padStart(2, "0");
+    const m = String(Math.min(59, Math.max(0, istMinute))).padStart(2, "0");
+    const parsed = new Date(`${dayKey}T${h}:${m}:00+05:30`);
+    if (!Number.isNaN(parsed.getTime())) return parsed.getTime();
+    return fromDayKey(dayKey).getTime();
   };
 
   if (windowStart <= windowEnd) {
@@ -624,8 +626,8 @@ export function evaluateUserCompliance(
               entityId: `checkin_${cursor}`,
               reason,
               meta: JSON.stringify({ date: cursor }),
-              sortMs: dateToSortMs(cursor, 21),
-              createdAt: new Date(dateToSortMs(cursor, 21)),
+              sortMs: dateToSortMs(cursor, 16, 35),
+              createdAt: new Date(dateToSortMs(cursor, 16, 35)),
             });
             penalizedCheckInDays.set(cursor, pts);
           }
@@ -645,8 +647,8 @@ export function evaluateUserCompliance(
               entityId: `missed_worklog_${cursor}`,
               reason: `Daily worklog not submitted for ${cursor} (no active approved leave)`,
               meta: JSON.stringify({ date: cursor }),
-              sortMs: dateToSortMs(cursor, 22),
-              createdAt: new Date(dateToSortMs(cursor, 22)),
+              sortMs: dateToSortMs(cursor, 23, 59),
+              createdAt: new Date(dateToSortMs(cursor, 23, 59)),
             });
           }
         }
@@ -764,8 +766,8 @@ export function evaluateUserCompliance(
               cumulativeMonthDays: runningTotal,
               freeAllowance: freeLimit,
             }),
-            sortMs: dateToSortMs(entry.date, 19),
-            createdAt: new Date(dateToSortMs(entry.date, 19)),
+            sortMs: dateToSortMs(entry.date, 18, 0),
+            createdAt: new Date(dateToSortMs(entry.date, 18, 0)),
           });
         }
       }
@@ -825,8 +827,8 @@ export function evaluateUserCompliance(
                   submittedCount,
                   target: WEEKLY_LINKEDIN_TARGET,
                 }),
-                sortMs: dateToSortMs(weekSat, 23),
-                createdAt: new Date(dateToSortMs(weekSat, 23)),
+                sortMs: dateToSortMs(weekSat, 23, 59),
+                createdAt: new Date(dateToSortMs(weekSat, 23, 59)),
               });
             }
           }
@@ -879,8 +881,8 @@ export function evaluateUserCompliance(
               dueDate: task.dueDate,
               linkedWorklogDate: linkedDate ?? null,
             }),
-            sortMs: dateToSortMs(task.dueDate, 23),
-            createdAt: new Date(dateToSortMs(task.dueDate, 23)),
+            sortMs: dateToSortMs(task.dueDate, 23, 59),
+            createdAt: new Date(dateToSortMs(task.dueDate, 23, 59)),
           });
         }
       }
@@ -921,6 +923,10 @@ export function evaluateUserCompliance(
           now: evalNow,
         });
         if (pStatus === "MISSED") {
+          const endBase = new Date(`${act.date}T${act.endTime}:00+05:30`);
+          const actCutoffMs = !Number.isNaN(endBase.getTime())
+            ? endBase.getTime() + Math.max(0, act.endOtpGraceMinutes) * 60000
+            : dateToSortMs(act.date, 23, 59);
           candidates.push({
             ruleId: activityMissedRule.id || undefined,
             ruleCode: "ACTIVITY_MISSED",
@@ -935,8 +941,8 @@ export function evaluateUserCompliance(
               title: act.title,
               date: act.date,
             }),
-            sortMs: dateToSortMs(act.date, 23),
-            createdAt: new Date(dateToSortMs(act.date, 23)),
+            sortMs: actCutoffMs,
+            createdAt: new Date(actCutoffMs),
           });
         }
       }
