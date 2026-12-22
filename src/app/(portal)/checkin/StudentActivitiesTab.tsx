@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import jsQR from "jsqr";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Field, Input, Select, Textarea } from "@/components/ui/Field";
+import { Field, Input, Select } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { useToast } from "@/components/ui/Toast";
@@ -26,34 +28,20 @@ type StudentActivityItem = {
   endOtpGraceMinutes: number;
   requireBothOtps: boolean;
   allowLateStart: boolean;
-  rewardDeductionEnabled: boolean;
-  rewardDeductionPoints: number;
   participationStatus: string;
-  hasActiveStartOtp: boolean;
-  hasActiveEndOtp: boolean;
   canStart: boolean;
-  startBlockedReason: string | null;
   canEnd: boolean;
-  endBlockedReason: string | null;
   attendance: {
     startAt: string | null;
     endAt: string | null;
     durationMinutes: number;
     durationLabel: string;
-    isLateStart: boolean;
   } | null;
   leave: {
     id: string;
-    leaveType: string;
-    reason: string;
     status: string;
+    reason: string;
     reviewNote: string;
-  } | null;
-  rewardTransaction: {
-    id: string;
-    pointsDelta: number;
-    status: string;
-    reason: string;
   } | null;
 };
 
@@ -96,18 +84,16 @@ export function StudentActivitiesTab() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
 
-  // OTP Modal
+  // OTP / QR Modal
   const [otpModal, setOtpModal] = useState<{
     activity: StudentActivityItem;
     kind: "START" | "END";
   } | null>(null);
   const [otpInput, setOtpInput] = useState("");
   const [otpSubmitting, setOtpSubmitting] = useState(false);
-
-  // Leave Modal
-  const [leaveModal, setLeaveModal] = useState<StudentActivityItem | null>(null);
-  const [leaveReason, setLeaveReason] = useState("");
-  const [leaveSubmitting, setLeaveSubmitting] = useState(false);
+  const [scanningQr, setScanningQr] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
   // Details Modal
   const [detailModal, setDetailModal] = useState<StudentActivityItem | null>(null);
@@ -137,6 +123,121 @@ export function StudentActivitiesTab() {
     loadActivities();
   }, [loadActivities]);
 
+  const stopCamera = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setScanningQr(false);
+  }, []);
+
+  useEffect(() => {
+    if (!otpModal) {
+      stopCamera();
+    }
+  }, [otpModal, stopCamera]);
+
+  const submitOtpOrQr = useCallback(
+    async (value: string) => {
+      if (!otpModal) return;
+      setOtpSubmitting(true);
+      try {
+        const endpoint =
+          otpModal.kind === "START"
+            ? `/api/activities/${otpModal.activity.id}/start`
+            : `/api/activities/${otpModal.activity.id}/end`;
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ otp: value.trim() }),
+        });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error ?? "Verification failed");
+        const payload = json.data ?? json;
+
+        push({
+          kind: "success",
+          title:
+            otpModal.kind === "START"
+              ? "Activity started"
+              : `Activity completed (${payload.durationLabel})`,
+        });
+        stopCamera();
+        setOtpModal(null);
+        setOtpInput("");
+        await loadActivities();
+      } catch (err) {
+        push({
+          kind: "error",
+          title: "Verification failed",
+          description: err instanceof Error ? err.message : "Unknown error",
+        });
+      } finally {
+        setOtpSubmitting(false);
+      }
+    },
+    [otpModal, loadActivities, push, stopCamera]
+  );
+
+  useEffect(() => {
+    if (!scanningQr || !otpModal) return;
+    let cancelled = false;
+    let rafId = 0;
+
+    async function startScanner() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment" },
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+        }
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+
+        const tick = () => {
+          if (cancelled || !videoRef.current || !ctx) return;
+          const v = videoRef.current;
+          if (v.readyState === v.HAVE_ENOUGH_DATA && v.videoWidth > 0) {
+            canvas.width = v.videoWidth;
+            canvas.height = v.videoHeight;
+            ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+            const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const code = jsQR(img.data, img.width, img.height);
+            if (code?.data) {
+              stopCamera();
+              void submitOtpOrQr(code.data);
+              return;
+            }
+          }
+          rafId = requestAnimationFrame(tick);
+        };
+        rafId = requestAnimationFrame(tick);
+      } catch {
+        stopCamera();
+        push({
+          kind: "error",
+          title: "Camera unavailable",
+          description: "Enter the 6-digit OTP manually instead.",
+        });
+      }
+    }
+
+    void startScanner();
+
+    return () => {
+      cancelled = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      stopCamera();
+    };
+  }, [scanningQr, otpModal, stopCamera, submitOtpOrQr, push]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return activities.filter((a) => {
@@ -149,94 +250,12 @@ export function StudentActivitiesTab() {
     });
   }, [activities, search, statusFilter]);
 
-  const handleOtpSubmit = async () => {
-    if (!otpModal) return;
-    setOtpSubmitting(true);
-    try {
-      const endpoint =
-        otpModal.kind === "START"
-          ? `/api/activities/${otpModal.activity.id}/start`
-          : `/api/activities/${otpModal.activity.id}/end`;
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ otp: otpInput.trim() }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "OTP verification failed");
-      const payload = json.data ?? json;
-
-      push({
-        kind: "success",
-        title:
-          otpModal.kind === "START"
-            ? "Activity started"
-            : `Activity completed (${payload.durationLabel})`,
-      });
-      setOtpModal(null);
-      setOtpInput("");
-      await loadActivities();
-    } catch (err) {
-      push({
-        kind: "error",
-        title: "Verification failed",
-        description: err instanceof Error ? err.message : "Unknown error",
-      });
-    } finally {
-      setOtpSubmitting(false);
-    }
-  };
-
-  const handleApplyLeave = async () => {
-    if (!leaveModal) return;
-    setLeaveSubmitting(true);
-    try {
-      const res = await fetch(`/api/activities/${leaveModal.id}/leave`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reason: leaveReason.trim() }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to apply leave");
-      push({ kind: "success", title: "Evening Class Leave submitted" });
-      setLeaveModal(null);
-      setLeaveReason("");
-      await loadActivities();
-    } catch (err) {
-      push({
-        kind: "error",
-        title: "Leave request failed",
-        description: err instanceof Error ? err.message : "Unknown error",
-      });
-    } finally {
-      setLeaveSubmitting(false);
-    }
-  };
-
-  const handleCancelLeave = async (activityId: string) => {
-    try {
-      const res = await fetch(`/api/activities/${activityId}/leave`, {
-        method: "DELETE",
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to cancel leave");
-      push({ kind: "success", title: "Leave request cancelled" });
-      await loadActivities();
-    } catch (err) {
-      push({
-        kind: "error",
-        title: "Cancel failed",
-        description: err instanceof Error ? err.message : "Unknown error",
-      });
-    }
-  };
-
   if (migrationPending) {
     return (
       <Card>
         <EmptyState
           title="Activities Coming Soon"
-          description="The Activity Attendance module is awaiting database setup by your administrator."
+          description="The Activity Attendance module is awaiting database setup."
         />
       </Card>
     );
@@ -245,7 +264,7 @@ export function StudentActivitiesTab() {
   return (
     <div className="space-y-5">
       <StatGrid>
-        <StatTile label="Assigned Activities" value={summary.assigned} tone="blue" />
+        <StatTile label="Assigned" value={summary.assigned} tone="blue" />
         <StatTile label="Completed" value={summary.completed} tone="green" />
         <StatTile label="In Progress" value={summary.inProgress} tone="blue" />
         <StatTile label="Pending" value={summary.pending} tone="amber" />
@@ -283,7 +302,7 @@ export function StudentActivitiesTab() {
         <Card>
           <EmptyState
             title="No assigned activities"
-            description="When an admin schedules an evening class, workshop, or training session for you, it will appear here."
+            description="When an admin assigns an evening class, workshop, or training session to you, it will appear here."
           />
         </Card>
       ) : (
@@ -346,16 +365,7 @@ export function StudentActivitiesTab() {
 
                 {act.leave && (
                   <div className="rounded-lg border border-[#dadce0] bg-[#fef7e0] px-3 py-2 text-xs text-[#3c4043]">
-                    <strong>Evening Class Leave ({act.leave.status}):</strong>{" "}
-                    {act.leave.reason}
-                    {act.leave.reviewNote ? ` · Note: ${act.leave.reviewNote}` : ""}
-                  </div>
-                )}
-
-                {act.rewardTransaction && (
-                  <div className="rounded-lg border border-[#fad2cf] bg-[#fce8e6] px-3 py-2 text-xs text-[#c5221f]">
-                    Reward Points: {act.rewardTransaction.pointsDelta} pts (
-                    {act.rewardTransaction.status})
+                    <strong>Activity Leave ({act.leave.status}):</strong> {act.leave.reason}
                   </div>
                 )}
               </div>
@@ -371,7 +381,7 @@ export function StudentActivitiesTab() {
                       setOtpModal({ activity: act, kind: "START" });
                     }}
                   >
-                    Start Activity (OTP)
+                    Start Activity (OTP / QR)
                   </Button>
                 )}
 
@@ -385,7 +395,7 @@ export function StudentActivitiesTab() {
                       setOtpModal({ activity: act, kind: "END" });
                     }}
                   >
-                    End Activity (OTP)
+                    End Activity (OTP / QR)
                   </Button>
                 )}
 
@@ -393,29 +403,14 @@ export function StudentActivitiesTab() {
                   !act.attendance?.endAt &&
                   act.status !== "CANCELLED" &&
                   act.status !== "COMPLETED" &&
-                  act.leave?.status !== "APPROVED" &&
-                  (act.leave?.status === "PENDING" ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="w-full sm:w-auto"
-                      onClick={() => handleCancelLeave(act.id)}
+                  act.leave?.status !== "APPROVED" && (
+                    <Link
+                      href="/leaves"
+                      className="inline-flex items-center justify-center rounded-lg border border-[#dadce0] bg-white px-3 py-1.5 text-sm font-medium text-[#202124] hover:bg-[#f8f9fa]"
                     >
-                      Cancel Pending Leave
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="w-full sm:w-auto"
-                      onClick={() => {
-                        setLeaveReason("");
-                        setLeaveModal(act);
-                      }}
-                    >
-                      Apply Leave
-                    </Button>
-                  ))}
+                      Apply Leave in My Leaves
+                    </Link>
+                  )}
 
                 <Button
                   variant="ghost"
@@ -431,14 +426,17 @@ export function StudentActivitiesTab() {
         </div>
       )}
 
-      {/* OTP Entry Modal */}
+      {/* OTP / QR Entry Modal */}
       <Modal
         open={Boolean(otpModal)}
-        onClose={() => setOtpModal(null)}
+        onClose={() => {
+          stopCamera();
+          setOtpModal(null);
+        }}
         title={
           otpModal
-            ? `${otpModal.kind === "START" ? "Start" : "End"} Activity OTP`
-            : "OTP"
+            ? `${otpModal.kind === "START" ? "Start" : "End"} Activity Verification`
+            : "Verify Activity"
         }
       >
         {otpModal && (
@@ -446,77 +444,61 @@ export function StudentActivitiesTab() {
             <div className="text-sm text-[#5f6368]">
               Enter the 6-digit{" "}
               <strong className="text-[#202124]">
-                {otpModal.kind === "START" ? "Activity Start OTP" : "Activity End OTP"}
+                {otpModal.kind === "START" ? "Start OTP" : "End OTP"}
               </strong>{" "}
-              shared by your faculty/admin for{" "}
+              or scan the Activity QR code for{" "}
               <strong className="text-[#202124]">{otpModal.activity.title}</strong>.
             </div>
-            <Field label="6-Digit OTP" required>
-              <Input
-                inputMode="numeric"
-                maxLength={6}
-                placeholder="000000"
-                className="text-center font-mono text-2xl tracking-[0.4em]"
-                value={otpInput}
-                onChange={(e) =>
-                  setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))
-                }
-              />
-            </Field>
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setOtpModal(null)}>
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                disabled={otpInput.length !== 6}
-                loading={otpSubmitting}
-                onClick={handleOtpSubmit}
-              >
-                Verify {otpModal.kind === "START" ? "Start" : "End"}
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
 
-      {/* Apply Leave Modal */}
-      <Modal
-        open={Boolean(leaveModal)}
-        onClose={() => setLeaveModal(null)}
-        title="Apply Evening Class Leave"
-      >
-        {leaveModal && (
-          <div className="space-y-4 text-sm">
-            <div>
-              <div className="font-medium text-[#202124]">
-                {leaveModal.title}
+            {scanningQr ? (
+              <div className="space-y-3">
+                <video
+                  ref={videoRef}
+                  className="w-full rounded-xl border border-[#dadce0] bg-black"
+                  playsInline
+                  muted
+                />
+                <Button variant="secondary" block onClick={stopCamera}>
+                  Switch to 6-Digit OTP
+                </Button>
               </div>
-              <div className="text-xs text-[#5f6368]">
-                {leaveModal.date} · {leaveModal.startTime} – {leaveModal.endTime} IST
-              </div>
-            </div>
-            <Field label="Reason for Leave" required>
-              <Textarea
-                rows={3}
-                value={leaveReason}
-                onChange={(e) => setLeaveReason(e.target.value)}
-                placeholder="Explain why you cannot attend this activity..."
-              />
-            </Field>
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setLeaveModal(null)}>
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                disabled={leaveReason.trim().length < 5}
-                loading={leaveSubmitting}
-                onClick={handleApplyLeave}
-              >
-                Submit Leave Request
-              </Button>
-            </div>
+            ) : (
+              <>
+                <Field label="6-Digit OTP" required>
+                  <Input
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="000000"
+                    className="text-center font-mono text-2xl tracking-[0.4em]"
+                    value={otpInput}
+                    onChange={(e) =>
+                      setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))
+                    }
+                  />
+                </Field>
+                <div className="flex flex-wrap justify-between gap-2">
+                  <Button
+                    variant="secondary"
+                    onClick={() => setScanningQr(true)}
+                  >
+                    Scan Activity QR
+                  </Button>
+                  <div className="flex gap-2">
+                    <Button variant="secondary" onClick={() => setOtpModal(null)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      variant="primary"
+                      disabled={otpInput.length !== 6}
+                      loading={otpSubmitting}
+                      onClick={() => submitOtpOrQr(otpInput)}
+                    >
+                      Verify {otpModal.kind === "START" ? "Start" : "End"}
+                    </Button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
       </Modal>
@@ -548,23 +530,6 @@ export function StudentActivitiesTab() {
                 {detailModal.description}
               </div>
             )}
-            <div className="text-xs text-[#5f6368] space-y-1 pt-2 border-t border-[#dadce0]">
-              <div>
-                Start grace: {detailModal.startOtpGraceMinutes} min · End grace:{" "}
-                {detailModal.endOtpGraceMinutes} min
-              </div>
-              <div>
-                {detailModal.requireBothOtps
-                  ? "Requires both Start OTP and End OTP."
-                  : "End OTP can be submitted independently."}
-              </div>
-              {detailModal.rewardDeductionEnabled && (
-                <div>
-                  Missed attendance deduction: -{detailModal.rewardDeductionPoints}{" "}
-                  Reward Points (exempt with approved leave).
-                </div>
-              )}
-            </div>
           </div>
         )}
       </Modal>

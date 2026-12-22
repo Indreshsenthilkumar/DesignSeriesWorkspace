@@ -7,6 +7,7 @@ import {
   OTP_MAX_ATTEMPTS,
   calculateActivityDurationMinutes,
   canEndActivity,
+  extractActivityOtpFromInput,
   formatActivityDuration,
   verifyActivityOtpHash,
 } from "@/lib/activities";
@@ -14,7 +15,7 @@ import { requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 const otpInputSchema = z.object({
-  otp: z.string().trim().regex(/^\d{6}$/, "Enter a valid 6-digit End OTP."),
+  otp: z.string().trim().min(6, "Enter a valid 6-digit End OTP or scan the Activity QR."),
 });
 
 export const POST = handler(
@@ -68,7 +69,12 @@ export const POST = handler(
       return fail("No active End OTP is available. Ask your admin to generate one.", 400);
     }
 
-    const isValid = verifyActivityOtpHash(parsed.data.otp, activeOtp.codeHash);
+    const extracted = extractActivityOtpFromInput(parsed.data.otp, id, "END");
+    if (!extracted.code) {
+      return fail(extracted.error ?? "Invalid End OTP or QR.", 400);
+    }
+
+    const isValid = verifyActivityOtpHash(extracted.code, activeOtp.codeHash);
     if (!isValid) {
       const nextAttempts = (attendance?.failedEndAttempts ?? 0) + 1;
       const shouldLock = nextAttempts >= OTP_MAX_ATTEMPTS;

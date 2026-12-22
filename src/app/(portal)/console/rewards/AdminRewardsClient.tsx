@@ -1452,6 +1452,8 @@ export function AdminRewardsClient({
                             ? "Unused Ext."
                             : r.code === "TASK_OVERDUE"
                             ? "Task Overdue"
+                            : r.code === "ACTIVITY_MISSED"
+                            ? "Activity Missed"
                             : "Checkout Ext."}
                         </TH>
                       ))}

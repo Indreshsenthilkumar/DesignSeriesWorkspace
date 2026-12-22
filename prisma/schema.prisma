@@ -428,10 +428,13 @@ model LeaveRequest {
   reviewerId      String?
   reviewedAt      DateTime?
   reviewerRemark  String    @default("")
+  activityId      String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
   reviewer        User?     @relation("LeaveReviewer", fields: [reviewerId], references: [id])
   user            User      @relation("LeaveOwner", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([activityId])
 
   @@index([status])
   @@index([userId, fromDate])

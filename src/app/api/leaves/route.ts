@@ -15,6 +15,7 @@ import { ensureDefaultPolicyAndRules, markUserRewardDirtyOp, resolvePolicyForYea
 const createLeaveSchema = z
   .object({
     leaveType: z.string().min(1, "Please select a leave type."),
+    activityId: z.string().optional(),
     fromDate: z.string().min(1, "Please provide the from date and time."),
     toDate: z.string().min(1, "Please provide the to date and time."),
     reason: z.string().default(""),
@@ -134,24 +135,79 @@ export const POST = handler(async (request: Request) => {
   const reason = data.reason.trim() || data.remarks.trim();
   const remarks = data.remarks.trim() || data.reason.trim();
 
-  const leave = await prisma.leaveRequest.create({
-    data: {
-      userId: user.id,
-      rollNo: user.rollNo || "",
-      email: user.email || user.id,
-      name: user.name || "",
-      department: user.department || "",
-      year: user.year || "",
-      leaveType: data.leaveType,
-      fromDate: data.fromDate,
-      toDate: data.toDate,
-      duration,
-      reason,
-      remarks,
-      venueDetails: data.venueDetails.trim(),
-      companyDetails: data.companyDetails.trim(),
-      status: "PENDING",
-    },
+  let resolvedActivityId: string | null = null;
+  let resolvedFromDate = data.fromDate;
+  let resolvedToDate = data.toDate;
+
+  if (data.leaveType === "Activity Leave") {
+    if (!data.activityId) {
+      return fail("Please select an assigned activity for Activity Leave.", 400);
+    }
+    const assignment = await prisma.activityAssignment.findUnique({
+      where: { activityId_userId: { activityId: data.activityId, userId: user.id } },
+      include: { activity: true },
+    });
+    if (!assignment) {
+      return fail("You are not assigned to the selected activity.", 403);
+    }
+    if (assignment.activity.status === "CANCELLED" || assignment.activity.status === "COMPLETED") {
+      return fail("Leave cannot be applied for a completed or cancelled activity.", 400);
+    }
+    const existingAtt = await prisma.activityAttendance.findUnique({
+      where: { activityId_userId: { activityId: data.activityId, userId: user.id } },
+    });
+    if (existingAtt?.startAt || existingAtt?.endAt) {
+      return fail("You have already recorded attendance for this activity.", 400);
+    }
+    resolvedActivityId = assignment.activity.id;
+    resolvedFromDate = `${assignment.activity.date}T${assignment.activity.startTime}`;
+    resolvedToDate = `${assignment.activity.date}T${assignment.activity.endTime}`;
+  }
+
+  const leave = await prisma.$transaction(async (tx) => {
+    const createdLeave = await tx.leaveRequest.create({
+      data: {
+        userId: user.id,
+        rollNo: user.rollNo || "",
+        email: user.email || user.id,
+        name: user.name || "",
+        department: user.department || "",
+        year: user.year || "",
+        leaveType: data.leaveType,
+        activityId: resolvedActivityId,
+        fromDate: resolvedFromDate,
+        toDate: resolvedToDate,
+        duration,
+        reason,
+        remarks,
+        venueDetails: data.venueDetails.trim(),
+        companyDetails: data.companyDetails.trim(),
+        status: "PENDING",
+      },
+    });
+
+    if (resolvedActivityId) {
+      await tx.activityLeave.upsert({
+        where: { activityId_userId: { activityId: resolvedActivityId, userId: user.id } },
+        create: {
+          activityId: resolvedActivityId,
+          userId: user.id,
+          leaveType: "EVENING_CLASS_LEAVE",
+          reason,
+          status: "PENDING",
+        },
+        update: {
+          leaveType: "EVENING_CLASS_LEAVE",
+          reason,
+          status: "PENDING",
+          reviewedById: null,
+          reviewedAt: null,
+          reviewNote: "",
+        },
+      });
+    }
+
+    return createdLeave;
   });
 
   await audit(user.id, "LEAVE_REQUEST", "LeaveRequest", leave.id, {
@@ -310,21 +366,39 @@ export const PATCH = handler(async (request: Request) => {
         })
       : leave.duration;
 
-  const leaveUpdateOp = prisma.leaveRequest.update({
-    where: { id },
-    data: {
-      status,
-      duration: authoritativeDuration,
-      reviewerId: user.id,
-      reviewerRemark,
-      reviewedAt: new Date(),
-    },
-  });
+  const [updated] = await prisma.$transaction(async (tx) => {
+    const upd = await tx.leaveRequest.update({
+      where: { id },
+      data: {
+        status,
+        duration: authoritativeDuration,
+        reviewerId: user.id,
+        reviewerRemark,
+        reviewedAt: new Date(),
+      },
+    });
 
-  const [updated] =
-    status === "APPROVED"
-      ? await prisma.$transaction([leaveUpdateOp, markUserRewardDirtyOp(leave.userId)])
-      : [await leaveUpdateOp];
+    if (leave.activityId) {
+      await tx.activityLeave.updateMany({
+        where: { activityId: leave.activityId, userId: leave.userId },
+        data: {
+          status,
+          reviewedById: user.id,
+          reviewedAt: new Date(),
+          reviewNote: reviewerRemark,
+        },
+      });
+    }
+
+    if (status === "APPROVED" || leave.activityId) {
+      await tx.user.update({
+        where: { id: leave.userId },
+        data: { rewardDirty: true },
+      });
+    }
+
+    return [upd];
+  });
 
   await audit(user.id, `LEAVE_${status}`, "LeaveRequest", leave.id, {
     status,

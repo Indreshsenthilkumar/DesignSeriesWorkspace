@@ -6,13 +6,14 @@ import {
   OTP_LOCK_MINUTES,
   OTP_MAX_ATTEMPTS,
   canStartActivity,
+  extractActivityOtpFromInput,
   verifyActivityOtpHash,
 } from "@/lib/activities";
 import { requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 const otpInputSchema = z.object({
-  otp: z.string().trim().regex(/^\d{6}$/, "Enter a valid 6-digit Start OTP."),
+  otp: z.string().trim().min(6, "Enter a valid 6-digit Start OTP or scan the Activity QR."),
 });
 
 export const POST = handler(
@@ -68,7 +69,12 @@ export const POST = handler(
       return fail("No active Start OTP is available. Ask your admin to generate one.", 400);
     }
 
-    const isValid = verifyActivityOtpHash(parsed.data.otp, activeOtp.codeHash);
+    const extracted = extractActivityOtpFromInput(parsed.data.otp, id, "START");
+    if (!extracted.code) {
+      return fail(extracted.error ?? "Invalid Start OTP or QR.", 400);
+    }
+
+    const isValid = verifyActivityOtpHash(extracted.code, activeOtp.codeHash);
     if (!isValid) {
       const nextAttempts = (attendance?.failedStartAttempts ?? 0) + 1;
       const shouldLock = nextAttempts >= OTP_MAX_ATTEMPTS;

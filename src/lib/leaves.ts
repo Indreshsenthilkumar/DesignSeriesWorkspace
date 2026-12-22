@@ -15,6 +15,7 @@ export const LEAVE_TYPES = [
   "OnDuty - Clubs",
   "Leave",
   "Sick Leave",
+  "Activity Leave",
 ] as const;
 
 export type LeaveType = (typeof LEAVE_TYPES)[number];
@@ -45,6 +46,7 @@ export function getLeaveFieldGroup(type: string): LeaveFieldGroup {
     case "Onduty - Govt Exams":
     case "GP":
     case "OnDuty - Clubs":
+    case "Activity Leave":
     default:
       return "REASON_ONLY";
   }

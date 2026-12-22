@@ -4,10 +4,12 @@ import path from "node:path";
 import { describe, it } from "node:test";
 
 import {
+  buildActivityQrPayload,
   calculateActivityDurationMinutes,
   canEndActivity,
   canStartActivity,
   evaluateActivityMissedDeductions,
+  extractActivityOtpFromInput,
   formatActivityDuration,
   generateActivityOtpCode,
   hashActivityOtp,
@@ -17,6 +19,7 @@ import {
   verifyActivityOtpHash,
   type ActivityTimingConfig,
 } from "../src/lib/activities";
+import { CORE_REWARD_RULES } from "../src/lib/rewards-engine";
 
 const baseActivity: ActivityTimingConfig = {
   date: "2026-12-22",
@@ -37,6 +40,12 @@ describe("Activity OTP & Duration Helpers", () => {
     assert.equal(verifyActivityOtpHash(code, hash), true);
     assert.equal(verifyActivityOtpHash(` ${code} `, hash), true);
     assert.equal(verifyActivityOtpHash("000000", hash), code === "000000");
+
+    const qr = buildActivityQrPayload("act_1", "START", code);
+    assert.equal(extractActivityOtpFromInput(qr, "act_1", "START").code, code);
+    assert.equal(extractActivityOtpFromInput(qr, "act_2", "START").code, null);
+    assert.equal(extractActivityOtpFromInput(qr, "act_1", "END").code, null);
+    assert.equal(Boolean(CORE_REWARD_RULES.ACTIVITY_MISSED), true);
   });
 
   it("calculates and formats activity duration strictly from startAt and endAt", () => {

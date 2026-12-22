@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import QRCode from "qrcode";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader } from "@/components/ui/Card";
@@ -14,6 +15,7 @@ import {
   ACTIVITY_MODES,
   ACTIVITY_TYPE_LABELS,
   ACTIVITY_TYPES,
+  buildActivityQrPayload,
   type ActivityType,
 } from "@/lib/activities";
 
@@ -23,12 +25,6 @@ type Overview = {
   activeActivities: number;
   completedActivities: number;
   cancelledActivities: number;
-  totalAssignedStudents: number;
-  completedParticipation: number;
-  inProgress: number;
-  notStarted: number;
-  approvedLeave: number;
-  missedAttendance: number;
 };
 
 type ActivitySummaryRow = {
@@ -47,21 +43,11 @@ type ActivitySummaryRow = {
   endOtpGraceMinutes: number;
   requireBothOtps: boolean;
   allowLateStart: boolean;
-  rewardDeductionEnabled: boolean;
-  rewardDeductionPoints: number;
   assignedCount: number;
   completedCount: number;
   inProgressCount: number;
-  notStartedCount: number;
   approvedLeaveCount: number;
-  pendingLeaveCount: number;
   missedCount: number;
-  activeOtps: Array<{
-    id: string;
-    kind: string;
-    codeDisplay: string;
-    expiresAt: string;
-  }>;
 };
 
 type StudentOption = {
@@ -77,25 +63,15 @@ type ParticipantRow = {
   userId: string;
   name: string;
   rollNo: string;
-  email: string;
   year: string;
   department: string;
-  domain: string;
   participationStatus: string;
   startAt: string | null;
   endAt: string | null;
   durationMinutes: number;
   durationLabel: string;
-  isLateStart: boolean;
   leave: {
     id: string;
-    status: string;
-    reason: string;
-    reviewNote: string;
-  } | null;
-  rewardTransaction: {
-    id: string;
-    pointsDelta: number;
     status: string;
     reason: string;
   } | null;
@@ -109,15 +85,6 @@ type ActivityDetail = {
       codeDisplay: string;
       isActive: boolean;
       expiresAt: string;
-      createdAt: string;
-    }>;
-    rewardTransactions: Array<{
-      id: string;
-      userId: string;
-      pointsDelta: number;
-      status: string;
-      reason: string;
-      user: { id: string; name: string; rollNo: string };
     }>;
   };
   summary: {
@@ -128,34 +95,8 @@ type ActivityDetail = {
     approvedLeave: number;
     pendingLeave: number;
     missed: number;
-    cancelled: number;
   };
   participants: ParticipantRow[];
-};
-
-type LeaveRow = {
-  id: string;
-  activityId: string;
-  reason: string;
-  status: string;
-  reviewNote: string;
-  createdAt: string;
-  activity: {
-    id: string;
-    title: string;
-    activityType: string;
-    date: string;
-    startTime: string;
-    endTime: string;
-  };
-  user: {
-    id: string;
-    name: string;
-    rollNo: string;
-    year: string;
-    department: string;
-  };
-  reviewedBy: { id: string; name: string } | null;
 };
 
 function statusTone(status: string) {
@@ -190,11 +131,28 @@ function getTodayDateString() {
   return ist.toISOString().slice(0, 10);
 }
 
+function isWithinActivityWindow(act: ActivitySummaryRow): boolean {
+  if (act.status === "CANCELLED" || act.status === "COMPLETED") return false;
+  const start = new Date(`${act.date}T${act.startTime}:00+05:30`);
+  const end = new Date(`${act.date}T${act.endTime}:00+05:30`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return true;
+  const nowMs = Date.now();
+  const openMs = start.getTime() - 15 * 60000;
+  const closeMs = end.getTime() + Math.max(0, act.endOtpGraceMinutes) * 60000;
+  return nowMs >= openMs && nowMs <= closeMs;
+}
+
+function toIstTimeInput(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const ist = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
+  return ist.toISOString().slice(11, 16);
+}
+
 export function AdminActivitiesConsole() {
   const { push } = useToast();
-  const [subTab, setSubTab] = useState<
-    "overview" | "create" | "detail" | "leaves" | "reports"
-  >("overview");
+  const [view, setView] = useState<"history" | "create" | "detail">("history");
   const [loading, setLoading] = useState(true);
   const [migrationPending, setMigrationPending] = useState(false);
 
@@ -204,41 +162,38 @@ export function AdminActivitiesConsole() {
     activeActivities: 0,
     completedActivities: 0,
     cancelledActivities: 0,
-    totalAssignedStudents: 0,
-    completedParticipation: 0,
-    inProgress: 0,
-    notStarted: 0,
-    approvedLeave: 0,
-    missedAttendance: 0,
   });
   const [activities, setActivities] = useState<ActivitySummaryRow[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
   const [students, setStudents] = useState<StudentOption[]>([]);
   const [years, setYears] = useState<string[]>([]);
   const [departments, setDepartments] = useState<string[]>([]);
 
   // Filters
   const [search, setSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const [dateFilter, setDateFilter] = useState("");
 
-  // Detail state
+  // Detail
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ActivityDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [participantSearch, setParticipantSearch] = useState("");
-  const [participantStatusFilter, setParticipantStatusFilter] = useState("");
 
-  // Leaves state
-  const [leaves, setLeaves] = useState<LeaveRow[]>([]);
-  const [leaveStatusFilter, setLeaveStatusFilter] = useState("PENDING");
-  const [reviewTarget, setReviewTarget] = useState<LeaveRow | null>(null);
-  const [reviewNote, setReviewNote] = useState("");
-  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  // QR Modal
+  const [qrModal, setQrModal] = useState<{
+    kind: "START" | "END";
+    code: string;
+    dataUrl: string;
+    expiresAt: string;
+  } | null>(null);
 
-  // Create/Edit form state
+  // Manual Edit Modal
+  const [editRow, setEditRow] = useState<ParticipantRow | null>(null);
+  const [editStartTime, setEditStartTime] = useState("");
+  const [editEndTime, setEditEndTime] = useState("");
+  const [editNote, setEditNote] = useState("");
+  const [editSaving, setEditSaving] = useState(false);
+
+  // Create/Edit Activity Form
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -255,27 +210,16 @@ export function AdminActivitiesConsole() {
   const [studentSearch, setStudentSearch] = useState("");
   const [startOtpGraceMinutes, setStartOtpGraceMinutes] = useState(15);
   const [endOtpGraceMinutes, setEndOtpGraceMinutes] = useState(15);
-  const [requireBothOtps, setRequireBothOtps] = useState(true);
   const [allowLateStart, setAllowLateStart] = useState(false);
-  const [rewardDeductionEnabled, setRewardDeductionEnabled] = useState(false);
-  const [rewardDeductionPoints, setRewardDeductionPoints] = useState(10);
-  const [confirmCreateOpen, setConfirmCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-
-  // OTP generation validity
   const [otpValidity, setOtpValidity] = useState(60);
 
   const loadActivities = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({
-        page: String(page),
-        pageSize: "15",
-      });
+      const params = new URLSearchParams({ page: "1", pageSize: "50" });
       if (search.trim()) params.set("search", search.trim());
-      if (typeFilter) params.set("type", typeFilter);
       if (statusFilter) params.set("status", statusFilter);
-      if (dateFilter) params.set("date", dateFilter);
 
       const res = await fetch(`/api/console/activities?${params.toString()}`);
       const json = await res.json();
@@ -284,7 +228,6 @@ export function AdminActivitiesConsole() {
       setMigrationPending(Boolean(payload.migrationPending));
       if (payload.overview) setOverview(payload.overview);
       setActivities(payload.activities ?? []);
-      setTotal(payload.total ?? 0);
       setStudents(payload.students ?? []);
       setYears(payload.years ?? []);
       setDepartments(payload.departments ?? []);
@@ -297,7 +240,7 @@ export function AdminActivitiesConsole() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, typeFilter, statusFilter, dateFilter, push]);
+  }, [search, statusFilter, push]);
 
   const loadDetail = useCallback(
     async (activityId: string) => {
@@ -320,35 +263,11 @@ export function AdminActivitiesConsole() {
     [push]
   );
 
-  const loadLeaves = useCallback(async () => {
-    try {
-      const params = new URLSearchParams();
-      if (leaveStatusFilter) params.set("status", leaveStatusFilter);
-      const res = await fetch(`/api/console/activities/leaves?${params.toString()}`);
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to load leaves");
-      const payload = json.data ?? json;
-      setLeaves(payload.leaves ?? []);
-    } catch (err) {
-      push({
-        kind: "error",
-        title: "Error loading leaves",
-        description: err instanceof Error ? err.message : "Unknown error",
-      });
-    }
-  }, [leaveStatusFilter, push]);
-
   useEffect(() => {
     loadActivities();
   }, [loadActivities]);
 
-  useEffect(() => {
-    if (subTab === "leaves") {
-      loadLeaves();
-    }
-  }, [subTab, loadLeaves]);
-
-  const resolvedPreviewStudents = useMemo(() => {
+  const resolvedPreviewCount = useMemo(() => {
     const set = new Set<string>();
     if (targetType === "ALL") {
       students.forEach((s) => set.add(s.id));
@@ -396,10 +315,7 @@ export function AdminActivitiesConsole() {
     setSelectedUserIds([]);
     setStartOtpGraceMinutes(15);
     setEndOtpGraceMinutes(15);
-    setRequireBothOtps(true);
     setAllowLateStart(false);
-    setRewardDeductionEnabled(false);
-    setRewardDeductionPoints(10);
   };
 
   const openEditForm = (act: ActivitySummaryRow) => {
@@ -414,11 +330,8 @@ export function AdminActivitiesConsole() {
     setLocation(act.location);
     setStartOtpGraceMinutes(act.startOtpGraceMinutes);
     setEndOtpGraceMinutes(act.endOtpGraceMinutes);
-    setRequireBothOtps(act.requireBothOtps);
     setAllowLateStart(act.allowLateStart);
-    setRewardDeductionEnabled(act.rewardDeductionEnabled);
-    setRewardDeductionPoints(act.rewardDeductionPoints);
-    setSubTab("create");
+    setView("create");
   };
 
   const handleSaveActivity = async () => {
@@ -439,19 +352,15 @@ export function AdminActivitiesConsole() {
             location,
             startOtpGraceMinutes,
             endOtpGraceMinutes,
-            requireBothOtps,
             allowLateStart,
-            rewardDeductionEnabled,
-            rewardDeductionPoints,
           }),
         });
         const json = await res.json();
         if (!res.ok) throw new Error(json.error ?? "Failed to update activity");
         push({ kind: "success", title: "Activity updated" });
-        setConfirmCreateOpen(false);
         resetForm();
         await loadActivities();
-        setSubTab("overview");
+        setView("history");
       } else {
         const res = await fetch("/api/console/activities", {
           method: "POST",
@@ -472,10 +381,10 @@ export function AdminActivitiesConsole() {
             status: "SCHEDULED",
             startOtpGraceMinutes,
             endOtpGraceMinutes,
-            requireBothOtps,
+            requireBothOtps: true,
             allowLateStart,
-            rewardDeductionEnabled,
-            rewardDeductionPoints,
+            rewardDeductionEnabled: false,
+            rewardDeductionPoints: 0,
           }),
         });
         const json = await res.json();
@@ -486,12 +395,11 @@ export function AdminActivitiesConsole() {
           title: "Activity created",
           description: `Assigned to ${payload.assignedCount} student(s).`,
         });
-        setConfirmCreateOpen(false);
         resetForm();
         await loadActivities();
         setSelectedActivityId(payload.activity.id);
         await loadDetail(payload.activity.id);
-        setSubTab("detail");
+        setView("detail");
       }
     } catch (err) {
       push({
@@ -522,7 +430,7 @@ export function AdminActivitiesConsole() {
         kind: "success",
         title:
           action === "GENERATE"
-            ? `${kind} OTP generated: ${payload.otp.codeDisplay}`
+            ? `${kind} OTP ready: ${payload.otp.codeDisplay}`
             : `${kind} OTP expired`,
       });
       await loadDetail(activityId);
@@ -536,26 +444,48 @@ export function AdminActivitiesConsole() {
     }
   };
 
-  const handleCancelActivity = async (activityId: string) => {
+  const openQrForOtp = async (
+    activityId: string,
+    kind: "START" | "END",
+    code: string,
+    expiresAt: string
+  ) => {
+    const payload = buildActivityQrPayload(activityId, kind, code);
+    const dataUrl = await QRCode.toDataURL(payload, {
+      width: 280,
+      margin: 2,
+      color: { dark: "#202124", light: "#ffffff" },
+    });
+    setQrModal({ kind, code, dataUrl, expiresAt });
+  };
+
+  const handleManualSave = async () => {
+    if (!detail || !editRow) return;
+    setEditSaving(true);
     try {
-      const res = await fetch(`/api/console/activities/${activityId}`, {
-        method: "DELETE",
+      const res = await fetch(`/api/console/activities/${detail.activity.id}/attendance`, {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reason: "Cancelled from Admin Console" }),
+        body: JSON.stringify({
+          userId: editRow.userId,
+          startTime: editStartTime.trim() || null,
+          endTime: editEndTime.trim() || null,
+          note: editNote.trim(),
+        }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to cancel activity");
-      push({ kind: "success", title: "Activity cancelled" });
-      await loadActivities();
-      if (selectedActivityId === activityId) {
-        await loadDetail(activityId);
-      }
+      if (!res.ok) throw new Error(json.error ?? "Failed to update attendance");
+      push({ kind: "success", title: "Participant attendance updated" });
+      setEditRow(null);
+      await loadDetail(detail.activity.id);
     } catch (err) {
       push({
         kind: "error",
-        title: "Cancel failed",
+        title: "Update failed",
         description: err instanceof Error ? err.message : "Unknown error",
       });
+    } finally {
+      setEditSaving(false);
     }
   };
 
@@ -580,142 +510,42 @@ export function AdminActivitiesConsole() {
     }
   };
 
-  const handleRunDeductions = async (activityId: string) => {
+  const handleCancelActivity = async (activityId: string) => {
     try {
-      const res = await fetch(`/api/console/activities/${activityId}/rewards`, {
-        method: "POST",
+      const res = await fetch(`/api/console/activities/${activityId}`, {
+        method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "RUN_DEDUCTIONS" }),
+        body: JSON.stringify({ reason: "Cancelled by admin" }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to run deductions");
-      const payload = json.data ?? json;
-      push({
-        kind: "success",
-        title: "Activity deductions evaluated",
-        description: `${payload.appliedCount} student(s) deducted.`,
-      });
+      if (!res.ok) throw new Error(json.error ?? "Failed to cancel activity");
+      push({ kind: "success", title: "Activity cancelled" });
       await loadDetail(activityId);
-    } catch (err) {
-      push({
-        kind: "error",
-        title: "Deduction failed",
-        description: err instanceof Error ? err.message : "Unknown error",
-      });
-    }
-  };
-
-  const handleWaiveDeduction = async (activityId: string, transactionId: string) => {
-    try {
-      const res = await fetch(`/api/console/activities/${activityId}/rewards`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "WAIVE",
-          transactionId,
-          reason: "Waived by admin",
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to waive deduction");
-      push({ kind: "success", title: "Deduction waived" });
-      await loadDetail(activityId);
-    } catch (err) {
-      push({
-        kind: "error",
-        title: "Waive failed",
-        description: err instanceof Error ? err.message : "Unknown error",
-      });
-    }
-  };
-
-  const handleReviewLeave = async (status: "APPROVED" | "REJECTED") => {
-    if (!reviewTarget) return;
-    setReviewSubmitting(true);
-    try {
-      const res = await fetch("/api/console/activities/leaves", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          leaveId: reviewTarget.id,
-          status,
-          reviewNote,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to review leave");
-      push({ kind: "success", title: `Leave ${status.toLowerCase()}` });
-      setReviewTarget(null);
-      setReviewNote("");
-      await loadLeaves();
       await loadActivities();
     } catch (err) {
       push({
         kind: "error",
-        title: "Review failed",
+        title: "Cancel failed",
         description: err instanceof Error ? err.message : "Unknown error",
       });
-    } finally {
-      setReviewSubmitting(false);
     }
-  };
-
-  const exportParticipantsCsv = (actDetail: ActivityDetail) => {
-    const header = [
-      "Roll Number",
-      "Name",
-      "Year",
-      "Department",
-      "Status",
-      "Start Time",
-      "End Time",
-      "Duration",
-      "Leave Status",
-    ];
-    const rows = actDetail.participants.map((p) => [
-      p.rollNo,
-      p.name,
-      p.year,
-      p.department,
-      p.participationStatus,
-      p.startAt ? new Date(p.startAt).toLocaleString("en-IN") : "",
-      p.endAt ? new Date(p.endAt).toLocaleString("en-IN") : "",
-      p.durationLabel,
-      p.leave?.status ?? "",
-    ]);
-    const csv = [header, ...rows]
-      .map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","))
-      .join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `activity-${actDetail.activity.date}-${actDetail.activity.id}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
   };
 
   const filteredParticipants = useMemo(() => {
     if (!detail) return [];
     const q = participantSearch.trim().toLowerCase();
-    return detail.participants.filter((p) => {
-      if (participantStatusFilter && p.participationStatus !== participantStatusFilter) {
-        return false;
-      }
-      if (q) {
-        const hay = `${p.name} ${p.rollNo} ${p.department}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [detail, participantSearch, participantStatusFilter]);
+    if (!q) return detail.participants;
+    return detail.participants.filter((p) =>
+      `${p.name} ${p.rollNo} ${p.department}`.toLowerCase().includes(q)
+    );
+  }, [detail, participantSearch]);
 
   if (migrationPending) {
     return (
       <Card>
         <EmptyState
           title="Activity Attendance Migration Pending"
-          description="The Activity Attendance tables have not been migrated to this database yet. Approve and apply the Activity Attendance migration to enable this module."
+          description="The Activity Attendance tables have not been migrated yet."
         />
       </Card>
     );
@@ -723,111 +553,66 @@ export function AdminActivitiesConsole() {
 
   return (
     <div className="space-y-5">
-      {/* Sub-navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#dadce0] pb-3">
-        <div className="flex flex-wrap gap-2">
-          {(
-            [
-              ["overview", "Overview & Activities"],
-              ["create", editingId ? "Edit Activity" : "Create Activity"],
-              ...(selectedActivityId ? [["detail", "Activity Detail"]] : []),
-              ["leaves", "Activity Leaves"],
-              ["reports", "Reports"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
+      {/* Clean Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          {view !== "history" && (
+            <Button
+              size="sm"
+              variant="secondary"
               onClick={() => {
-                if (key === "create" && !editingId) resetForm();
-                setSubTab(key as typeof subTab);
+                resetForm();
+                setView("history");
               }}
-              className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
-                subTab === key
-                  ? "bg-[#e8f0fe] text-[#1a73e8]"
-                  : "bg-white text-[#5f6368] border border-[#dadce0] hover:bg-[#f8f9fa]"
-              }`}
             >
-              {label}
-            </button>
-          ))}
+              ← Back to Activity History
+            </Button>
+          )}
         </div>
-
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={() => {
-            resetForm();
-            setSubTab("create");
-          }}
-        >
-          + New Activity
-        </Button>
+        {view === "history" && (
+          <Button
+            variant="primary"
+            onClick={() => {
+              resetForm();
+              setView("create");
+            }}
+          >
+            + Create Activity
+          </Button>
+        )}
       </div>
 
-      {subTab === "overview" && (
+      {/* VIEW 1: ACTIVITY HISTORY */}
+      {view === "history" && (
         <div className="space-y-5">
           <StatGrid>
             <StatTile label="Total Activities" value={overview.totalActivities} tone="blue" />
             <StatTile label="Active" value={overview.activeActivities} tone="blue" />
             <StatTile label="Scheduled" value={overview.scheduledActivities} tone="amber" />
             <StatTile label="Completed" value={overview.completedActivities} tone="green" />
-            <StatTile label="Assigned Students" value={overview.totalAssignedStudents} tone="slate" />
-            <StatTile label="Completed Participation" value={overview.completedParticipation} tone="green" />
-            <StatTile label="Approved Leaves" value={overview.approvedLeave} tone="amber" />
-            <StatTile label="Missed" value={overview.missedAttendance} tone="red" />
           </StatGrid>
 
           <Card>
             <CardHeader
-              title="All Activities"
-              subtitle="Independent schedule, OTP, participation, and leave records."
+              title="Activity History"
+              subtitle="Click any activity to generate Start/End OTP & QR codes, view leaves, or manually edit attendance. Missed-activity reward points are configured in Reward Points → Configure by Batch Year."
             />
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Input
-                placeholder="Search title or location..."
+                placeholder="Search activity title or location..."
                 value={search}
-                onChange={(e) => {
-                  setPage(1);
-                  setSearch(e.target.value);
-                }}
+                onChange={(e) => setSearch(e.target.value)}
               />
               <Select
-                value={typeFilter}
-                onChange={(e) => {
-                  setPage(1);
-                  setTypeFilter(e.target.value);
-                }}
-              >
-                <option value="">All Activity Types</option>
-                {ACTIVITY_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {ACTIVITY_TYPE_LABELS[t]}
-                  </option>
-                ))}
-              </Select>
-              <Select
                 value={statusFilter}
-                onChange={(e) => {
-                  setPage(1);
-                  setStatusFilter(e.target.value);
-                }}
+                onChange={(e) => setStatusFilter(e.target.value)}
               >
                 <option value="">All Statuses</option>
                 <option value="SCHEDULED">Scheduled</option>
                 <option value="ACTIVE">Active</option>
                 <option value="COMPLETED">Completed</option>
                 <option value="CANCELLED">Cancelled</option>
-                <option value="DRAFT">Draft</option>
               </Select>
-              <Input
-                type="date"
-                value={dateFilter}
-                onChange={(e) => {
-                  setPage(1);
-                  setDateFilter(e.target.value);
-                }}
-              />
             </div>
 
             {loading ? (
@@ -837,8 +622,8 @@ export function AdminActivitiesConsole() {
             ) : activities.length === 0 ? (
               <div className="py-6">
                 <EmptyState
-                  title="No activities found"
-                  description="Create an evening class, special class, workshop, or training session to start tracking independent activity attendance."
+                  title="No activities yet"
+                  description="Create an evening class, special class, workshop, or training session."
                 />
               </div>
             ) : (
@@ -849,10 +634,9 @@ export function AdminActivitiesConsole() {
                       <THead>
                         <TR>
                           <TH>Activity</TH>
-                          <TH>Type</TH>
-                          <TH>Schedule (IST)</TH>
+                          <TH>Date & Time (IST)</TH>
                           <TH>Assigned</TH>
-                          <TH>Completed / In Progress</TH>
+                          <TH>Progress</TH>
                           <TH>Status</TH>
                           <TH>Actions</TH>
                         </TR>
@@ -861,16 +645,23 @@ export function AdminActivitiesConsole() {
                         {activities.map((act) => (
                           <TR key={act.id}>
                             <TD>
-                              <div className="font-medium text-[#202124]">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedActivityId(act.id);
+                                  loadDetail(act.id);
+                                  setView("detail");
+                                }}
+                                className="text-left font-medium text-[#1a73e8] hover:underline"
+                              >
                                 {act.title}
-                              </div>
+                              </button>
                               <div className="text-xs text-[#5f6368]">
-                                {act.mode} {act.location ? `· ${act.location}` : ""}
+                                {ACTIVITY_TYPE_LABELS[act.activityType as ActivityType] ??
+                                  act.activityType}{" "}
+                                · {act.mode}
+                                {act.location ? ` · ${act.location}` : ""}
                               </div>
-                            </TD>
-                            <TD className="text-xs text-[#5f6368]">
-                              {ACTIVITY_TYPE_LABELS[act.activityType as ActivityType] ??
-                                act.activityType}
                             </TD>
                             <TD className="text-xs text-[#202124]">
                               <div>{act.date}</div>
@@ -879,13 +670,17 @@ export function AdminActivitiesConsole() {
                               </div>
                             </TD>
                             <TD>{act.assignedCount}</TD>
-                            <TD className="text-xs">
+                            <TD className="text-xs text-[#5f6368]">
                               <span className="font-medium text-[#137333]">
                                 {act.completedCount} done
                               </span>
                               {" · "}
                               <span className="text-[#1a73e8]">
                                 {act.inProgressCount} live
+                              </span>
+                              {" · "}
+                              <span className="text-[#b06000]">
+                                {act.approvedLeaveCount} leave
                               </span>
                             </TD>
                             <TD>
@@ -901,10 +696,10 @@ export function AdminActivitiesConsole() {
                                   onClick={() => {
                                     setSelectedActivityId(act.id);
                                     loadDetail(act.id);
-                                    setSubTab("detail");
+                                    setView("detail");
                                   }}
                                 >
-                                  Manage
+                                  Open
                                 </Button>
                                 {act.status !== "CANCELLED" && (
                                   <Button
@@ -929,7 +724,12 @@ export function AdminActivitiesConsole() {
                   {activities.map((act) => (
                     <div
                       key={act.id}
-                      className="rounded-xl border border-[#dadce0] bg-white p-4 space-y-2"
+                      onClick={() => {
+                        setSelectedActivityId(act.id);
+                        loadDetail(act.id);
+                        setView("detail");
+                      }}
+                      className="rounded-xl border border-[#dadce0] bg-white p-4 space-y-2 cursor-pointer"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
@@ -937,9 +737,7 @@ export function AdminActivitiesConsole() {
                             {act.title}
                           </div>
                           <div className="text-xs text-[#5f6368]">
-                            {ACTIVITY_TYPE_LABELS[act.activityType as ActivityType] ??
-                              act.activityType}{" "}
-                            · {act.date} · {act.startTime}–{act.endTime}
+                            {act.date} · {act.startTime}–{act.endTime} IST
                           </div>
                         </div>
                         <Badge tone={statusTone(act.status)} dot>
@@ -950,60 +748,21 @@ export function AdminActivitiesConsole() {
                         Assigned: {act.assignedCount} · Done: {act.completedCount} · Live:{" "}
                         {act.inProgressCount}
                       </div>
-                      <div className="flex gap-2 pt-1">
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          block
-                          onClick={() => {
-                            setSelectedActivityId(act.id);
-                            loadDetail(act.id);
-                            setSubTab("detail");
-                          }}
-                        >
-                          Manage & OTPs
-                        </Button>
-                      </div>
                     </div>
                   ))}
                 </div>
-
-                {total > 15 && (
-                  <div className="mt-4 flex items-center justify-between text-xs text-[#5f6368]">
-                    <span>
-                      Showing page {page} of {Math.ceil(total / 15)} ({total} total)
-                    </span>
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={page <= 1}
-                        onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      >
-                        Previous
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={page >= Math.ceil(total / 15)}
-                        onClick={() => setPage((p) => p + 1)}
-                      >
-                        Next
-                      </Button>
-                    </div>
-                  </div>
-                )}
               </>
             )}
           </Card>
         </div>
       )}
 
-      {subTab === "create" && (
+      {/* VIEW 2: CREATE / EDIT ACTIVITY */}
+      {view === "create" && (
         <Card>
           <CardHeader
-            title={editingId ? "Edit Activity" : "Create Independent Activity"}
-            subtitle="Configure schedule, OTP rules, optional missed-attendance deductions, and student assignments."
+            title={editingId ? "Edit Activity" : "Create Activity"}
+            subtitle="Students and Student+Admin accounts can be assigned. Leave requests for this activity are managed in Leave Requests."
           />
 
           <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -1034,14 +793,14 @@ export function AdminActivitiesConsole() {
               />
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Start Time" required>
+              <Field label="From Time" required>
                 <Input
                   type="time"
                   value={startTime}
                   onChange={(e) => setStartTime(e.target.value)}
                 />
               </Field>
-              <Field label="End Time" required>
+              <Field label="To Time" required>
                 <Input
                   type="time"
                   value={endTime}
@@ -1073,15 +832,15 @@ export function AdminActivitiesConsole() {
             <div className="md:col-span-2">
               <Field label="Description">
                 <Textarea
-                  rows={3}
+                  rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Instructions, prerequisites, or agenda..."
+                  placeholder="Optional instructions..."
                 />
               </Field>
             </div>
 
-            <Field label="Start OTP Grace (minutes)">
+            <Field label="Start Grace (minutes)">
               <Input
                 type="number"
                 min={0}
@@ -1092,7 +851,7 @@ export function AdminActivitiesConsole() {
                 }
               />
             </Field>
-            <Field label="End OTP Grace (minutes)">
+            <Field label="End Grace (minutes)">
               <Input
                 type="number"
                 min={0}
@@ -1104,15 +863,7 @@ export function AdminActivitiesConsole() {
               />
             </Field>
 
-            <div className="md:col-span-2 flex flex-wrap gap-6 rounded-xl border border-[#dadce0] bg-[#f8f9fa] p-4 text-sm">
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={requireBothOtps}
-                  onChange={(e) => setRequireBothOtps(e.target.checked)}
-                />
-                Require both Start & End OTPs
-              </label>
+            <div className="md:col-span-2 rounded-xl border border-[#dadce0] bg-[#f8f9fa] p-3 text-sm">
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -1121,29 +872,6 @@ export function AdminActivitiesConsole() {
                 />
                 Allow late start after grace window
               </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={rewardDeductionEnabled}
-                  onChange={(e) => setRewardDeductionEnabled(e.target.checked)}
-                />
-                Deduct Reward Points if missed
-              </label>
-              {rewardDeductionEnabled && (
-                <div className="flex items-center gap-2">
-                  <span>Points:</span>
-                  <Input
-                    type="number"
-                    min={1}
-                    max={500}
-                    className="w-24"
-                    value={rewardDeductionPoints}
-                    onChange={(e) =>
-                      setRewardDeductionPoints(Number(e.target.value) || 0)
-                    }
-                  />
-                </div>
-              )}
             </div>
 
             {!editingId && (
@@ -1151,14 +879,14 @@ export function AdminActivitiesConsole() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h4 className="text-sm font-medium text-[#202124]">
-                      Assign Students
+                      Assign Students (Students & Student+Admin)
                     </h4>
                     <p className="text-xs text-[#5f6368]">
-                      Preview: {resolvedPreviewStudents} unique active student(s) selected
+                      {resolvedPreviewCount} account(s) selected
                     </p>
                   </div>
                   <Select
-                    className="w-52"
+                    className="w-56"
                     value={targetType}
                     onChange={(e) =>
                       setTargetType(
@@ -1166,10 +894,10 @@ export function AdminActivitiesConsole() {
                       )
                     }
                   >
-                    <option value="ALL">All Active Students</option>
+                    <option value="ALL">All Students & Student+Admins</option>
                     <option value="YEAR">Specific Years / Batches</option>
                     <option value="DEPARTMENT">Specific Departments</option>
-                    <option value="CUSTOM">Specific Individual Students</option>
+                    <option value="CUSTOM">Specific Individuals</option>
                   </Select>
                 </div>
 
@@ -1228,7 +956,7 @@ export function AdminActivitiesConsole() {
                 {targetType === "CUSTOM" && (
                   <div className="space-y-2">
                     <Input
-                      placeholder="Search student by name, roll number, or department..."
+                      placeholder="Search by name, roll no, or department..."
                       value={studentSearch}
                       onChange={(e) => setStudentSearch(e.target.value)}
                     />
@@ -1270,28 +998,30 @@ export function AdminActivitiesConsole() {
             )}
           </div>
 
-          <div className="mt-6 flex flex-wrap justify-end gap-2">
+          <div className="mt-6 flex justify-end gap-2">
             <Button
               variant="secondary"
               onClick={() => {
                 resetForm();
-                setSubTab("overview");
+                setView("history");
               }}
             >
               Cancel
             </Button>
             <Button
               variant="primary"
-              disabled={!title.trim() || (!editingId && resolvedPreviewStudents === 0)}
-              onClick={() => setConfirmCreateOpen(true)}
+              loading={submitting}
+              disabled={!title.trim() || (!editingId && resolvedPreviewCount === 0)}
+              onClick={handleSaveActivity}
             >
-              {editingId ? "Save Changes" : "Review & Create Activity"}
+              {editingId ? "Save Changes" : "Create Activity"}
             </Button>
           </div>
         </Card>
       )}
 
-      {subTab === "detail" && selectedActivityId && (
+      {/* VIEW 3: ACTIVITY DETAIL */}
+      {view === "detail" && selectedActivityId && (
         <div className="space-y-5">
           {detailLoading || !detail ? (
             <Card>
@@ -1319,20 +1049,8 @@ export function AdminActivitiesConsole() {
                       {detail.activity.endTime} IST · {detail.activity.mode}
                       {detail.activity.location ? ` · ${detail.activity.location}` : ""}
                     </p>
-                    {detail.activity.description && (
-                      <p className="mt-2 text-sm text-[#3c4043]">
-                        {detail.activity.description}
-                      </p>
-                    )}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => exportParticipantsCsv(detail)}
-                    >
-                      Export CSV
-                    </Button>
                     {detail.activity.status !== "COMPLETED" &&
                       detail.activity.status !== "CANCELLED" && (
                         <Button
@@ -1360,174 +1078,117 @@ export function AdminActivitiesConsole() {
                 <StatTile label="Assigned" value={detail.summary.assigned} tone="slate" />
                 <StatTile label="Completed" value={detail.summary.completed} tone="green" />
                 <StatTile label="In Progress" value={detail.summary.inProgress} tone="blue" />
-                <StatTile label="Not Started" value={detail.summary.notStarted} tone="amber" />
                 <StatTile label="Approved Leave" value={detail.summary.approvedLeave} tone="amber" />
                 <StatTile label="Missed" value={detail.summary.missed} tone="red" />
               </StatGrid>
 
-              {/* Independent OTP Management */}
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {(["START", "END"] as const).map((kind) => {
-                  const activeOtp = detail.activity.otps.find(
-                    (o) => o.kind === kind && o.isActive && new Date(o.expiresAt) > new Date()
-                  );
-                  return (
-                    <Card key={kind}>
-                      <CardHeader
-                        title={`${kind === "START" ? "Start" : "End"} Activity OTP`}
-                        subtitle={`Separate 6-digit OTP solely for ${kind.toLowerCase()}ing this activity.`}
-                      />
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dadce0] bg-[#f8f9fa] p-4">
-                        <div>
-                          <div className="text-xs text-[#5f6368]">Active Code</div>
-                          <div className="mt-1 font-mono text-2xl font-bold tracking-widest text-[#1a73e8]">
-                            {activeOtp ? activeOtp.codeDisplay : "------"}
+              {/* Show OTP / QR controls when inside the activity's From-To window */}
+              {isWithinActivityWindow(detail.activity) ? (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {(["START", "END"] as const).map((kind) => {
+                    const activeOtp = detail.activity.otps.find(
+                      (o) =>
+                        o.kind === kind &&
+                        o.isActive &&
+                        new Date(o.expiresAt) > new Date()
+                    );
+                    return (
+                      <Card key={kind}>
+                        <CardHeader
+                          title={`${kind === "START" ? "Start" : "End"} Activity OTP & QR`}
+                          subtitle={`Independent ${kind.toLowerCase()} verification for this activity only.`}
+                        />
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dadce0] bg-[#f8f9fa] p-4">
+                          <div>
+                            <div className="text-xs text-[#5f6368]">Active OTP</div>
+                            <div className="mt-1 font-mono text-2xl font-bold tracking-widest text-[#1a73e8]">
+                              {activeOtp ? activeOtp.codeDisplay : "------"}
+                            </div>
+                            <div className="mt-1 text-xs text-[#5f6368]">
+                              {activeOtp
+                                ? `Expires ${new Date(activeOtp.expiresAt).toLocaleTimeString(
+                                    "en-IN",
+                                    { hour: "2-digit", minute: "2-digit" }
+                                  )}`
+                                : "Not generated"}
+                            </div>
                           </div>
-                          <div className="mt-1 text-xs text-[#5f6368]">
-                            {activeOtp
-                              ? `Expires ${new Date(activeOtp.expiresAt).toLocaleTimeString("en-IN", {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })}`
-                              : "No active OTP"}
-                          </div>
-                        </div>
-                        <div className="flex flex-col gap-2">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <Select
-                              className="w-28"
+                              className="w-24"
                               value={String(otpValidity)}
                               onChange={(e) => setOtpValidity(Number(e.target.value))}
                             >
-                              <option value="15">15 min</option>
-                              <option value="30">30 min</option>
-                              <option value="60">60 min</option>
-                              <option value="120">2 hrs</option>
+                              <option value="15">15m</option>
+                              <option value="30">30m</option>
+                              <option value="60">60m</option>
+                              <option value="120">2h</option>
                             </Select>
                             <Button
                               size="sm"
                               variant="primary"
-                              disabled={detail.activity.status === "CANCELLED"}
                               onClick={() =>
                                 handleOtpAction(detail.activity.id, kind, "GENERATE")
                               }
                             >
-                              {activeOtp ? "Regenerate" : "Generate"}
+                              {activeOtp ? "Regenerate" : "Create OTP"}
                             </Button>
+                            {activeOtp && (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() =>
+                                    openQrForOtp(
+                                      detail.activity.id,
+                                      kind,
+                                      activeOtp.codeDisplay,
+                                      activeOtp.expiresAt
+                                    )
+                                  }
+                                >
+                                  Show QR
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() =>
+                                    handleOtpAction(detail.activity.id, kind, "EXPIRE")
+                                  }
+                                >
+                                  Expire
+                                </Button>
+                              </>
+                            )}
                           </div>
-                          {activeOtp && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() =>
-                                handleOtpAction(detail.activity.id, kind, "EXPIRE")
-                              }
-                            >
-                              Expire Now
-                            </Button>
-                          )}
                         </div>
-                      </div>
-                    </Card>
-                  );
-                })}
-              </div>
-
-              {/* Activity Reward Deductions */}
-              {detail.activity.rewardDeductionEnabled && (
+                      </Card>
+                    );
+                  })}
+                </div>
+              ) : (
                 <Card>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h4 className="text-base font-medium text-[#202124]">
-                        Activity Reward Points ({detail.activity.rewardDeductionPoints} pts deduction for missed)
-                      </h4>
-                      <p className="text-xs text-[#5f6368]">
-                        Approved leaves are automatically exempted. Deductions are idempotent and tracked separately from Regular Attendance.
-                      </p>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => handleRunDeductions(detail.activity.id)}
-                    >
-                      Evaluate Missed Deductions
-                    </Button>
+                  <div className="text-sm text-[#5f6368]">
+                    Outside the scheduled time window ({detail.activity.date}{" "}
+                    {detail.activity.startTime}–{detail.activity.endTime} IST). Start/End
+                    OTP & QR creation is available during the activity window; you can
+                    review leaves, participation, and manually edit records below.
                   </div>
-                  {detail.activity.rewardTransactions.length > 0 && (
-                    <div className="mt-4">
-                      <TableWrap>
-                        <Table>
-                          <THead>
-                            <TR>
-                              <TH>Student</TH>
-                              <TH>Points</TH>
-                              <TH>Status</TH>
-                              <TH>Action</TH>
-                            </TR>
-                          </THead>
-                          <TBody>
-                            {detail.activity.rewardTransactions.map((txn) => (
-                              <TR key={txn.id}>
-                                <TD>
-                                  {txn.user.name} ({txn.user.rollNo})
-                                </TD>
-                                <TD className="font-medium text-[#c5221f]">
-                                  {txn.pointsDelta}
-                                </TD>
-                                <TD>
-                                  <Badge
-                                    tone={txn.status === "WAIVED" ? "green" : "red"}
-                                  >
-                                    {txn.status}
-                                  </Badge>
-                                </TD>
-                                <TD>
-                                  {txn.status === "APPLIED" && (
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      onClick={() =>
-                                        handleWaiveDeduction(detail.activity.id, txn.id)
-                                      }
-                                    >
-                                      Waive
-                                    </Button>
-                                  )}
-                                </TD>
-                              </TR>
-                            ))}
-                          </TBody>
-                        </Table>
-                      </TableWrap>
-                    </div>
-                  )}
                 </Card>
               )}
 
               {/* Participants Table */}
               <Card>
                 <CardHeader
-                  title="Participants"
-                  subtitle="Real-time start/end timestamps and actual duration (End - Start)."
+                  title="Participants & Leave Status"
+                  subtitle="Who applied leave, started, ended, total duration, and manual edit."
                 />
-                <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="mt-4">
                   <Input
-                    placeholder="Search student or roll number..."
+                    placeholder="Search student name, roll no, or department..."
                     value={participantSearch}
                     onChange={(e) => setParticipantSearch(e.target.value)}
                   />
-                  <Select
-                    value={participantStatusFilter}
-                    onChange={(e) => setParticipantStatusFilter(e.target.value)}
-                  >
-                    <option value="">All Participation Statuses</option>
-                    <option value="COMPLETED">Completed</option>
-                    <option value="IN_PROGRESS">In Progress</option>
-                    <option value="NOT_STARTED">Not Started</option>
-                    <option value="APPROVED_LEAVE">Approved Leave</option>
-                    <option value="PENDING_LEAVE">Pending Leave</option>
-                    <option value="MISSED">Missed</option>
-                  </Select>
                 </div>
                 <div className="mt-4">
                   <TableWrap>
@@ -1535,11 +1196,12 @@ export function AdminActivitiesConsole() {
                       <THead>
                         <TR>
                           <TH>Student</TH>
-                          <TH>Year / Dept</TH>
                           <TH>Status</TH>
+                          <TH>Leave Applied</TH>
                           <TH>Start</TH>
                           <TH>End</TH>
                           <TH>Duration</TH>
+                          <TH>Manual Edit</TH>
                         </TR>
                       </THead>
                       <TBody>
@@ -1550,16 +1212,22 @@ export function AdminActivitiesConsole() {
                                 {p.name}
                               </div>
                               <div className="text-xs text-[#5f6368]">
-                                {p.rollNo}
+                                {p.rollNo} · {p.year} · {p.department}
                               </div>
-                            </TD>
-                            <TD className="text-xs text-[#5f6368]">
-                              {p.year} · {p.department}
                             </TD>
                             <TD>
                               <Badge tone={statusTone(p.participationStatus)} dot>
                                 {formatStatusLabel(p.participationStatus)}
                               </Badge>
+                            </TD>
+                            <TD className="text-xs">
+                              {p.leave ? (
+                                <Badge tone={statusTone(p.leave.status)}>
+                                  {p.leave.status}
+                                </Badge>
+                              ) : (
+                                <span className="text-[#5f6368]">—</span>
+                              )}
                             </TD>
                             <TD className="text-xs text-[#5f6368]">
                               {p.startAt
@@ -1580,6 +1248,20 @@ export function AdminActivitiesConsole() {
                             <TD className="font-medium text-[#202124]">
                               {p.durationMinutes > 0 ? p.durationLabel : "—"}
                             </TD>
+                            <TD>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => {
+                                  setEditRow(p);
+                                  setEditStartTime(toIstTimeInput(p.startAt));
+                                  setEditEndTime(toIstTimeInput(p.endAt));
+                                  setEditNote("");
+                                }}
+                              >
+                                Edit
+                              </Button>
+                            </TD>
                           </TR>
                         ))}
                       </TBody>
@@ -1592,220 +1274,89 @@ export function AdminActivitiesConsole() {
         </div>
       )}
 
-      {subTab === "leaves" && (
-        <Card>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <CardHeader
-              title="Activity Leave Requests (Evening Class Leave)"
-              subtitle="Separate from regular daily attendance leaves."
-            />
-            <Select
-              className="w-44"
-              value={leaveStatusFilter}
-              onChange={(e) => setLeaveStatusFilter(e.target.value)}
-            >
-              <option value="">All Statuses</option>
-              <option value="PENDING">Pending</option>
-              <option value="APPROVED">Approved</option>
-              <option value="REJECTED">Rejected</option>
-            </Select>
-          </div>
-          <div className="mt-4">
-            {leaves.length === 0 ? (
-              <EmptyState
-                title="No leave requests"
-                description="No Evening Class Leave requests match the selected filter."
-              />
-            ) : (
-              <TableWrap>
-                <Table>
-                  <THead>
-                    <TR>
-                      <TH>Student</TH>
-                      <TH>Activity</TH>
-                      <TH>Reason</TH>
-                      <TH>Status</TH>
-                      <TH>Action</TH>
-                    </TR>
-                  </THead>
-                  <TBody>
-                    {leaves.map((l) => (
-                      <TR key={l.id}>
-                        <TD>
-                          <div className="font-medium text-[#202124]">
-                            {l.user.name}
-                          </div>
-                          <div className="text-xs text-[#5f6368]">
-                            {l.user.rollNo} · {l.user.year}
-                          </div>
-                        </TD>
-                        <TD>
-                          <div className="font-medium text-[#202124]">
-                            {l.activity.title}
-                          </div>
-                          <div className="text-xs text-[#5f6368]">
-                            {l.activity.date} · {l.activity.startTime}–
-                            {l.activity.endTime}
-                          </div>
-                        </TD>
-                        <TD className="max-w-xs text-xs text-[#3c4043]">
-                          {l.reason}
-                        </TD>
-                        <TD>
-                          <Badge tone={statusTone(l.status)} dot>
-                            {formatStatusLabel(l.status)}
-                          </Badge>
-                        </TD>
-                        <TD>
-                          {l.status === "PENDING" ? (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => {
-                                setReviewTarget(l);
-                                setReviewNote("");
-                              }}
-                            >
-                              Review
-                            </Button>
-                          ) : (
-                            <span className="text-xs text-[#5f6368]">
-                              {l.reviewNote || "Reviewed"}
-                            </span>
-                          )}
-                        </TD>
-                      </TR>
-                    ))}
-                  </TBody>
-                </Table>
-              </TableWrap>
-            )}
-          </div>
-        </Card>
-      )}
-
-      {subTab === "reports" && (
-        <Card>
-          <CardHeader
-            title="Activity Attendance Reports"
-            subtitle="Summary of completion rates, leaves, and missed attendance across all independent activities."
-          />
-          <div className="mt-4">
-            <TableWrap>
-              <Table>
-                <THead>
-                  <TR>
-                    <TH>Date</TH>
-                    <TH>Activity</TH>
-                    <TH>Assigned</TH>
-                    <TH>Completed</TH>
-                    <TH>Leave</TH>
-                    <TH>Missed</TH>
-                    <TH>Completion %</TH>
-                  </TR>
-                </THead>
-                <TBody>
-                  {activities.map((a) => {
-                    const pct =
-                      a.assignedCount > 0
-                        ? Math.round((a.completedCount / a.assignedCount) * 100)
-                        : 0;
-                    return (
-                      <TR key={a.id}>
-                        <TD className="text-xs">{a.date}</TD>
-                        <TD className="font-medium">{a.title}</TD>
-                        <TD>{a.assignedCount}</TD>
-                        <TD className="text-[#137333]">{a.completedCount}</TD>
-                        <TD className="text-[#b06000]">{a.approvedLeaveCount}</TD>
-                        <TD className="text-[#c5221f]">{a.missedCount}</TD>
-                        <TD className="font-medium">{pct}%</TD>
-                      </TR>
-                    );
-                  })}
-                </TBody>
-              </Table>
-            </TableWrap>
-          </div>
-        </Card>
-      )}
-
-      {/* Confirmation modal for creating/updating */}
+      {/* QR Display Modal */}
       <Modal
-        open={confirmCreateOpen}
-        onClose={() => setConfirmCreateOpen(false)}
-        title={editingId ? "Confirm Activity Update" : "Confirm Activity Creation"}
+        open={Boolean(qrModal)}
+        onClose={() => setQrModal(null)}
+        title={
+          qrModal
+            ? `Activity ${qrModal.kind === "START" ? "Start" : "End"} QR Code`
+            : "Activity QR"
+        }
       >
-        <div className="space-y-3 text-sm text-[#3c4043]">
-          <p>
-            <strong>Title:</strong> {title}
-          </p>
-          <p>
-            <strong>Schedule:</strong> {date} · {startTime} – {endTime} IST ({mode})
-          </p>
-          {!editingId && (
-            <p>
-              <strong>Assigned Students:</strong> {resolvedPreviewStudents} student(s)
-            </p>
-          )}
-          <div className="flex justify-end gap-2 pt-3">
-            <Button
-              variant="secondary"
-              onClick={() => setConfirmCreateOpen(false)}
-            >
-              Back
-            </Button>
-            <Button
-              variant="primary"
-              loading={submitting}
-              onClick={handleSaveActivity}
-            >
-              {editingId ? "Save Changes" : "Create Activity"}
-            </Button>
+        {qrModal && (
+          <div className="flex flex-col items-center gap-4 py-2 text-center">
+            <img
+              src={qrModal.dataUrl}
+              alt={`Activity ${qrModal.kind} QR`}
+              className="h-64 w-64 rounded-xl border border-[#dadce0] bg-white p-2"
+            />
+            <div>
+              <div className="text-xs text-[#5f6368]">6-Digit OTP</div>
+              <div className="font-mono text-2xl font-bold tracking-widest text-[#1a73e8]">
+                {qrModal.code}
+              </div>
+              <div className="mt-1 text-xs text-[#5f6368]">
+                Valid until{" "}
+                {new Date(qrModal.expiresAt).toLocaleTimeString("en-IN", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </div>
+            </div>
           </div>
-        </div>
+        )}
       </Modal>
 
-      {/* Leave review modal */}
+      {/* Manual Edit Modal */}
       <Modal
-        open={Boolean(reviewTarget)}
-        onClose={() => setReviewTarget(null)}
-        title="Review Evening Class Leave"
+        open={Boolean(editRow)}
+        onClose={() => setEditRow(null)}
+        title="Manual Edit Activity Attendance"
       >
-        {reviewTarget && (
+        {editRow && detail && (
           <div className="space-y-4 text-sm">
             <div>
               <div className="font-medium text-[#202124]">
-                {reviewTarget.user.name} ({reviewTarget.user.rollNo})
+                {editRow.name} ({editRow.rollNo})
               </div>
               <div className="text-xs text-[#5f6368]">
-                {reviewTarget.activity.title} · {reviewTarget.activity.date}
+                {detail.activity.title} · {detail.activity.date}
               </div>
             </div>
-            <div className="rounded-lg bg-[#f8f9fa] p-3 text-[#3c4043]">
-              {reviewTarget.reason}
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Start Time (IST)">
+                <Input
+                  type="time"
+                  value={editStartTime}
+                  onChange={(e) => setEditStartTime(e.target.value)}
+                />
+              </Field>
+              <Field label="End Time (IST)">
+                <Input
+                  type="time"
+                  value={editEndTime}
+                  onChange={(e) => setEditEndTime(e.target.value)}
+                />
+              </Field>
             </div>
-            <Field label="Review Note (optional)">
-              <Textarea
-                rows={2}
-                value={reviewNote}
-                onChange={(e) => setReviewNote(e.target.value)}
-                placeholder="Add remarks..."
+            <Field label="Admin Note (optional)">
+              <Input
+                value={editNote}
+                onChange={(e) => setEditNote(e.target.value)}
+                placeholder="Reason for manual adjustment..."
               />
             </Field>
             <div className="flex justify-end gap-2">
-              <Button
-                variant="danger"
-                loading={reviewSubmitting}
-                onClick={() => handleReviewLeave("REJECTED")}
-              >
-                Reject
+              <Button variant="secondary" onClick={() => setEditRow(null)}>
+                Cancel
               </Button>
               <Button
                 variant="primary"
-                loading={reviewSubmitting}
-                onClick={() => handleReviewLeave("APPROVED")}
+                loading={editSaving}
+                onClick={handleManualSave}
               >
-                Approve Leave
+                Save Attendance
               </Button>
             </div>
           </div>

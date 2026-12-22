@@ -127,6 +127,45 @@ export function verifyActivityOtpHash(code: string, expectedHash: string): boole
   return crypto.timingSafeEqual(a, b);
 }
 
+export function buildActivityQrPayload(
+  activityId: string,
+  kind: "START" | "END",
+  code: string
+): string {
+  return `ACTIVITY:${activityId}:${kind}:${code.trim()}`;
+}
+
+export function extractActivityOtpFromInput(
+  rawInput: string,
+  expectedActivityId: string,
+  expectedKind: "START" | "END"
+): { code: string | null; error?: string } {
+  const trimmed = rawInput.trim();
+  if (/^\d{6}$/.test(trimmed)) {
+    return { code: trimmed };
+  }
+  if (trimmed.startsWith("ACTIVITY:")) {
+    const parts = trimmed.split(":");
+    if (parts.length === 4) {
+      const [, qrActivityId, qrKind, qrCode] = parts;
+      if (qrActivityId !== expectedActivityId) {
+        return { code: null, error: "This QR code belongs to a different activity." };
+      }
+      if (qrKind !== expectedKind) {
+        return {
+          code: null,
+          error: `This is an Activity ${qrKind} QR code, not ${expectedKind}.`,
+        };
+      }
+      if (/^\d{6}$/.test(qrCode)) {
+        return { code: qrCode };
+      }
+    }
+    return { code: null, error: "Invalid Activity QR code." };
+  }
+  return { code: null, error: "Enter a valid 6-digit OTP or scan the Activity QR code." };
+}
+
 export interface ActivityTimingConfig {
   date: string;
   startTime: string;

@@ -25,6 +25,20 @@ export function ApplyLeaveModal({
   currentUser?: { id: string; year?: string | null; domain?: string | null };
 }) {
   const [leaveType, setLeaveType] = useState<string>("Leave");
+  const [activityId, setActivityId] = useState<string>("");
+  const [assignedActivities, setAssignedActivities] = useState<
+    Array<{
+      id: string;
+      title: string;
+      date: string;
+      startTime: string;
+      endTime: string;
+      status: string;
+      attendance?: { startAt: string | null; endAt: string | null } | null;
+      leave?: { status: string } | null;
+    }>
+  >([]);
+  const [activitiesLoading, setActivitiesLoading] = useState(false);
   const [fromDate, setFromDate] = useState<string>("");
   const [toDate, setToDate] = useState<string>("");
   const [reason, setReason] = useState<string>("");
@@ -36,6 +50,47 @@ export function ApplyLeaveModal({
   const [error, setError] = useState<string | null>(null);
 
   const fieldGroup = getLeaveFieldGroup(leaveType);
+  const isActivityLeave = leaveType === "Activity Leave";
+
+  useEffect(() => {
+    if (!isActivityLeave) return;
+    let active = true;
+    setActivitiesLoading(true);
+    fetch("/api/activities")
+      .then((res) => res.json())
+      .then((json) => {
+        if (!active) return;
+        const payload = json.data ?? json;
+        const eligible = (payload.activities ?? []).filter(
+          (a: {
+            status: string;
+            attendance?: { startAt: string | null; endAt: string | null } | null;
+            leave?: { status: string } | null;
+          }) =>
+            a.status !== "CANCELLED" &&
+            a.status !== "COMPLETED" &&
+            !a.attendance?.startAt &&
+            !a.attendance?.endAt &&
+            a.leave?.status !== "APPROVED"
+        );
+        setAssignedActivities(eligible);
+        if (eligible.length > 0 && !activityId) {
+          const first = eligible[0];
+          setActivityId(first.id);
+          setFromDate(`${first.date}T${first.startTime}`);
+          setToDate(`${first.date}T${first.endTime}`);
+        }
+      })
+      .catch(() => {
+        if (active) setAssignedActivities([]);
+      })
+      .finally(() => {
+        if (active) setActivitiesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isActivityLeave]);
   const isAcademicType = isFreeAllowanceLeaveType(leaveType);
   const academicBreakdown =
     isAcademicType && fromDate && toDate
@@ -76,6 +131,7 @@ export function ApplyLeaveModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           leaveType,
+          ...(isActivityLeave ? { activityId } : {}),
           fromDate,
           toDate,
           reason,
@@ -163,6 +219,44 @@ export function ApplyLeaveModal({
             </select>
           </div>
 
+          {isActivityLeave && (
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+                Select Assigned Activity <span className="text-rose-500">*</span>
+              </label>
+              {activitiesLoading ? (
+                <div className="rounded-md border border-[var(--line-default)] bg-[var(--surface-sunken)] px-3.5 py-2.5 text-xs text-[var(--text-muted)]">
+                  Loading your assigned activities...
+                </div>
+              ) : assignedActivities.length === 0 ? (
+                <div className="rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+                  No eligible upcoming or active assigned activities found.
+                </div>
+              ) : (
+                <select
+                  value={activityId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setActivityId(nextId);
+                    const found = assignedActivities.find((a) => a.id === nextId);
+                    if (found) {
+                      setFromDate(`${found.date}T${found.startTime}`);
+                      setToDate(`${found.date}T${found.endTime}`);
+                    }
+                  }}
+                  className="w-full rounded-md border border-[var(--line-default)] bg-[var(--surface-sunken)] px-3.5 py-2.5 text-sm text-[var(--text-strong)] focus:border-[var(--color-brand-blue)] focus:outline-none transition-colors"
+                  required
+                >
+                  {assignedActivities.map((act) => (
+                    <option key={act.id} value={act.id}>
+                      {act.title} ({act.date} · {act.startTime}–{act.endTime})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
+
           {/* From & To Date Time */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
@@ -173,6 +267,7 @@ export function ApplyLeaveModal({
                 type="datetime-local"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
+                readOnly={isActivityLeave}
                 className="w-full rounded-md border border-[var(--line-default)] bg-[var(--surface-sunken)] px-3 py-2 text-xs text-[var(--text-strong)] focus:border-[var(--color-brand-blue)] focus:outline-none transition-colors"
                 required
               />
@@ -186,6 +281,7 @@ export function ApplyLeaveModal({
                 type="datetime-local"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
+                readOnly={isActivityLeave}
                 className="w-full rounded-md border border-[var(--line-default)] bg-[var(--surface-sunken)] px-3 py-2 text-xs text-[var(--text-strong)] focus:border-[var(--color-brand-blue)] focus:outline-none transition-colors"
                 required
               />

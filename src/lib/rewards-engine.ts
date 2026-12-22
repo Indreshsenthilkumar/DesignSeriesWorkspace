@@ -1,6 +1,7 @@
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getLeaveMinutesOnDay, parseDateTimeBoundary } from "@/lib/attendance-leave";
+import { resolveActivityParticipationStatus } from "@/lib/activities";
 import {
   CHECKIN_REWARD_CUTOFF_MINUTES,
   DEFAULT_EXCESS_LEAVE_DEDUCTION,
@@ -99,6 +100,15 @@ export const CORE_REWARD_RULES = {
     defaultPoints: DEFAULT_REWARD_DEDUCTION,
     defaultGracePeriodDays: 0,
   },
+  ACTIVITY_MISSED: {
+    code: "ACTIVITY_MISSED",
+    name: "Missed Assigned Activity",
+    category: "CHECKIN" as RewardCategory,
+    description:
+      "Deducted when an assigned activity's end window passes without completed participation and without an approved Activity Leave.",
+    defaultPoints: DEFAULT_REWARD_DEDUCTION,
+    defaultGracePeriodDays: 0,
+  },
 } as const;
 
 export type CoreRuleCode = keyof typeof CORE_REWARD_RULES;
@@ -111,6 +121,7 @@ const CORE_CODE_LIST: CoreRuleCode[] = [
   "WORKLOG_EXTENSION_EXPIRED",
   "EXCESS_LEAVE_DEDUCTION",
   "TASK_OVERDUE",
+  "ACTIVITY_MISSED",
 ];
 
 export type YearRuleOverride = {
@@ -361,6 +372,7 @@ type EvaluationUser = {
     status: string;
     reason: string;
     duration: string;
+    activityId?: string | null;
   }>;
   worklogs: Array<{
     id: string;
@@ -373,6 +385,29 @@ type EvaluationUser = {
     title: string;
     dueDate: string | null;
     createdAt: Date;
+  }>;
+  activityAssignments?: Array<{
+    activity: {
+      id: string;
+      title: string;
+      date: string;
+      startTime: string;
+      endTime: string;
+      status: string;
+      startOtpGraceMinutes: number;
+      endOtpGraceMinutes: number;
+      requireBothOtps: boolean;
+      allowLateStart: boolean;
+    };
+  }>;
+  activityAttendances?: Array<{
+    activityId: string;
+    startAt: Date | null;
+    endAt: Date | null;
+  }>;
+  activityLeaves?: Array<{
+    activityId: string;
+    status: string;
   }>;
   extensions: Array<{
     date: string;
@@ -850,6 +885,62 @@ export function evaluateUserCompliance(
         }
       }
     }
+
+    const activityMissedRule = ruleMap.get("ACTIVITY_MISSED");
+    if (
+      activityMissedRule &&
+      activityMissedRule.isEnabled &&
+      activityMissedRule.points > 0 &&
+      user.activityAssignments &&
+      user.activityAssignments.length > 0
+    ) {
+      const approvedLeaveActivityIds = new Set<string>();
+      for (const al of user.activityLeaves ?? []) {
+        if (al.status === "APPROVED") approvedLeaveActivityIds.add(al.activityId);
+      }
+      for (const lr of user.leaveRequests) {
+        if (lr.status === "APPROVED" && lr.activityId) {
+          approvedLeaveActivityIds.add(lr.activityId);
+        }
+      }
+      const attendanceByActivityId = new Map(
+        (user.activityAttendances ?? []).map((a) => [a.activityId, a])
+      );
+      const evalNow = new Date();
+
+      for (const assign of user.activityAssignments) {
+        const act = assign.activity;
+        if (!act || act.status === "CANCELLED" || act.status === "DRAFT") continue;
+        if (act.date < windowStart || act.date > windowEnd) continue;
+        if (approvedLeaveActivityIds.has(act.id)) continue;
+
+        const pStatus = resolveActivityParticipationStatus({
+          activity: act,
+          attendance: attendanceByActivityId.get(act.id) ?? null,
+          leave: null,
+          now: evalNow,
+        });
+        if (pStatus === "MISSED") {
+          candidates.push({
+            ruleId: activityMissedRule.id || undefined,
+            ruleCode: "ACTIVITY_MISSED",
+            category: "CHECKIN",
+            type: "DEDUCTION",
+            points: -activityMissedRule.points,
+            entityType: "Activity",
+            entityId: `activity_missed_${act.id}`,
+            reason: `Missed assigned activity (${act.title}) on ${act.date}`,
+            meta: JSON.stringify({
+              activityId: act.id,
+              title: act.title,
+              date: act.date,
+            }),
+            sortMs: dateToSortMs(act.date, 23),
+            createdAt: new Date(dateToSortMs(act.date, 23)),
+          });
+        }
+      }
+    }
   }
 
   // Include Manual Adjustments
@@ -1009,6 +1100,31 @@ export async function calculateUserRewardScore(
         tasksAssigned: {
           where: { dueDate: { not: null } },
           select: { id: true, title: true, dueDate: true, createdAt: true },
+        },
+        activityAssignments: {
+          include: {
+            activity: {
+              select: {
+                id: true,
+                title: true,
+                date: true,
+                startTime: true,
+                endTime: true,
+                status: true,
+                startOtpGraceMinutes: true,
+                endOtpGraceMinutes: true,
+                requireBothOtps: true,
+                allowLateStart: true,
+              },
+            },
+          },
+        },
+        activityAttendances: {
+          select: { activityId: true, startAt: true, endAt: true },
+        },
+        activityLeaves: {
+          where: { status: "APPROVED" },
+          select: { activityId: true, status: true },
         },
         extensions: { where: { status: "APPROVED" } },
         linkedinPosts: true,
@@ -1174,6 +1290,31 @@ export async function recalculateAllRewardScores(_actorId?: string) {
         tasksAssigned: {
           where: { dueDate: { not: null } },
           select: { id: true, title: true, dueDate: true, createdAt: true },
+        },
+        activityAssignments: {
+          include: {
+            activity: {
+              select: {
+                id: true,
+                title: true,
+                date: true,
+                startTime: true,
+                endTime: true,
+                status: true,
+                startOtpGraceMinutes: true,
+                endOtpGraceMinutes: true,
+                requireBothOtps: true,
+                allowLateStart: true,
+              },
+            },
+          },
+        },
+        activityAttendances: {
+          select: { activityId: true, startAt: true, endAt: true },
+        },
+        activityLeaves: {
+          where: { status: "APPROVED" },
+          select: { activityId: true, status: true },
         },
         extensions: { where: { status: "APPROVED" } },
         linkedinPosts: true,

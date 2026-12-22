@@ -92,7 +92,7 @@ export const GET = handler(async (req: NextRequest) => {
       },
     }),
     prisma.user.findMany({
-      where: { systemStatus: "ACTIVE", role: "STUDENT" },
+      where: { systemStatus: "ACTIVE", role: { in: ["STUDENT", "STUDENT_ADMIN"] } },
       select: {
         id: true,
         name: true,
@@ -248,7 +248,7 @@ export const POST = handler(async (req: NextRequest) => {
 
   // Resolve assigned students dynamically & deduplicate
   const activeStudents = await prisma.user.findMany({
-    where: { systemStatus: "ACTIVE", role: "STUDENT" },
+    where: { systemStatus: "ACTIVE", role: { in: ["STUDENT", "STUDENT_ADMIN"] } },
     select: { id: true, year: true, department: true },
   });
 
