@@ -80,7 +80,7 @@ export const GET = handler(async (req: NextRequest) => {
 
   const [allActivities, students] = await Promise.all([
     prisma.activity.findMany({
-      orderBy: [{ date: "desc" }, { startTime: "desc" }, { createdAt: "desc" }],
+      orderBy: [{ date: "asc" }, { startTime: "asc" }, { createdAt: "asc" }],
       include: {
         assignments: { select: { userId: true } },
         attendances: {

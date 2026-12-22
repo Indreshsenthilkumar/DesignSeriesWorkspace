@@ -227,11 +227,7 @@ export function AdminActivitiesConsole() {
   const loadActivities = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page: "1", pageSize: "50" });
-      if (search.trim()) params.set("search", search.trim());
-      if (statusFilter) params.set("status", statusFilter);
-
-      const res = await fetch(`/api/console/activities?${params.toString()}`);
+      const res = await fetch("/api/console/activities?page=1&pageSize=100");
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Failed to load activities");
       const payload = json.data ?? json;
@@ -250,7 +246,7 @@ export function AdminActivitiesConsole() {
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter, push]);
+  }, [push]);
 
   const loadDetail = useCallback(
     async (activityId: string) => {
@@ -589,6 +585,18 @@ export function AdminActivitiesConsole() {
     }
   };
 
+  const filteredActivities = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return activities.filter((act) => {
+      if (statusFilter && act.status !== statusFilter) return false;
+      if (q) {
+        const hay = `${act.title} ${act.location} ${act.activityType}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [activities, search, statusFilter]);
+
   const filteredParticipants = useMemo(() => {
     if (!detail) return [];
     const q = participantSearch.trim().toLowerCase();
@@ -694,7 +702,7 @@ export function AdminActivitiesConsole() {
               </div>
             ) : (
               <div className="divide-y divide-[var(--line-soft)] rounded-[12px] border border-[var(--line-soft)] bg-[var(--surface-raised)]">
-                {activities.map((act) => {
+                {filteredActivities.map((act) => {
                   const pct =
                     act.assignedCount > 0
                       ? Math.round((act.completedCount / act.assignedCount) * 100)

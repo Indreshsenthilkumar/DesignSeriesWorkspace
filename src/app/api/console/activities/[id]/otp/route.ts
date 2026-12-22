@@ -1,3 +1,4 @@
+import { revalidateTag } from "next/cache";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 
@@ -45,6 +46,7 @@ export const POST = handler(
       });
 
       await audit(actor.id, "ACTIVITY_OTP_EXPIRED", "Activity", id, { kind });
+      revalidateTag("activity-otps", { expire: 0 });
       return ok({ expired: true, kind });
     }
 
@@ -111,6 +113,7 @@ export const POST = handler(
       validityMinutes,
       expiresAt: created.expiresAt.toISOString(),
     });
+    revalidateTag("activity-otps", { expire: 0 });
 
     return ok({
       otp: {

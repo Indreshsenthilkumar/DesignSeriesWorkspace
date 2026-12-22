@@ -37,15 +37,27 @@ type StudentActivityItem = {
   } | null;
 };
 
-const STATUS_PILLS = [
-  { key: "ALL", label: "All" },
-  { key: "NOT_STARTED", label: "Upcoming" },
-  { key: "IN_PROGRESS", label: "Active" },
-  { key: "COMPLETED", label: "Completed" },
-  { key: "PENDING_LEAVE", label: "Leave Pending Approval" },
-  { key: "APPROVED_LEAVE", label: "Leave Approved" },
-  { key: "MISSED", label: "Missed" },
-] as const;
+function format12hFromHHMM(hhmm: string): string {
+  const [hStr, mStr] = hhmm.split(":");
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return hhmm;
+  const period = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${period}`;
+}
+
+function format12hFromIso(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: "Asia/Kolkata",
+  });
+}
 
 function resolveDisplayStatus(act: StudentActivityItem): string {
   if (act.participationStatus === "NOT_STARTED") {
@@ -187,7 +199,6 @@ export function StudentActivitiesTab() {
   const [migrationPending, setMigrationPending] = useState(false);
   const [activities, setActivities] = useState<StudentActivityItem[]>([]);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [viewMode, setViewMode] = useState<"calendar" | "cards">("calendar");
 
   const nowIst = useMemo(() => {
@@ -256,16 +267,12 @@ export function StudentActivitiesTab() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    if (!q) return enriched;
     return enriched.filter((a) => {
-      if (a.status === "CANCELLED") return false;
-      if (statusFilter !== "ALL" && a.displayStatus !== statusFilter) return false;
-      if (q) {
-        const hay = `${a.title} ${a.location} ${a.activityType}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
+      const hay = `${a.title} ${a.location} ${a.activityType}`.toLowerCase();
+      return hay.includes(q);
     });
-  }, [enriched, search, statusFilter]);
+  }, [enriched, search]);
 
   const activitiesByDate = useMemo(() => {
     const map = new Map<string, (StudentActivityItem & { displayStatus: string })[]>();
@@ -280,15 +287,6 @@ export function StudentActivitiesTab() {
   const calendarCells = useMemo(
     () => buildCalendarDays(calYear, calMonth),
     [calYear, calMonth]
-  );
-
-  const monthPrefix = `${calYear}-${String(calMonth + 1).padStart(2, "0")}`;
-  const monthAgenda = useMemo(
-    () =>
-      filtered
-        .filter((a) => a.date.startsWith(monthPrefix))
-        .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime)),
-    [filtered, monthPrefix]
   );
 
   const monthTitle = useMemo(() => {
@@ -337,8 +335,8 @@ export function StudentActivitiesTab() {
         <StatTile label="Upcoming" value={summary.upcoming} tone="amber" />
       </StatGrid>
 
-      {/* Unified Website-Theme Search & Filter Bar */}
-      <div className="surface rounded-[14px] p-3.5 sm:p-4 space-y-3 shadow-xs">
+      {/* Clean Search + View Switcher Bar */}
+      <div className="surface rounded-[14px] p-3.5 sm:p-4 shadow-xs">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative flex-1 sm:max-w-xs">
             <Icon
@@ -379,26 +377,6 @@ export function StudentActivitiesTab() {
             </button>
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--line-soft)] pt-2.5">
-          {STATUS_PILLS.map((pill) => {
-            const active = statusFilter === pill.key;
-            return (
-              <button
-                key={pill.key}
-                type="button"
-                onClick={() => setStatusFilter(pill.key)}
-                className={`rounded-full px-3 py-1 text-[11.5px] font-medium border transition-colors cursor-pointer ${
-                  active
-                    ? "border-[#1a73e8]/40 bg-[#e8f0fe] text-[#1a73e8]"
-                    : "border-[var(--line-soft)] bg-[var(--surface-sunken)] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
-                }`}
-              >
-                {pill.label}
-              </button>
-            );
-          })}
-        </div>
       </div>
 
       {loading ? (
@@ -408,149 +386,114 @@ export function StudentActivitiesTab() {
           </div>
         </Card>
       ) : viewMode === "calendar" ? (
-        <div className="space-y-4">
-          <div className="surface rounded-[16px] overflow-hidden shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line-soft)] bg-[var(--surface-raised)] px-4 py-3">
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    setCalYear(nowIst.year);
-                    setCalMonth(nowIst.month);
-                  }}
+        <div className="surface rounded-[16px] overflow-hidden shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line-soft)] bg-[var(--surface-raised)] px-4 py-3">
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setCalYear(nowIst.year);
+                  setCalMonth(nowIst.month);
+                }}
+              >
+                Today
+              </Button>
+              <div className="inline-flex items-center rounded-[8px] border border-[var(--line-soft)] bg-[var(--surface-sunken)]">
+                <button
+                  type="button"
+                  onClick={goPrevMonth}
+                  className="px-2.5 py-1 text-sm font-medium text-[var(--text-muted)] hover:text-[var(--text-strong)] cursor-pointer"
+                  aria-label="Previous month"
                 >
-                  Today
-                </Button>
-                <div className="inline-flex items-center rounded-[8px] border border-[var(--line-soft)] bg-[var(--surface-sunken)]">
-                  <button
-                    type="button"
-                    onClick={goPrevMonth}
-                    className="px-2.5 py-1 text-sm font-medium text-[var(--text-muted)] hover:text-[var(--text-strong)] cursor-pointer"
-                    aria-label="Previous month"
-                  >
-                    ‹
-                  </button>
-                  <button
-                    type="button"
-                    onClick={goNextMonth}
-                    className="px-2.5 py-1 text-sm font-medium text-[var(--text-muted)] hover:text-[var(--text-strong)] cursor-pointer"
-                    aria-label="Next month"
-                  >
-                    ›
-                  </button>
-                </div>
-                <h3 className="ml-1 text-[15px] font-semibold tracking-tight text-[var(--text-strong)]">
-                  {monthTitle}
-                </h3>
+                  ‹
+                </button>
+                <button
+                  type="button"
+                  onClick={goNextMonth}
+                  className="px-2.5 py-1 text-sm font-medium text-[var(--text-muted)] hover:text-[var(--text-strong)] cursor-pointer"
+                  aria-label="Next month"
+                >
+                  ›
+                </button>
               </div>
-              <div className="text-[11.5px] text-[var(--text-faint)]">
-                Click any activity to view timestamps &amp; total duration
-              </div>
+              <h3 className="ml-1 text-[15px] font-semibold tracking-tight text-[var(--text-strong)]">
+                {monthTitle}
+              </h3>
             </div>
-
-            <div className="overflow-x-auto">
-              <div className="min-w-[660px]">
-                <div className="grid grid-cols-7 border-b border-[var(--line-soft)] bg-[var(--surface-sunken)]">
-                  {["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"].map((day) => (
-                    <div
-                      key={day}
-                      className="border-r border-[var(--line-soft)] last:border-r-0 px-2 py-2 text-center text-[11px] font-semibold tracking-wider text-[var(--text-muted)]"
-                    >
-                      {day}
-                    </div>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-7">
-                  {calendarCells.map((cell) => {
-                    const dayActs = activitiesByDate.get(cell.dateKey) ?? [];
-                    const isToday = cell.dateKey === nowIst.todayKey;
-                    return (
-                      <div
-                        key={cell.dateKey}
-                        className={`min-h-[102px] border-b border-r border-[var(--line-soft)] last:border-r-0 p-1.5 transition-colors ${
-                          !cell.inMonth
-                            ? "bg-[var(--surface-sunken)]/60"
-                            : cell.isWeekend
-                            ? "bg-[var(--surface-sunken)]/30"
-                            : "bg-[var(--surface-raised)]"
-                        }`}
-                      >
-                        <div className="mb-1 flex items-center justify-center">
-                          <span
-                            className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[11.5px] font-semibold ${
-                              isToday
-                                ? "bg-[#1a73e8] text-white shadow-xs"
-                                : cell.inMonth
-                                ? "text-[var(--text-strong)]"
-                                : "text-[var(--text-faint)]"
-                            }`}
-                          >
-                            {cell.dayNum}
-                          </span>
-                        </div>
-                        <div className="space-y-1">
-                          {dayActs.map((act) => (
-                            <button
-                              key={act.id}
-                              type="button"
-                              onClick={() => setSelectedActivity(act)}
-                              className={`w-full truncate rounded-[5px] px-1.5 py-0.5 text-left text-[11px] font-medium transition-opacity hover:opacity-85 cursor-pointer ${calendarChipStyle(
-                                act.displayStatus
-                              )}`}
-                              title={`${act.startTime} ${act.title}`}
-                            >
-                              {act.startTime} {act.title}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+            <div className="text-[11.5px] text-[var(--text-faint)]">
+              Click any activity to view timestamps &amp; total duration
             </div>
           </div>
 
-          {monthAgenda.length > 0 && (
-            <div className="surface rounded-[14px] p-4 space-y-2.5 shadow-xs">
-              <div className="text-[12.5px] font-semibold text-[var(--text-strong)]">
-                {monthTitle} Schedule ({monthAgenda.length})
-              </div>
-              <div className="divide-y divide-[var(--line-soft)]">
-                {monthAgenda.map((act) => (
-                  <button
-                    key={act.id}
-                    type="button"
-                    onClick={() => setSelectedActivity(act)}
-                    className="flex w-full flex-wrap items-center justify-between gap-2 py-2.5 text-left hover:bg-[var(--surface-sunken)]/60 px-2 rounded-lg transition-colors cursor-pointer"
+          <div className="overflow-x-auto">
+            <div className="min-w-[660px]">
+              <div className="grid grid-cols-7 border-b border-[var(--line-soft)] bg-[var(--surface-sunken)]">
+                {["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"].map((day) => (
+                  <div
+                    key={day}
+                    className="border-r border-[var(--line-soft)] last:border-r-0 px-2 py-2 text-center text-[11px] font-semibold tracking-wider text-[var(--text-muted)]"
                   >
-                    <div className="min-w-0">
-                      <div className="text-[13px] font-semibold text-[var(--text-strong)] truncate">
-                        {act.title}
-                      </div>
-                      <div className="text-[11.5px] text-[var(--text-muted)]">
-                        {act.date} · {act.startTime}–{act.endTime} IST
-                        {act.attendance?.startAt && act.attendance?.endAt
-                          ? ` · Total: ${act.attendance.durationLabel}`
-                          : ""}
-                      </div>
-                    </div>
-                    <Badge tone={statusTone(act.displayStatus)} dot>
-                      {statusLabel(act.displayStatus)}
-                    </Badge>
-                  </button>
+                    {day}
+                  </div>
                 ))}
               </div>
+
+              <div className="grid grid-cols-7">
+                {calendarCells.map((cell) => {
+                  const dayActs = activitiesByDate.get(cell.dateKey) ?? [];
+                  const isToday = cell.dateKey === nowIst.todayKey;
+                  return (
+                    <div
+                      key={cell.dateKey}
+                      className={`min-h-[104px] border-b border-r border-[var(--line-soft)] last:border-r-0 p-1.5 transition-colors ${
+                        !cell.inMonth
+                          ? "bg-[var(--surface-sunken)]/60"
+                          : cell.isWeekend
+                          ? "bg-[var(--surface-sunken)]/30"
+                          : "bg-[var(--surface-raised)]"
+                      }`}
+                    >
+                      <div className="mb-1 flex items-center justify-center">
+                        <span
+                          className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[11.5px] font-semibold ${
+                            isToday
+                              ? "bg-[#1a73e8] text-white shadow-xs"
+                              : cell.inMonth
+                              ? "text-[var(--text-strong)]"
+                              : "text-[var(--text-faint)]"
+                          }`}
+                        >
+                          {cell.dayNum}
+                        </span>
+                      </div>
+                      <div className="space-y-1">
+                        {dayActs.map((act) => (
+                          <button
+                            key={act.id}
+                            type="button"
+                            onClick={() => setSelectedActivity(act)}
+                            className={`w-full truncate rounded-[5px] px-1.5 py-0.5 text-left text-[11px] font-medium transition-opacity hover:opacity-85 cursor-pointer ${calendarChipStyle(
+                              act.displayStatus
+                            )}`}
+                            title={`${format12hFromHHMM(act.startTime)} ${act.title}`}
+                          >
+                            {format12hFromHHMM(act.startTime)} {act.title}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          )}
+          </div>
         </div>
       ) : filtered.length === 0 ? (
         <Card>
           <EmptyState
-            title="No activities match"
-            description="Try selecting a different status filter."
+            title="No assigned activities"
+            description="Activities assigned to you will appear here."
           />
         </Card>
       ) : (
@@ -580,7 +523,8 @@ export function StudentActivitiesTab() {
                 </div>
 
                 <div className="text-[12.5px] text-[var(--text-muted)]">
-                  {act.date} · {act.startTime} – {act.endTime} IST
+                  {act.date} · {format12hFromHHMM(act.startTime)} –{" "}
+                  {format12hFromHHMM(act.endTime)}
                   {act.location ? ` · ${act.location}` : ""}
                 </div>
 
@@ -588,23 +532,13 @@ export function StudentActivitiesTab() {
                   <div>
                     <div className="text-[11px] text-[var(--text-faint)]">Started</div>
                     <div className="font-semibold text-[var(--text-strong)]">
-                      {act.attendance?.startAt
-                        ? new Date(act.attendance.startAt).toLocaleTimeString("en-IN", {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })
-                        : "—"}
+                      {format12hFromIso(act.attendance?.startAt)}
                     </div>
                   </div>
                   <div>
                     <div className="text-[11px] text-[var(--text-faint)]">Ended</div>
                     <div className="font-semibold text-[var(--text-strong)]">
-                      {act.attendance?.endAt
-                        ? new Date(act.attendance.endAt).toLocaleTimeString("en-IN", {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })
-                        : "—"}
+                      {format12hFromIso(act.attendance?.endAt)}
                     </div>
                   </div>
                   <div>
@@ -634,7 +568,7 @@ export function StudentActivitiesTab() {
         </div>
       )}
 
-      {/* Redesigned Activity Details Modal */}
+      {/* Activity Details Modal (12-hour format) */}
       <Modal
         open={Boolean(selectedActivity)}
         onClose={() => setSelectedActivity(null)}
@@ -644,7 +578,6 @@ export function StudentActivitiesTab() {
           const dispStatus = resolveDisplayStatus(selectedActivity);
           return (
             <div className="space-y-4">
-              {/* Header Banner */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--line-soft)] bg-[var(--surface-sunken)] px-3.5 py-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#1a73e8]">
                   <Icon name="calendar" className="h-3.5 w-3.5" />
@@ -659,7 +592,6 @@ export function StudentActivitiesTab() {
                 </Badge>
               </div>
 
-              {/* Schedule & Location Grid */}
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <div className="rounded-[10px] border border-[var(--line-soft)] bg-[var(--surface-raised)] p-3">
                   <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-faint)]">
@@ -669,7 +601,8 @@ export function StudentActivitiesTab() {
                     {selectedActivity.date}
                   </div>
                   <div className="text-[12px] text-[var(--text-muted)]">
-                    {selectedActivity.startTime} – {selectedActivity.endTime} IST
+                    {format12hFromHHMM(selectedActivity.startTime)} –{" "}
+                    {format12hFromHHMM(selectedActivity.endTime)}
                   </div>
                 </div>
 
@@ -692,7 +625,6 @@ export function StudentActivitiesTab() {
                 </div>
               )}
 
-              {/* Participation Timeline & Total Duration */}
               <div className="rounded-[12px] border border-[var(--line-soft)] bg-[var(--surface-sunken)] p-3.5">
                 <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">
                   Your Attendance Summary
@@ -701,23 +633,13 @@ export function StudentActivitiesTab() {
                   <div className="rounded-[8px] bg-[var(--surface-raised)] p-2.5 border border-[var(--line-soft)]">
                     <div className="text-[11px] text-[var(--text-faint)]">Start Time</div>
                     <div className="mt-0.5 text-[13px] font-semibold text-[var(--text-strong)]">
-                      {selectedActivity.attendance?.startAt
-                        ? new Date(selectedActivity.attendance.startAt).toLocaleTimeString(
-                            "en-IN",
-                            { hour: "2-digit", minute: "2-digit" }
-                          )
-                        : "—"}
+                      {format12hFromIso(selectedActivity.attendance?.startAt)}
                     </div>
                   </div>
                   <div className="rounded-[8px] bg-[var(--surface-raised)] p-2.5 border border-[var(--line-soft)]">
                     <div className="text-[11px] text-[var(--text-faint)]">End Time</div>
                     <div className="mt-0.5 text-[13px] font-semibold text-[var(--text-strong)]">
-                      {selectedActivity.attendance?.endAt
-                        ? new Date(selectedActivity.attendance.endAt).toLocaleTimeString(
-                            "en-IN",
-                            { hour: "2-digit", minute: "2-digit" }
-                          )
-                        : "—"}
+                      {format12hFromIso(selectedActivity.attendance?.endAt)}
                     </div>
                   </div>
                   <div className="rounded-[8px] bg-[var(--surface-raised)] p-2.5 border border-[var(--line-soft)]">

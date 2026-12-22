@@ -316,7 +316,7 @@ export function RewardsClient({
           ) : null}
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
           {(
             ["CHECKIN", "LINKEDIN", "WORKLOG", "EXTENSION", "LEAVE", "TASK", "MANUAL"] as RewardCategory[]
           ).map((cat) => {
@@ -382,7 +382,7 @@ export function RewardsClient({
       </div>
 
       {/* Transaction Ledger */}
-      <Card className="p-4 sm:p-5 rounded-[20px] space-y-4">
+      <div className="surface rounded-[14px] p-4 sm:p-5 space-y-4 shadow-xs">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="text-[15px] font-bold text-[var(--text-strong)]">
@@ -555,7 +555,7 @@ export function RewardsClient({
             </div>
           </>
         )}
-      </Card>
+      </div>
 
       {/* Active Rules Reference Modal */}
       <Modal
