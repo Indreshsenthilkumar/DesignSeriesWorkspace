@@ -340,47 +340,20 @@ export function AdminSkillsView() {
             ],
           },
         ] satisfies SectionFilter[]}
-      />
-
-      {/* Advanced Multi-Skill & Level Comparison Filter */}
-      <Card className="p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-[13.5px] font-semibold text-[var(--text-strong)]">
-              Compare Multiple Skills &amp; Levels
-            </h3>
-            <p className="text-[12px] text-[var(--text-muted)]">
-              Select one or more skills (filtered by the Skill Category above) and compare who completed vs not completed at a specific level.
-            </p>
-          </div>
-          {selectedSkills.length > 0 && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setSelectedSkills([]);
-                setSkillLevel("ALL");
-                setSkillMatch("ALL");
-                setPage(1);
-              }}
-            >
-              Clear Skill Comparison
-            </Button>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-end">
-          <div className="md:col-span-5">
-            <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-muted)]">
-              Add Skill to Compare ({category === "ALL" ? "All Categories" : category})
-            </label>
-            <div className="flex gap-2">
-              <Input
-                placeholder="Search skill name..."
+        footer={
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="text-[12px] font-semibold text-[var(--text-muted)]">
+                Skill Comparison:
+              </span>
+              <input
+                type="text"
+                placeholder="Search skill to add…"
                 value={skillPickerSearch}
                 onChange={(e) => setSkillPickerSearch(e.target.value)}
+                className="w-[180px] rounded-[8px] border border-[var(--line-default)] bg-[var(--surface-inset)] py-1.5 px-3 text-[12.5px] text-[var(--text-strong)] placeholder-[var(--text-faint)] focus:border-[var(--accent)] focus:bg-[var(--surface-raised)] focus:outline-none"
               />
-              <Select
+              <select
                 value=""
                 onChange={(e) => {
                   const val = e.target.value;
@@ -389,8 +362,11 @@ export function AdminSkillsView() {
                     setPage(1);
                   }
                 }}
+                className="rounded-[8px] border border-[var(--line-default)] bg-[var(--surface-inset)] py-1.5 px-3 text-[12.5px] font-medium text-[var(--text-default)] focus:border-[var(--accent)] focus:outline-none cursor-pointer max-w-[220px]"
               >
-                <option value="">+ Pick Skill</option>
+                <option value="">
+                  + Add Skill ({category === "ALL" ? "All Categories" : category})
+                </option>
                 {(data?.filters.availableSkills ?? [])
                   .filter((sk) => {
                     if (category !== "ALL" && sk.category !== category) return false;
@@ -407,74 +383,81 @@ export function AdminSkillsView() {
                       {sk.name} ({sk.category})
                     </option>
                   ))}
-              </Select>
-            </div>
-          </div>
+              </select>
 
-          <div className="md:col-span-3">
-            <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-muted)]">
-              Skill Level
-            </label>
-            <Select
-              value={skillLevel}
-              onChange={(e) => {
-                setSkillLevel(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="ALL">Any Level</option>
-              <option value="Level 1">Level 1</option>
-              <option value="Level 2">Level 2</option>
-              <option value="Level 3">Level 3</option>
-              <option value="Level 4">Level 4</option>
-              <option value="Level 5">Level 5</option>
-              <option value="Level 6">Level 6</option>
-            </Select>
-          </div>
-
-          <div className="md:col-span-4">
-            <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-muted)]">
-              Completion Filter
-            </label>
-            <Select
-              value={skillMatch}
-              onChange={(e) => {
-                setSkillMatch(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="ALL">Compare All Students</option>
-              <option value="COMPLETED">Completed Selected Skills</option>
-              <option value="NOT_COMPLETED">Not Completed Selected Skills</option>
-            </Select>
-          </div>
-        </div>
-
-        {selectedSkills.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            {selectedSkills.map((sk) => (
-              <span
-                key={sk}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#1a73e8]/30 bg-[#e8f0fe] px-3 py-1 text-[12px] font-medium text-[#1a73e8]"
+              <select
+                value={skillLevel}
+                onChange={(e) => {
+                  setSkillLevel(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-[8px] border border-[var(--line-default)] bg-[var(--surface-inset)] py-1.5 px-3 text-[12.5px] font-medium text-[var(--text-default)] focus:border-[var(--accent)] focus:outline-none cursor-pointer"
               >
-                {sk}
-                {skillLevel !== "ALL" ? ` · ${skillLevel}` : ""}
+                <option value="ALL">Any Level</option>
+                <option value="Level 1">Level 1</option>
+                <option value="Level 2">Level 2</option>
+                <option value="Level 3">Level 3</option>
+                <option value="Level 4">Level 4</option>
+                <option value="Level 5">Level 5</option>
+                <option value="Level 6">Level 6</option>
+              </select>
+
+              <select
+                value={skillMatch}
+                onChange={(e) => {
+                  setSkillMatch(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-[8px] border border-[var(--line-default)] bg-[var(--surface-inset)] py-1.5 px-3 text-[12.5px] font-medium text-[var(--text-default)] focus:border-[var(--accent)] focus:outline-none cursor-pointer"
+              >
+                <option value="ALL">Compare All Students</option>
+                <option value="COMPLETED">Completed Selected Skills</option>
+                <option value="NOT_COMPLETED">Not Completed Selected Skills</option>
+              </select>
+
+              {selectedSkills.length > 0 && (
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedSkills((prev) => prev.filter((x) => x !== sk));
+                    setSelectedSkills([]);
+                    setSkillLevel("ALL");
+                    setSkillMatch("ALL");
                     setPage(1);
                   }}
-                  className="ml-0.5 text-[#1a73e8] hover:text-[#174ea6] cursor-pointer"
-                  aria-label={`Remove ${sk}`}
+                  className="text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--text-strong)] cursor-pointer"
                 >
-                  ×
+                  Clear Skills
                 </button>
-              </span>
-            ))}
+              )}
+            </div>
+
+            {selectedSkills.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {selectedSkills.map((sk) => (
+                  <span
+                    key={sk}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#1a73e8]/30 bg-[#e8f0fe] px-2.5 py-0.5 text-[11.5px] font-medium text-[#1a73e8]"
+                  >
+                    {sk}
+                    {skillLevel !== "ALL" ? ` · ${skillLevel}` : ""}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedSkills((prev) => prev.filter((x) => x !== sk));
+                        setPage(1);
+                      }}
+                      className="ml-0.5 text-[#1a73e8] hover:text-[#174ea6] cursor-pointer"
+                      aria-label={`Remove ${sk}`}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
-        )}
-      </Card>
+        }
+      />
 
       {/* Directory Table */}
       {error ? (

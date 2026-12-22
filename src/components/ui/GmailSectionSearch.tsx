@@ -31,6 +31,7 @@ interface GmailSectionSearchProps {
   hideMobileRefresh?: boolean;
   onClearAll?: () => void;
   hasActiveFilters?: boolean;
+  footer?: React.ReactNode;
   className?: string;
 }
 
@@ -52,6 +53,7 @@ export function GmailSectionSearch({
   hideMobileRefresh = true,
   onClearAll,
   hasActiveFilters = false,
+  footer,
   className,
 }: GmailSectionSearchProps) {
   const [activeModalFilter, setActiveModalFilter] = useState<SectionFilter | null>(null);
@@ -194,7 +196,8 @@ export function GmailSectionSearch({
       {/* =================================================================== */}
       {/* 2. DESKTOP TOOLBAR (md:flex)                                        */}
       {/* =================================================================== */}
-      <div className="hidden md:flex surface p-3.5 sm:p-4 rounded-[14px] flex-col gap-3 sm:flex-row sm:items-center sm:justify-between shadow-xs">
+      <div className="hidden md:flex surface p-3.5 sm:p-4 rounded-[14px] flex-col gap-3 shadow-xs">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Search Input */}
           <div className="relative min-w-[220px] lg:min-w-[260px]">
@@ -267,7 +270,18 @@ export function GmailSectionSearch({
             </Button>
           )}
         </div>
+        </div>
+        {footer && (
+          <div className="border-t border-[var(--line-soft)] pt-3">
+            {footer}
+          </div>
+        )}
       </div>
+      {footer && (
+        <div className="md:hidden surface p-3 rounded-[14px] shadow-xs">
+          {footer}
+        </div>
+      )}
 
       {/* =================================================================== */}
       {/* 3. MOBILE FILTER BOTTOM-SHEET / MODAL DIALOG                        */}

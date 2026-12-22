@@ -23,7 +23,7 @@ export const GET = handler(async () => {
   const assignments = await prisma.activityAssignment.findMany({
     where: {
       userId: user.id,
-      activity: { status: { not: "DRAFT" } },
+      activity: { status: { notIn: ["DRAFT", "CANCELLED"] } },
     },
     include: {
       activity: {
