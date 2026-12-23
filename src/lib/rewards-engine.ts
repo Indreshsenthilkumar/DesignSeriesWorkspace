@@ -441,6 +441,43 @@ type EvaluationHoliday = {
   targetUserIds: string;
 };
 
+export function parseLeaveBoundaryMsIST(raw: string, bound: "start" | "end"): number | null {
+  const s = (raw || "").trim();
+  if (!s) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const timePart = bound === "start" ? "00:00:00" : "23:59:59";
+    const d = new Date(`${s}T${timePart}+05:30`);
+    return Number.isNaN(d.getTime()) ? null : d.getTime();
+  }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(s)) {
+    const normalized = s.length === 16 ? `${s}:00+05:30` : `${s}+05:30`;
+    const d = new Date(normalized);
+    return Number.isNaN(d.getTime()) ? null : d.getTime();
+  }
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d.getTime();
+}
+
+export function doesApprovedLeaveCoverActivity(
+  leave: { status: string; fromDate: string; toDate: string; activityId?: string | null },
+  activity: { id: string; date: string; startTime: string; endTime: string },
+  proximityMinutes = 60
+): boolean {
+  if (leave.status !== "APPROVED") return false;
+  if (leave.activityId && leave.activityId === activity.id) return true;
+
+  const actStart = new Date(`${activity.date}T${activity.startTime}:00+05:30`).getTime();
+  const actEnd = new Date(`${activity.date}T${activity.endTime}:00+05:30`).getTime();
+  if (Number.isNaN(actStart) || Number.isNaN(actEnd)) return false;
+
+  const leaveFrom = parseLeaveBoundaryMsIST(leave.fromDate, "start");
+  const leaveTo = parseLeaveBoundaryMsIST(leave.toDate, "end");
+  if (leaveFrom === null || leaveTo === null) return false;
+
+  const bufferMs = Math.max(0, proximityMinutes) * 60000;
+  return leaveFrom <= actEnd + bufferMs && leaveTo >= actStart - bufferMs;
+}
+
 export function evaluateUserCompliance(
   user: EvaluationUser,
   policy: PolicyWithRules,
@@ -915,6 +952,9 @@ export function evaluateUserCompliance(
         if (!act || act.status === "CANCELLED" || act.status === "DRAFT") continue;
         if (act.date < windowStart || act.date > windowEnd) continue;
         if (approvedLeaveActivityIds.has(act.id)) continue;
+        if (user.leaveRequests.some((lr) => doesApprovedLeaveCoverActivity(lr, act))) {
+          continue;
+        }
 
         const pStatus = resolveActivityParticipationStatus({
           activity: act,
