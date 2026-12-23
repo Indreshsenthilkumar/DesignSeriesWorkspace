@@ -178,6 +178,36 @@ const RECORD_SELECT_WITH_SESSIONS = {
   },
 };
 
+/** Makes scans of the same student's day wait for each other. */
+function lockDay(tx: Prisma.TransactionClient, userId: string, date: string) {
+  return tx.$queryRaw`SELECT "id" FROM "CheckInRecord" WHERE "userId" = ${userId} AND "date" = ${date} FOR UPDATE`;
+}
+
+const MAX_SCAN_ATTEMPTS = 6;
+
+/** A clash with another scan, or a full database. Nothing was saved, so it is safe to run again. */
+export function isRetryableScanError(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  return code === "P2034" || code === "P2002" || code === "P2037";
+}
+
+/**
+ * Runs a scan, again if it clashed. Scans lock only the student's own day
+ * (lockDay), so students never block or reject each other. Two first scans by
+ * one student still meet at the unique [userId, date] index: the loser runs
+ * again and sees the winner's session.
+ */
+export async function withScanRetry<T>(run: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await run();
+    } catch (err) {
+      if (attempt >= MAX_SCAN_ATTEMPTS || !isRetryableScanError(err)) throw err;
+      await new Promise((resolve) => setTimeout(resolve, Math.random() * 200 * attempt));
+    }
+  }
+}
+
 export async function performMultiSessionCheckIn(params: {
   userId: string;
   date: string;
@@ -190,8 +220,9 @@ export async function performMultiSessionCheckIn(params: {
     throw new CheckInServiceError(422, check.reason);
   }
 
-  return prisma.$transaction(
+  return withScanRetry(() => prisma.$transaction(
     async (tx) => {
+      await lockDay(tx, userId, date);
       let record = await tx.checkInRecord.findUnique({
         where: { userId_date: { userId, date } },
         include: { sessions: { orderBy: { sessionNumber: "asc" } } },
@@ -279,8 +310,8 @@ export async function performMultiSessionCheckIn(params: {
 
       return { record: freshRecord, session: createdSession };
     },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
-  );
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
+  ));
 }
 
 export async function performMultiSessionCheckOut(params: {
@@ -295,8 +326,9 @@ export async function performMultiSessionCheckOut(params: {
     throw new CheckInServiceError(422, check.reason);
   }
 
-  return prisma.$transaction(
+  return withScanRetry(() => prisma.$transaction(
     async (tx) => {
+      await lockDay(tx, userId, date);
       const record = await tx.checkInRecord.findUnique({
         where: { userId_date: { userId, date } },
         include: { sessions: { orderBy: { sessionNumber: "asc" } } },
@@ -362,6 +394,6 @@ export async function performMultiSessionCheckOut(params: {
 
       return { record: freshRecord, session: closedSession };
     },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
-  );
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
+  ));
 }

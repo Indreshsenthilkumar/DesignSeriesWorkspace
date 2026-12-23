@@ -362,7 +362,7 @@ export function StudentRewardDetailCard({
                 <div className="min-w-0">
                   <p className="truncate font-medium text-[var(--text-strong)]">{tx.reason}</p>
                   <p className="text-[11px] text-[var(--text-faint)]">
-                    {tx.category} · {new Date(tx.createdAt).toLocaleDateString("en-IN")}
+                    {tx.category} · {new Date(tx.createdAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}
                   </p>
                 </div>
                 <span className={tx.points < 0 ? "font-semibold text-rose-500 shrink-0 tabular-nums" : "font-semibold text-emerald-500 shrink-0 tabular-nums"}>
