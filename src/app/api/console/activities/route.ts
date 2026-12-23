@@ -27,12 +27,15 @@ const createActivitySchema = z.object({
   targetType: z.enum(ACTIVITY_TARGET_TYPES).default("CUSTOM"),
   targetYears: z.array(z.string().trim().min(1)).optional().default([]),
   targetDepartments: z.array(z.string().trim().min(1)).optional().default([]),
+  targetDomains: z.array(z.string().trim().min(1)).optional().default([]),
+  targetScholarModes: z.array(z.string().trim().min(1)).optional().default([]),
+  targetGenders: z.array(z.string().trim().min(1)).optional().default([]),
   userIds: z.array(z.string().trim().min(1)).optional().default([]),
   status: z.enum(["DRAFT", "SCHEDULED"]).optional().default("SCHEDULED"),
   startOtpGraceMinutes: z.number().int().min(0).max(180).optional().default(15),
   endOtpGraceMinutes: z.number().int().min(0).max(180).optional().default(15),
   requireBothOtps: z.boolean().optional().default(true),
-  allowLateStart: z.boolean().optional().default(false),
+  allowLateStart: z.boolean().optional().default(true),
   rewardDeductionEnabled: z.boolean().optional().default(false),
   rewardDeductionPoints: z.number().min(0).max(500).optional().default(0),
 });
@@ -101,6 +104,8 @@ export const GET = handler(async (req: NextRequest) => {
         year: true,
         department: true,
         domain: true,
+        gender: true,
+        scholarMode: true,
       },
       orderBy: [{ year: "asc" }, { department: "asc" }, { name: "asc" }],
     }),
@@ -251,21 +256,66 @@ export const POST = handler(async (req: NextRequest) => {
   // Resolve assigned students dynamically & deduplicate
   const activeStudents = await prisma.user.findMany({
     where: { systemStatus: "ACTIVE", role: { in: ["STUDENT", "STUDENT_ADMIN"] } },
-    select: { id: true, year: true, department: true },
+    select: {
+      id: true,
+      year: true,
+      department: true,
+      domain: true,
+      gender: true,
+      scholarMode: true,
+    },
   });
+
+  const hasSubFilters =
+    data.targetDomains.length > 0 ||
+    data.targetScholarModes.length > 0 ||
+    data.targetGenders.length > 0;
+
+  const yearSet = new Set(data.targetYears);
+  const deptSet = new Set(data.targetDepartments);
+  const domainSet = new Set(data.targetDomains);
+  const scholarSet = new Set(data.targetScholarModes.map((m) => m.toUpperCase()));
+  const genderSet = new Set(data.targetGenders.map((g) => g.toLowerCase()));
+
+  const matchesAudienceFilters = (s: (typeof activeStudents)[number]) => {
+    if (yearSet.size > 0 && !yearSet.has(s.year)) return false;
+    if (deptSet.size > 0 && !deptSet.has(s.department)) return false;
+    if (domainSet.size > 0 && !domainSet.has(s.domain)) return false;
+    if (scholarSet.size > 0) {
+      const modeVal = (s.scholarMode || "").trim().toUpperCase();
+      if (scholarSet.has("NOT_SET")) {
+        if (modeVal !== "" && !scholarSet.has(modeVal)) return false;
+      } else if (!scholarSet.has(modeVal)) {
+        return false;
+      }
+    }
+    if (genderSet.size > 0) {
+      const gVal = (s.gender || "").trim().toLowerCase();
+      if (!genderSet.has(gVal)) return false;
+    }
+    return true;
+  };
 
   const assignedSet = new Set<string>();
   if (data.targetType === "ALL") {
-    for (const s of activeStudents) assignedSet.add(s.id);
-  } else if (data.targetType === "YEAR") {
-    const years = new Set(data.targetYears);
     for (const s of activeStudents) {
-      if (years.has(s.year)) assignedSet.add(s.id);
+      if (matchesAudienceFilters(s)) assignedSet.add(s.id);
+    }
+  } else if (data.targetType === "YEAR") {
+    for (const s of activeStudents) {
+      if (yearSet.has(s.year) && matchesAudienceFilters(s)) assignedSet.add(s.id);
     }
   } else if (data.targetType === "DEPARTMENT") {
-    const depts = new Set(data.targetDepartments);
     for (const s of activeStudents) {
-      if (depts.has(s.department)) assignedSet.add(s.id);
+      if (deptSet.has(s.department) && matchesAudienceFilters(s)) assignedSet.add(s.id);
+    }
+  } else if (
+    hasSubFilters ||
+    data.targetYears.length > 0 ||
+    data.targetDepartments.length > 0
+  ) {
+    for (const s of activeStudents) {
+      if (matchesAudienceFilters(s)) assignedSet.add(s.id);
     }
   }
   // Always merge explicitly selected userIds (supports CUSTOM and mixed selection)

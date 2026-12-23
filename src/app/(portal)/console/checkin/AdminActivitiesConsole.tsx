@@ -18,6 +18,7 @@ import {
   buildActivityQrPayload,
   type ActivityType,
 } from "@/lib/activities";
+import { AdminActivityCalendar, type CalendarActivityRow } from "./AdminActivityCalendar";
 
 type Overview = {
   totalActivities: number;
@@ -64,6 +65,8 @@ type StudentOption = {
   year: string;
   department: string;
   domain: string;
+  gender?: string;
+  scholarMode?: string;
 };
 
 type ParticipantRow = {
@@ -72,6 +75,9 @@ type ParticipantRow = {
   rollNo: string;
   year: string;
   department: string;
+  domain?: string;
+  gender?: string;
+  scholarMode?: string;
   participationStatus: string;
   startAt: string | null;
   endAt: string | null;
@@ -160,6 +166,7 @@ function toIstTimeInput(iso: string | null): string {
 export function AdminActivitiesConsole() {
   const { push } = useToast();
   const [view, setView] = useState<"history" | "create" | "detail">("history");
+  const [historyMode, setHistoryMode] = useState<"list" | "calendar">("list");
   const [loading, setLoading] = useState(true);
   const [migrationPending, setMigrationPending] = useState(false);
 
@@ -184,6 +191,11 @@ export function AdminActivitiesConsole() {
   const [detail, setDetail] = useState<ActivityDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [participantSearch, setParticipantSearch] = useState("");
+  const [participantStatusFilter, setParticipantStatusFilter] = useState("ALL");
+  const [participantYearFilter, setParticipantYearFilter] = useState("ALL");
+  const [participantDeptFilter, setParticipantDeptFilter] = useState("ALL");
+  const [participantGenderFilter, setParticipantGenderFilter] = useState("ALL");
+  const [participantScholarFilter, setParticipantScholarFilter] = useState("ALL");
 
   // QR Modal
   const [qrModal, setQrModal] = useState<{
@@ -216,11 +228,14 @@ export function AdminActivitiesConsole() {
   const [targetType, setTargetType] = useState<"ALL" | "YEAR" | "DEPARTMENT" | "CUSTOM">("YEAR");
   const [selectedYears, setSelectedYears] = useState<string[]>([]);
   const [selectedDepts, setSelectedDepts] = useState<string[]>([]);
+  const [selectedDomains, setSelectedDomains] = useState<string[]>([]);
+  const [selectedScholarModes, setSelectedScholarModes] = useState<string[]>([]);
+  const [selectedGenders, setSelectedGenders] = useState<string[]>([]);
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
   const [studentSearch, setStudentSearch] = useState("");
   const [startOtpGraceMinutes, setStartOtpGraceMinutes] = useState(15);
   const [endOtpGraceMinutes, setEndOtpGraceMinutes] = useState(15);
-  const [allowLateStart, setAllowLateStart] = useState(false);
+  const [allowLateStart, setAllowLateStart] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [otpValidity, setOtpValidity] = useState(30);
 
@@ -273,37 +288,92 @@ export function AdminActivitiesConsole() {
     loadActivities();
   }, [loadActivities]);
 
+  const domains = useMemo(
+    () => Array.from(new Set(students.map((s) => s.domain).filter(Boolean))).sort(),
+    [students]
+  );
+
+  const matchesAudienceSubFilters = useCallback(
+    (s: StudentOption) => {
+      if (selectedYears.length > 0 && targetType !== "YEAR" && !selectedYears.includes(s.year)) {
+        return false;
+      }
+      if (selectedDepts.length > 0 && targetType !== "DEPARTMENT" && !selectedDepts.includes(s.department)) {
+        return false;
+      }
+      if (selectedDomains.length > 0 && !selectedDomains.includes(s.domain)) {
+        return false;
+      }
+      if (selectedScholarModes.length > 0) {
+        const modeVal = (s.scholarMode || "").trim().toUpperCase();
+        if (selectedScholarModes.includes("NOT_SET")) {
+          if (modeVal !== "" && !selectedScholarModes.includes(modeVal)) return false;
+        } else if (!selectedScholarModes.includes(modeVal)) {
+          return false;
+        }
+      }
+      if (selectedGenders.length > 0) {
+        const gVal = (s.gender || "").trim().toLowerCase();
+        if (!selectedGenders.some((g) => g.toLowerCase() === gVal)) return false;
+      }
+      return true;
+    },
+    [targetType, selectedYears, selectedDepts, selectedDomains, selectedScholarModes, selectedGenders]
+  );
+
   const resolvedPreviewCount = useMemo(() => {
     const set = new Set<string>();
+    const hasSub =
+      selectedDomains.length > 0 ||
+      selectedScholarModes.length > 0 ||
+      selectedGenders.length > 0;
     if (targetType === "ALL") {
-      students.forEach((s) => set.add(s.id));
+      students.forEach((s) => {
+        if (matchesAudienceSubFilters(s)) set.add(s.id);
+      });
     } else if (targetType === "YEAR") {
       const ySet = new Set(selectedYears);
       students.forEach((s) => {
-        if (ySet.has(s.year)) set.add(s.id);
+        if (ySet.has(s.year) && matchesAudienceSubFilters(s)) set.add(s.id);
       });
     } else if (targetType === "DEPARTMENT") {
       const dSet = new Set(selectedDepts);
       students.forEach((s) => {
-        if (dSet.has(s.department)) set.add(s.id);
+        if (dSet.has(s.department) && matchesAudienceSubFilters(s)) set.add(s.id);
+      });
+    } else if (hasSub || selectedYears.length > 0 || selectedDepts.length > 0) {
+      students.forEach((s) => {
+        if (matchesAudienceSubFilters(s)) set.add(s.id);
       });
     }
     selectedUserIds.forEach((id) => set.add(id));
     return set.size;
-  }, [targetType, selectedYears, selectedDepts, selectedUserIds, students]);
+  }, [
+    targetType,
+    selectedYears,
+    selectedDepts,
+    selectedDomains,
+    selectedScholarModes,
+    selectedGenders,
+    selectedUserIds,
+    students,
+    matchesAudienceSubFilters,
+  ]);
 
   const filteredStudentPicker = useMemo(() => {
     const q = studentSearch.trim().toLowerCase();
-    if (!q) return students.slice(0, 60);
     return students
-      .filter(
-        (s) =>
+      .filter((s) => {
+        if (!matchesAudienceSubFilters(s)) return false;
+        if (!q) return true;
+        return (
           s.name.toLowerCase().includes(q) ||
           s.rollNo.toLowerCase().includes(q) ||
           s.department.toLowerCase().includes(q)
-      )
-      .slice(0, 60);
-  }, [students, studentSearch]);
+        );
+      })
+      .slice(0, 80);
+  }, [students, studentSearch, matchesAudienceSubFilters]);
 
   const resetForm = () => {
     setEditingId(null);
@@ -321,10 +391,13 @@ export function AdminActivitiesConsole() {
     setTargetType("YEAR");
     setSelectedYears([]);
     setSelectedDepts([]);
+    setSelectedDomains([]);
+    setSelectedScholarModes([]);
+    setSelectedGenders([]);
     setSelectedUserIds([]);
     setStartOtpGraceMinutes(15);
     setEndOtpGraceMinutes(15);
-    setAllowLateStart(false);
+    setAllowLateStart(true);
   };
 
   const openEditForm = (act: ActivitySummaryRow) => {
@@ -392,6 +465,9 @@ export function AdminActivitiesConsole() {
             targetType,
             targetYears: selectedYears,
             targetDepartments: selectedDepts,
+            targetDomains: selectedDomains,
+            targetScholarModes: selectedScholarModes,
+            targetGenders: selectedGenders,
             userIds: selectedUserIds,
             status: "SCHEDULED",
             startOtpGraceMinutes,
@@ -585,6 +661,31 @@ export function AdminActivitiesConsole() {
     }
   };
 
+  const handleDeleteActivity = async (activityId: string) => {
+    try {
+      const res = await fetch(`/api/console/activities/${activityId}?permanent=true`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ permanent: true }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Failed to delete activity");
+      push({ kind: "success", title: "Activity deleted permanently" });
+      if (selectedActivityId === activityId) {
+        setSelectedActivityId(null);
+        setDetail(null);
+        setView("history");
+      }
+      await loadActivities();
+    } catch (err) {
+      push({
+        kind: "error",
+        title: "Delete failed",
+        description: err instanceof Error ? err.message : "Unknown error",
+      });
+    }
+  };
+
   const filteredActivities = useMemo(() => {
     const q = search.trim().toLowerCase();
     return activities.filter((act) => {
@@ -600,11 +701,44 @@ export function AdminActivitiesConsole() {
   const filteredParticipants = useMemo(() => {
     if (!detail) return [];
     const q = participantSearch.trim().toLowerCase();
-    if (!q) return detail.participants;
-    return detail.participants.filter((p) =>
-      `${p.name} ${p.rollNo} ${p.department}`.toLowerCase().includes(q)
-    );
-  }, [detail, participantSearch]);
+    return detail.participants.filter((p) => {
+      if (participantStatusFilter !== "ALL" && p.participationStatus !== participantStatusFilter) {
+        return false;
+      }
+      if (participantYearFilter !== "ALL" && p.year !== participantYearFilter) {
+        return false;
+      }
+      if (participantDeptFilter !== "ALL" && p.department !== participantDeptFilter) {
+        return false;
+      }
+      if (
+        participantGenderFilter !== "ALL" &&
+        (p.gender || "").toLowerCase() !== participantGenderFilter.toLowerCase()
+      ) {
+        return false;
+      }
+      if (participantScholarFilter !== "ALL") {
+        const modeVal = (p.scholarMode || "").trim().toUpperCase();
+        if (participantScholarFilter === "NOT_SET") {
+          if (modeVal !== "") return false;
+        } else if (modeVal !== participantScholarFilter) {
+          return false;
+        }
+      }
+      if (q) {
+        return `${p.name} ${p.rollNo} ${p.department} ${p.year}`.toLowerCase().includes(q);
+      }
+      return true;
+    });
+  }, [
+    detail,
+    participantSearch,
+    participantStatusFilter,
+    participantYearFilter,
+    participantDeptFilter,
+    participantGenderFilter,
+    participantScholarFilter,
+  ]);
 
   if (migrationPending) {
     return (
@@ -636,15 +770,41 @@ export function AdminActivitiesConsole() {
           )}
         </div>
         {view === "history" && (
-          <Button
-            variant="primary"
-            onClick={() => {
-              resetForm();
-              setView("create");
-            }}
-          >
-            + Create Activity
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-[#dadce0] bg-white p-0.5">
+              <button
+                type="button"
+                onClick={() => setHistoryMode("list")}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                  historyMode === "list"
+                    ? "bg-[#e8f0fe] text-[#1a73e8]"
+                    : "text-[#5f6368] hover:text-[#202124]"
+                }`}
+              >
+                Activity History
+              </button>
+              <button
+                type="button"
+                onClick={() => setHistoryMode("calendar")}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                  historyMode === "calendar"
+                    ? "bg-[#e8f0fe] text-[#1a73e8]"
+                    : "text-[#5f6368] hover:text-[#202124]"
+                }`}
+              >
+                Google Calendar
+              </button>
+            </div>
+            <Button
+              variant="primary"
+              onClick={() => {
+                resetForm();
+                setView("create");
+              }}
+            >
+              + Create Activity
+            </Button>
+          </div>
         )}
       </div>
 
@@ -658,6 +818,30 @@ export function AdminActivitiesConsole() {
             <StatTile label="Completed" value={overview.completedActivities} tone="green" />
           </StatGrid>
 
+          {historyMode === "calendar" ? (
+            <AdminActivityCalendar
+              activities={filteredActivities}
+              todayKey={getTodayDateString()}
+              isWithinWindow={(act) => isWithinActivityWindow(act as ActivitySummaryRow)}
+              onCreateForDate={(dateKey) => {
+                resetForm();
+                setDate(dateKey);
+                setRepeatUntilDate(dateKey);
+                setView("create");
+              }}
+              onOpenDetail={(id) => {
+                setSelectedActivityId(id);
+                loadDetail(id);
+                setView("detail");
+              }}
+              onEdit={(act) => openEditForm(act as ActivitySummaryRow)}
+              onQuickOtp={(act, kind) =>
+                handleQuickOtpFromHistory(act as ActivitySummaryRow, kind)
+              }
+              onCancelActivity={handleCancelActivity}
+              onDeleteActivity={handleDeleteActivity}
+            />
+          ) : (
           <div className="surface rounded-[14px] p-4 sm:p-5 space-y-4 shadow-xs">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -804,6 +988,14 @@ export function AdminActivitiesConsole() {
                             </Button>
                           </>
                         )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-rose-600 hover:bg-rose-50"
+                          onClick={() => handleDeleteActivity(act.id)}
+                        >
+                          Delete
+                        </Button>
                       </div>
                     </div>
                   );
@@ -811,6 +1003,7 @@ export function AdminActivitiesConsole() {
               </div>
             )}
           </div>
+          )}
         </div>
       )}
 
@@ -1068,13 +1261,188 @@ export function AdminActivitiesConsole() {
                   </div>
                 )}
 
+                {/* Advanced Audience Filters: Year, Scholar Mode, Gender, Domain */}
+                <div className="rounded-lg border border-[#e8eaed] bg-[#f8f9fa] p-3 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#3c4043]">
+                      Audience Filters (Year · Scholar Mode · Gender · Domain)
+                    </span>
+                    {(selectedYears.length > 0 ||
+                      selectedDepts.length > 0 ||
+                      selectedDomains.length > 0 ||
+                      selectedScholarModes.length > 0 ||
+                      selectedGenders.length > 0) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedYears([]);
+                          setSelectedDepts([]);
+                          setSelectedDomains([]);
+                          setSelectedScholarModes([]);
+                          setSelectedGenders([]);
+                        }}
+                        className="text-[11px] font-medium text-[#1a73e8] hover:underline cursor-pointer"
+                      >
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Year / Batch chips (when not already in targetType=YEAR) */}
+                  {targetType !== "YEAR" && years.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-medium text-[#5f6368]">Year / Batch (optional)</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {years.map((y) => {
+                          const active = selectedYears.includes(y);
+                          return (
+                            <button
+                              key={y}
+                              type="button"
+                              onClick={() =>
+                                setSelectedYears((prev) =>
+                                  active ? prev.filter((x) => x !== y) : [...prev, y]
+                                )
+                              }
+                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium border cursor-pointer ${
+                                active
+                                  ? "border-[#1a73e8] bg-[#e8f0fe] text-[#1a73e8]"
+                                  : "border-[#dadce0] bg-white text-[#5f6368]"
+                              }`}
+                            >
+                              {y}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Scholar Mode chips */}
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-medium text-[#5f6368]">Scholar Mode</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { value: "DAY SCHOLAR", label: "Day Scholar" },
+                        { value: "HOSTELLER", label: "Hosteller" },
+                        { value: "NOT_SET", label: "Not Set" },
+                      ].map((opt) => {
+                        const active = selectedScholarModes.includes(opt.value);
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() =>
+                              setSelectedScholarModes((prev) =>
+                                active
+                                  ? prev.filter((x) => x !== opt.value)
+                                  : [...prev, opt.value]
+                              )
+                            }
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium border cursor-pointer ${
+                              active
+                                ? "border-[#1a73e8] bg-[#e8f0fe] text-[#1a73e8]"
+                                : "border-[#dadce0] bg-white text-[#5f6368]"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Gender chips */}
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-medium text-[#5f6368]">Gender</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {["Male", "Female", "Other"].map((g) => {
+                        const active = selectedGenders.includes(g);
+                        return (
+                          <button
+                            key={g}
+                            type="button"
+                            onClick={() =>
+                              setSelectedGenders((prev) =>
+                                active ? prev.filter((x) => x !== g) : [...prev, g]
+                              )
+                            }
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium border cursor-pointer ${
+                              active
+                                ? "border-[#1a73e8] bg-[#e8f0fe] text-[#1a73e8]"
+                                : "border-[#dadce0] bg-white text-[#5f6368]"
+                            }`}
+                          >
+                            {g}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Domain chips */}
+                  {domains.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-medium text-[#5f6368]">Domain (optional)</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {domains.map((dom) => {
+                          const active = selectedDomains.includes(dom);
+                          return (
+                            <button
+                              key={dom}
+                              type="button"
+                              onClick={() =>
+                                setSelectedDomains((prev) =>
+                                  active ? prev.filter((x) => x !== dom) : [...prev, dom]
+                                )
+                              }
+                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium border cursor-pointer ${
+                                active
+                                  ? "border-[#1a73e8] bg-[#e8f0fe] text-[#1a73e8]"
+                                  : "border-[#dadce0] bg-white text-[#5f6368]"
+                              }`}
+                            >
+                              {dom}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 {targetType === "CUSTOM" && (
                   <div className="space-y-2">
-                    <Input
-                      placeholder="Search by name, roll no, or department..."
-                      value={studentSearch}
-                      onChange={(e) => setStudentSearch(e.target.value)}
-                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        className="flex-1 min-w-[200px]"
+                        placeholder="Search by name, roll no, or department..."
+                        value={studentSearch}
+                        onChange={(e) => setStudentSearch(e.target.value)}
+                      />
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        type="button"
+                        onClick={() =>
+                          setSelectedUserIds((prev) =>
+                            Array.from(new Set([...prev, ...filteredStudentPicker.map((s) => s.id)]))
+                          )
+                        }
+                      >
+                        Select Shown ({filteredStudentPicker.length})
+                      </Button>
+                      {selectedUserIds.length > 0 && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          type="button"
+                          onClick={() => setSelectedUserIds([])}
+                        >
+                          Clear Selected
+                        </Button>
+                      )}
+                    </div>
                     <div className="max-h-56 overflow-y-auto rounded-lg border border-[#dadce0] divide-y divide-[#f1f3f4]">
                       {filteredStudentPicker.map((s) => {
                         const checked = selectedUserIds.includes(s.id);
@@ -1179,12 +1547,19 @@ export function AdminActivitiesConsole() {
                     {detail.activity.status !== "CANCELLED" && (
                       <Button
                         size="sm"
-                        variant="danger"
+                        variant="secondary"
                         onClick={() => handleCancelActivity(detail.activity.id)}
                       >
                         Cancel Activity
                       </Button>
                     )}
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() => handleDeleteActivity(detail.activity.id)}
+                    >
+                      Delete Activity
+                    </Button>
                   </div>
                 </div>
               </Card>
@@ -1302,12 +1677,89 @@ export function AdminActivitiesConsole() {
                   title="Participants & Leave Status"
                   subtitle="Who applied leave, started, ended, total duration, and manual edit."
                 />
-                <div className="mt-4">
-                  <Input
-                    placeholder="Search student name, roll no, or department..."
-                    value={participantSearch}
-                    onChange={(e) => setParticipantSearch(e.target.value)}
-                  />
+                <div className="mt-4 space-y-3">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-6">
+                    <Input
+                      className="lg:col-span-2"
+                      placeholder="Search name, roll no, dept..."
+                      value={participantSearch}
+                      onChange={(e) => setParticipantSearch(e.target.value)}
+                    />
+                    <Select
+                      value={participantStatusFilter}
+                      onChange={(e) => setParticipantStatusFilter(e.target.value)}
+                      aria-label="Filter participants by status"
+                    >
+                      <option value="ALL">All Statuses</option>
+                      <option value="COMPLETED">Completed</option>
+                      <option value="IN_PROGRESS">In Progress</option>
+                      <option value="NOT_STARTED">Not Started</option>
+                      <option value="APPROVED_LEAVE">Approved Leave</option>
+                      <option value="PENDING_LEAVE">Pending Leave</option>
+                      <option value="MISSED">Missed</option>
+                    </Select>
+                    <Select
+                      value={participantYearFilter}
+                      onChange={(e) => setParticipantYearFilter(e.target.value)}
+                      aria-label="Filter participants by year"
+                    >
+                      <option value="ALL">All Years</option>
+                      {Array.from(new Set(detail.participants.map((p) => p.year).filter(Boolean)))
+                        .sort()
+                        .map((y) => (
+                          <option key={y} value={y}>
+                            {y}
+                          </option>
+                        ))}
+                    </Select>
+                    <Select
+                      value={participantGenderFilter}
+                      onChange={(e) => setParticipantGenderFilter(e.target.value)}
+                      aria-label="Filter participants by gender"
+                    >
+                      <option value="ALL">All Genders</option>
+                      <option value="Male">Male</option>
+                      <option value="Female">Female</option>
+                      <option value="Other">Other</option>
+                    </Select>
+                    <Select
+                      value={participantScholarFilter}
+                      onChange={(e) => setParticipantScholarFilter(e.target.value)}
+                      aria-label="Filter participants by scholar mode"
+                    >
+                      <option value="ALL">All Scholar Modes</option>
+                      <option value="DAY SCHOLAR">Day Scholar</option>
+                      <option value="HOSTELLER">Hosteller</option>
+                      <option value="NOT_SET">Not Set</option>
+                    </Select>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5f6368]">
+                    <span>
+                      Showing <strong className="text-[#202124]">{filteredParticipants.length}</strong> of{" "}
+                      {detail.participants.length} participants
+                    </span>
+                    {(participantSearch ||
+                      participantStatusFilter !== "ALL" ||
+                      participantYearFilter !== "ALL" ||
+                      participantDeptFilter !== "ALL" ||
+                      participantGenderFilter !== "ALL" ||
+                      participantScholarFilter !== "ALL") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setParticipantSearch("");
+                          setParticipantStatusFilter("ALL");
+                          setParticipantYearFilter("ALL");
+                          setParticipantDeptFilter("ALL");
+                          setParticipantGenderFilter("ALL");
+                          setParticipantScholarFilter("ALL");
+                        }}
+                        className="font-medium text-[#1a73e8] hover:underline cursor-pointer"
+                      >
+                        Reset participant filters
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="mt-4">
                   <TableWrap>

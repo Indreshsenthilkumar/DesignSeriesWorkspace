@@ -53,6 +53,8 @@ export const GET = handler(
                 year: true,
                 department: true,
                 domain: true,
+                gender: true,
+                scholarMode: true,
               },
             },
           },
@@ -126,6 +128,8 @@ export const GET = handler(
         year: assign.user.year,
         department: assign.user.department,
         domain: assign.user.domain,
+        gender: assign.user.gender || "",
+        scholarMode: assign.user.scholarMode || "",
         participationStatus,
         startAt: attendance?.startAt ?? null,
         endAt: attendance?.endAt ?? null,
@@ -256,9 +260,12 @@ export const DELETE = handler(
     const actor = await requireApiPermission("permCheckIn");
     const { id } = await context.params;
 
+    const url = new URL(req.url);
+    let permanent = url.searchParams.get("permanent") === "true";
     let reason = "Cancelled by admin";
     try {
       const body = await req.json();
+      if (body?.permanent === true) permanent = true;
       if (typeof body?.reason === "string" && body.reason.trim()) {
         reason = body.reason.trim().slice(0, 300);
       }
@@ -268,6 +275,17 @@ export const DELETE = handler(
 
     const existing = await prisma.activity.findUnique({ where: { id } });
     if (!existing) return fail("Activity not found.", 404);
+
+    if (permanent) {
+      await prisma.activity.delete({ where: { id } });
+
+      await audit(actor.id, "ACTIVITY_DELETED", "Activity", id, {
+        title: existing.title,
+        date: existing.date,
+      });
+
+      return ok({ deleted: true, id });
+    }
 
     const now = new Date();
     const cancelled = await prisma.$transaction(async (tx) => {

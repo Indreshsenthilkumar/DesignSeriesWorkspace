@@ -39,6 +39,8 @@ export type LeaveRecord = {
     domain?: string;
     mentorName?: string;
     mobile?: string;
+    gender?: string;
+    scholarMode?: string;
   };
   reviewer?: {
     id: string;
