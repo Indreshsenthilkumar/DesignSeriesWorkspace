@@ -33,6 +33,8 @@ if (!process.argv.includes("--deploy")) {
   if (live) stop("DATABASE_URL is the LIVE database. Use the test database for this command.");
 } else if (!url) {
   console.log("[database guard] DATABASE_URL is not set; skipping migrations.");
+} else if (!live && process.env.VERCEL_ENV === "production") {
+  stop("The live site must use the live database. Change DATABASE_URL for Production in Vercel.");
 } else if (live && process.env.VERCEL_ENV === "preview") {
   stop("Preview deployments must use the test database. Change DATABASE_URL for Preview in Vercel.");
 } else if (live && process.env.VERCEL_ENV !== "production") {
