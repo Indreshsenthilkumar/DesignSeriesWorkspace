@@ -46,7 +46,7 @@ export function BulkImportAttendanceModal({
     if (clean === "name" || clean === "studentname" || clean === "fullname") return "name";
     if (clean === "emailid" || clean === "email" || clean === "mailid" || clean === "mail") return "email";
     if (clean === "hour" || clean === "hr" || clean === "period" || clean === "slot") return "hour";
-    if (clean === "reason" || clean === "remarks" || clean === "remark" || clean === "note") return "reason";
+    if (clean === "reason" || clean === "reasontasklog" || clean === "remarks" || clean === "remark" || clean === "note") return "reason";
     if (clean === "timestamp" || clean === "time" || clean === "datetime" || clean === "submittedat") return "timestamp";
     return null;
   };

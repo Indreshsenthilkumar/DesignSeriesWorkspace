@@ -222,9 +222,9 @@ export default async function DatabasePage() {
                           <span
                             className="block max-w-[260px] truncate font-mono text-[11px]"
                             style={{ color: "var(--text-faint)" }}
-                            title={entry.meta}
+                            title={entry.meta.slice(0, 500)}
                           >
-                            {entry.meta && entry.meta !== "{}" ? entry.meta : "—"}
+                            {entry.meta && entry.meta !== "{}" ? entry.meta.slice(0, 500) : "—"}
                           </span>
                         </TD>
                       </TR>

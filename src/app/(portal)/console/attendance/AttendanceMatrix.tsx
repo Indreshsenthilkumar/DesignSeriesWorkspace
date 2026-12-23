@@ -423,8 +423,6 @@ export function AttendanceMatrix({
         open={deleteRangeOpen}
         onClose={() => setDeleteRangeOpen(false)}
         onSuccess={() => router.refresh()}
-        defaultFrom={from}
-        defaultTo={to}
         students={students}
       />
     </>
@@ -739,22 +737,21 @@ function DeleteAttendanceRangeModal({
   open,
   onClose,
   onSuccess,
-  defaultFrom,
-  defaultTo,
   students,
 }: {
   open: boolean;
   onClose: () => void;
   onSuccess: () => void;
-  defaultFrom: string;
-  defaultTo: string;
   students: MatrixStudent[];
 }) {
   const toast = useToast();
-  const [fromDate, setFromDate] = useState(defaultFrom);
-  const [toDate, setToDate] = useState(defaultTo);
-  const [selectedUserId, setSelectedUserId] = useState<string>("ALL");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [selectedUserId, setSelectedUserId] = useState<string>("");
   const [confirmPopupOpen, setConfirmPopupOpen] = useState(false);
+  const [preview, setPreview] = useState<{ count: number; members: number } | null>(null);
+  const [confirmText, setConfirmText] = useState("");
+  const [checking, setChecking] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const selectedStudent = students.find((s) => s.id === selectedUserId);
@@ -765,36 +762,64 @@ function DeleteAttendanceRangeModal({
       ? `${selectedStudent.name} (${selectedStudent.rollNo})`
       : selectedUserId;
 
-  const handleDelete = async () => {
+  const requestDelete = async (extra: { preview: true } | { expectedCount: number }) => {
+    const response = await fetch("/api/attendance", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        userId: selectedUserId === "ALL" ? undefined : selectedUserId,
+        fromDate,
+        toDate,
+        ...extra,
+      }),
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || "Failed to delete attendance logs.");
+    }
+    return payload.data;
+  };
+
+  const handleProceed = async () => {
+    if (!selectedUserId) {
+      toast.warning("Choose a member", "Pick one member, or choose all members on purpose.");
+      return;
+    }
     if (!fromDate || !toDate) {
-      toast.warning("Select date range", "Please select both from and to dates.");
+      toast.warning("Select dates", "Please enter both from and to dates.");
       return;
     }
     if (fromDate > toDate) {
-      toast.warning("Invalid range", "From date must be earlier than or equal to To date.");
+      toast.warning("Invalid range", "From date cannot be after To date.");
       return;
     }
 
+    setChecking(true);
+    try {
+      const found = (await requestDelete({ preview: true })) as { count: number; members: number };
+      if (found.count === 0) {
+        toast.warning("Nothing to delete", "There are no attendance records in that range.");
+        return;
+      }
+      setPreview(found);
+      setConfirmText("");
+      setConfirmPopupOpen(true);
+    } catch (err) {
+      toast.error("Could not check the records", err instanceof Error ? err.message : "Please try again.");
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!preview) return;
     setDeleting(true);
     try {
-      const response = await fetch("/api/attendance", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId: selectedUserId === "ALL" ? undefined : selectedUserId,
-          fromDate,
-          toDate,
-        }),
-      });
-
-      const payload = await response.json();
-      if (!response.ok || !payload.ok) {
-        throw new Error(payload.error || "Failed to delete attendance logs.");
-      }
+      const result = (await requestDelete({ expectedCount: preview.count })) as { removed: number };
 
       toast.success(
         "Attendance logs deleted",
-        `Successfully deleted ${payload.removed ?? 0} attendance record(s) from ${formatDay(fromDate, "medium")} to ${formatDay(toDate, "medium")}.`
+        `Successfully deleted ${result.removed} attendance record(s) from ${formatDay(fromDate, "medium")} to ${formatDay(toDate, "medium")}.`
       );
       setConfirmPopupOpen(false);
       onClose();
@@ -823,17 +848,8 @@ function DeleteAttendanceRangeModal({
             </Button>
             <Button
               variant="danger"
-              onClick={() => {
-                if (!fromDate || !toDate) {
-                  toast.warning("Select dates", "Please enter both from and to dates.");
-                  return;
-                }
-                if (fromDate > toDate) {
-                  toast.warning("Invalid range", "From date cannot be after To date.");
-                  return;
-                }
-                setConfirmPopupOpen(true);
-              }}
+              onClick={handleProceed}
+              loading={checking}
             >
               Proceed to Delete…
             </Button>
@@ -847,6 +863,7 @@ function DeleteAttendanceRangeModal({
               value={selectedUserId}
               onChange={(e) => setSelectedUserId(e.target.value)}
             >
+              <option value="">Choose a member…</option>
               <option value="ALL">All Cohort Members ({students.length})</option>
               {students.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -862,7 +879,7 @@ function DeleteAttendanceRangeModal({
                 id="del-from"
                 type="date"
                 value={fromDate}
-                max={toDate}
+                max={toDate || undefined}
                 onChange={(e) => setFromDate(e.target.value)}
                 required
               />
@@ -873,7 +890,7 @@ function DeleteAttendanceRangeModal({
                 id="del-to"
                 type="date"
                 value={toDate}
-                min={fromDate}
+                min={fromDate || undefined}
                 onChange={(e) => setToDate(e.target.value)}
                 required
               />
@@ -886,7 +903,7 @@ function DeleteAttendanceRangeModal({
               <span>Confirmation Required</span>
             </div>
             <p>
-              Deleting attendance records will permanently remove them from the database and recalculate attendance stats. A confirmation popup will ask you to confirm before any records are deleted.
+              Deleting attendance records also removes them from each student&apos;s own attendance history. You do not need to delete records after exporting them. The next step shows how many records will go.
             </p>
           </div>
         </div>
@@ -913,6 +930,7 @@ function DeleteAttendanceRangeModal({
                 variant="danger"
                 onClick={handleDelete}
                 loading={deleting}
+                disabled={selectedUserId === "ALL" && confirmText.trim().toUpperCase() !== "DELETE"}
               >
                 Yes, Permanently Delete
               </Button>
@@ -921,14 +939,25 @@ function DeleteAttendanceRangeModal({
         >
           <div className="space-y-3">
             <p className="text-[13px] text-[var(--text-strong)] leading-relaxed">
-              Are you sure you want to permanently delete missed OTP attendance logs for{" "}
+              Delete <strong>{preview?.count ?? 0} records</strong> from{" "}
+              <strong>{preview?.members ?? 0} member(s)</strong>? This covers{" "}
               <strong>{targetLabel}</strong> from{" "}
               <strong>{formatDay(fromDate, "medium")}</strong> to{" "}
-              <strong>{formatDay(toDate, "medium")}</strong>?
+              <strong>{formatDay(toDate, "medium")}</strong>.
             </p>
             <p className="text-[12px] text-red-500 font-semibold">
-              Warning: This action cannot be undone. All matching attendance logs will be removed immediately from the database.
+              Students will stop seeing these hours immediately. There is no undo button in the portal.
             </p>
+            {selectedUserId === "ALL" ? (
+              <Field label="Type DELETE to confirm" htmlFor="del-confirm" required>
+                <Input
+                  id="del-confirm"
+                  value={confirmText}
+                  onChange={(e) => setConfirmText(e.target.value)}
+                  autoComplete="off"
+                />
+              </Field>
+            ) : null}
           </div>
         </Modal>
       )}
