@@ -46,7 +46,18 @@ export default async function ConsoleLeavesPage() {
       orderBy: { createdAt: "desc" },
       include: {
         user: {
-          select: { id: true, name: true, rollNo: true, department: true, year: true, domain: true, mentorName: true, mobile: true },
+          select: {
+            id: true,
+            name: true,
+            rollNo: true,
+            department: true,
+            year: true,
+            domain: true,
+            mentorName: true,
+            mobile: true,
+            gender: true,
+            scholarMode: true,
+          },
         },
         reviewer: {
           select: { id: true, name: true, role: true },

@@ -39,10 +39,18 @@ export function ConsoleLeavesClient({
   }, [initialLeaves]);
   const [filter, setFilter] = useState<string>("ALL");
   const [selectedMentor, setSelectedMentor] = useState<string>("ALL");
+  const [leaveTypeFilter, setLeaveTypeFilter] = useState<string>("ALL");
+  const [yearFilter, setYearFilter] = useState<string>("ALL");
+  const [deptFilter, setDeptFilter] = useState<string>("ALL");
+  const [genderFilter, setGenderFilter] = useState<string>("ALL");
+  const [scholarFilter, setScholarFilter] = useState<string>("ALL");
+  const [dateFromFilter, setDateFromFilter] = useState<string>("");
+  const [dateToFilter, setDateToFilter] = useState<string>("");
+  const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
   const [query, setQuery] = useState<string>("");
   const [selectedLeave, setSelectedLeave] = useState<LeaveRecord | null>(null);
 
-  // Available mentors for global admin filter
+  // Available filter options from loaded leaves
   const mentorOptions = Array.from(
     new Set(
       leaves
@@ -51,9 +59,72 @@ export function ConsoleLeavesClient({
     )
   ).sort();
 
+  const leaveTypeOptions = Array.from(
+    new Set(leaves.map((l) => l.leaveType.trim()).filter(Boolean))
+  ).sort();
+
+  const yearOptions = Array.from(
+    new Set(
+      leaves
+        .map((l) => (l.user?.year || l.year || "").trim())
+        .filter(Boolean)
+    )
+  ).sort();
+
+  const deptOptions = Array.from(
+    new Set(
+      leaves
+        .map((l) => (l.user?.department || l.department || "").trim())
+        .filter(Boolean)
+    )
+  ).sort();
+
+  const activeAdvancedCount =
+    (leaveTypeFilter !== "ALL" ? 1 : 0) +
+    (yearFilter !== "ALL" ? 1 : 0) +
+    (deptFilter !== "ALL" ? 1 : 0) +
+    (genderFilter !== "ALL" ? 1 : 0) +
+    (scholarFilter !== "ALL" ? 1 : 0) +
+    (dateFromFilter ? 1 : 0) +
+    (dateToFilter ? 1 : 0);
+
+  const resetAllFilters = () => {
+    setFilter("ALL");
+    setSelectedMentor("ALL");
+    setLeaveTypeFilter("ALL");
+    setYearFilter("ALL");
+    setDeptFilter("ALL");
+    setGenderFilter("ALL");
+    setScholarFilter("ALL");
+    setDateFromFilter("");
+    setDateToFilter("");
+    setQuery("");
+  };
+
   const filteredLeaves = leaves.filter((item) => {
     if (filter !== "ALL" && item.status !== filter) return false;
     if (selectedMentor !== "ALL" && item.user?.mentorName?.trim() !== selectedMentor) return false;
+    if (leaveTypeFilter !== "ALL" && item.leaveType !== leaveTypeFilter) return false;
+    if (yearFilter !== "ALL" && (item.user?.year || item.year || "").trim() !== yearFilter) return false;
+    if (deptFilter !== "ALL" && (item.user?.department || item.department || "").trim() !== deptFilter) return false;
+    if (
+      genderFilter !== "ALL" &&
+      (item.user?.gender || "").trim().toLowerCase() !== genderFilter.toLowerCase()
+    ) {
+      return false;
+    }
+    if (scholarFilter !== "ALL") {
+      const modeVal = (item.user?.scholarMode || "").trim().toUpperCase();
+      if (scholarFilter === "NOT_SET") {
+        if (modeVal !== "") return false;
+      } else if (modeVal !== scholarFilter) {
+        return false;
+      }
+    }
+    const itemFromDay = (item.fromDate || "").slice(0, 10);
+    const itemToDay = (item.toDate || itemFromDay).slice(0, 10);
+    if (dateFromFilter && itemToDay < dateFromFilter) return false;
+    if (dateToFilter && itemFromDay > dateToFilter) return false;
     if (query.trim()) {
       const q = query.toLowerCase();
       const matchName = item.user?.name?.toLowerCase().includes(q);
@@ -180,8 +251,160 @@ export function ConsoleLeavesClient({
               className="w-full rounded-lg border border-[var(--line-default)] bg-[var(--surface-sunken)] pl-9 pr-3.5 py-2 text-xs text-[var(--text-strong)] placeholder:text-[var(--text-faint)] focus:border-[var(--color-brand-blue)] focus:outline-none transition-colors"
             />
           </div>
+
+          {/* Advanced Filters Toggle */}
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              showAdvanced || activeAdvancedCount > 0
+                ? "border-[var(--color-brand-blue)] bg-[var(--color-brand-blue)]/10 text-[var(--color-brand-blue)]"
+                : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-strong)] hover:bg-[var(--surface-sunken)]"
+            }`}
+          >
+            <Icon name="filter" className="h-3.5 w-3.5" />
+            <span>Filters</span>
+            {activeAdvancedCount > 0 && (
+              <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--color-brand-blue)] px-1 text-[10px] font-bold text-white">
+                {activeAdvancedCount}
+              </span>
+            )}
+          </button>
         </div>
       </div>
+
+      {/* Collapsible Advanced Filters Panel */}
+      {showAdvanced && (
+        <div className="rounded-xl border border-[var(--line-default)] bg-[var(--surface-raised)] p-4 shadow-xs space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
+                Leave Type
+              </label>
+              <select
+                value={leaveTypeFilter}
+                onChange={(e) => setLeaveTypeFilter(e.target.value)}
+                className="w-full rounded-lg border border-[var(--line-default)] bg-[var(--surface-sunken)] px-2.5 py-2 text-xs text-[var(--text-strong)] focus:border-[var(--color-brand-blue)] focus:outline-none"
+              >
+                <option value="ALL">All Types</option>
+                {leaveTypeOptions.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
+                Year / Batch
+              </label>
+              <select
+                value={yearFilter}
+                onChange={(e) => setYearFilter(e.target.value)}
+                className="w-full rounded-lg border border-[var(--line-default)] bg-[var(--surface-sunken)] px-2.5 py-2 text-xs text-[var(--text-strong)] focus:border-[var(--color-brand-blue)] focus:outline-none"
+              >
+                <option value="ALL">All Years</option>
+                {yearOptions.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
+                Department
+              </label>
+              <select
+                value={deptFilter}
+                onChange={(e) => setDeptFilter(e.target.value)}
+                className="w-full rounded-lg border border-[var(--line-default)] bg-[var(--surface-sunken)] px-2.5 py-2 text-xs text-[var(--text-strong)] focus:border-[var(--color-brand-blue)] focus:outline-none"
+              >
+                <option value="ALL">All Departments</option>
+                {deptOptions.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
+                Gender
+              </label>
+              <select
+                value={genderFilter}
+                onChange={(e) => setGenderFilter(e.target.value)}
+                className="w-full rounded-lg border border-[var(--line-default)] bg-[var(--surface-sunken)] px-2.5 py-2 text-xs text-[var(--text-strong)] focus:border-[var(--color-brand-blue)] focus:outline-none"
+              >
+                <option value="ALL">All Genders</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
+                Scholar Mode
+              </label>
+              <select
+                value={scholarFilter}
+                onChange={(e) => setScholarFilter(e.target.value)}
+                className="w-full rounded-lg border border-[var(--line-default)] bg-[var(--surface-sunken)] px-2.5 py-2 text-xs text-[var(--text-strong)] focus:border-[var(--color-brand-blue)] focus:outline-none"
+              >
+                <option value="ALL">All Scholar Modes</option>
+                <option value="DAY SCHOLAR">Day Scholar</option>
+                <option value="HOSTELLER">Hosteller</option>
+                <option value="NOT_SET">Not Set</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
+                From Date
+              </label>
+              <input
+                type="date"
+                value={dateFromFilter}
+                onChange={(e) => setDateFromFilter(e.target.value)}
+                className="w-full rounded-lg border border-[var(--line-default)] bg-[var(--surface-sunken)] px-2.5 py-1.5 text-xs text-[var(--text-strong)] focus:border-[var(--color-brand-blue)] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
+                To Date
+              </label>
+              <input
+                type="date"
+                value={dateToFilter}
+                onChange={(e) => setDateToFilter(e.target.value)}
+                className="w-full rounded-lg border border-[var(--line-default)] bg-[var(--surface-sunken)] px-2.5 py-1.5 text-xs text-[var(--text-strong)] focus:border-[var(--color-brand-blue)] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--line-soft)] text-xs text-[var(--text-muted)]">
+            <span>
+              Showing <strong className="text-[var(--text-strong)]">{filteredLeaves.length}</strong> of{" "}
+              {leaves.length} leave requests
+            </span>
+            {(activeAdvancedCount > 0 || filter !== "ALL" || selectedMentor !== "ALL" || query.trim()) && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="font-semibold text-[var(--color-brand-blue)] hover:underline cursor-pointer"
+              >
+                Reset all filters
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Requests Table */}
       {filteredLeaves.length === 0 ? (

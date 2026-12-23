@@ -1,4 +1,3 @@
-import { unstable_cache } from "next/cache";
 import { audit } from "@/lib/api";
 import {
   calculateActivityDurationMinutes,
@@ -25,23 +24,18 @@ export type ActivityScanResult =
       error: string;
     };
 
-const getCachedActiveActivityOtps = unstable_cache(
-  async () => {
-    const now = new Date();
-    return prisma.activityOtp.findMany({
-      where: {
-        isActive: true,
-        expiresAt: { gt: now },
-        activity: { status: { in: ["SCHEDULED", "ACTIVE"] } },
-      },
-      include: { activity: true },
-      orderBy: { createdAt: "desc" },
-      take: 25,
-    });
-  },
-  ["active-activity-otps"],
-  { tags: ["activity-otps"], revalidate: 30 }
-);
+async function getActiveActivityOtps(now: Date) {
+  return prisma.activityOtp.findMany({
+    where: {
+      isActive: true,
+      expiresAt: { gt: now },
+      activity: { status: { in: ["SCHEDULED", "ACTIVE"] } },
+    },
+    include: { activity: true },
+    orderBy: { createdAt: "desc" },
+    take: 25,
+  });
+}
 
 export async function tryHandleActivityTokenInScanner({
   userId,
@@ -97,7 +91,7 @@ export async function tryHandleActivityTokenInScanner({
     }
     matchedOtp = candidate;
   } else if (/^\d{6}$/.test(trimmed)) {
-    const activeOtps = await getCachedActiveActivityOtps();
+    const activeOtps = await getActiveActivityOtps(now);
     for (const candidate of activeOtps) {
       if (new Date(candidate.expiresAt) > now && verifyActivityOtpHash(trimmed, candidate.codeHash)) {
         matchedOtp = candidate;
