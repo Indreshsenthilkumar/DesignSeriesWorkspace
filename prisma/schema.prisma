@@ -18,6 +18,7 @@ model User {
   domain               String             @default("Data not Feeded")
   mentorName           String             @default("")
   gender               String             @default("")
+  scholarMode          String             @default("")
   legend               String             @default("")
   designation          String             @default("")
   linkedin             String             @default("")

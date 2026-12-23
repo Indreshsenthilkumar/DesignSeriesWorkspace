@@ -42,6 +42,7 @@ export type PersonRow = {
   domain: string;
   mentorName: string;
   gender?: string;
+  scholarMode?: string;
   legend?: string;
   designation?: string;
   linkedin: string;
@@ -76,6 +77,7 @@ export function PeopleClient({
   const [domain, setDomain] = useState("ALL");
   const [mentor, setMentor] = useState("ALL");
   const [gender, setGender] = useState("ALL");
+  const [scholarMode, setScholarMode] = useState("ALL");
   const [status, setStatus] = useState("ALL");
 
   const [pointsSort, setPointsSort] = useState<"DEFAULT" | "HIGH_TO_LOW" | "LOW_TO_HIGH">("DEFAULT");
@@ -139,6 +141,15 @@ export function PeopleClient({
         if (resolvedGender.toLowerCase() !== gender.toLowerCase()) return false;
       }
 
+      if (scholarMode !== "ALL") {
+        const modeVal = (person.scholarMode || "").trim().toUpperCase();
+        if (scholarMode === "EMPTY") {
+          if (modeVal !== "") return false;
+        } else if (modeVal !== scholarMode) {
+          return false;
+        }
+      }
+
       if (pointsFilterMode === "EXACT" && pointsExact.trim() !== "") {
         const exactVal = Number(pointsExact);
         if (!Number.isNaN(exactVal) && person.rewardPoints !== exactVal) return false;
@@ -175,6 +186,7 @@ export function PeopleClient({
     domain,
     mentor,
     gender,
+    scholarMode,
     status,
     pointsSort,
     pointsFilterMode,
@@ -301,6 +313,7 @@ export function PeopleClient({
     domain !== "ALL" ||
     mentor !== "ALL" ||
     gender !== "ALL" ||
+    scholarMode !== "ALL" ||
     status !== "ALL" ||
     pointsActive;
 
@@ -397,6 +410,12 @@ export function PeopleClient({
             <option value="Male">Male</option>
             <option value="Female">Female</option>
           </Select>
+          <Select value={scholarMode} onChange={(e) => setScholarMode(e.target.value)} aria-label="Filter by scholar mode">
+            <option value="ALL">All scholar modes</option>
+            <option value="DAY SCHOLAR">Day Scholar</option>
+            <option value="HOSTELLER">Hosteller</option>
+            <option value="EMPTY">Not Set</option>
+          </Select>
           <Select value={domain} onChange={(e) => setDomain(e.target.value)} aria-label="Filter by domain">
             <option value="ALL">All domains</option>
             {options.domains.map((d) => (
@@ -459,6 +478,16 @@ export function PeopleClient({
               <option value="ALL">Gender: All</option>
               <option value="Male">Male</option>
               <option value="Female">Female</option>
+            </select>
+            <select
+              value={scholarMode}
+              onChange={(e) => setScholarMode(e.target.value)}
+              className="shrink-0 rounded-full border border-[var(--line-default)] bg-[var(--surface-sunken)] px-3 py-1.5 text-xs font-semibold text-[var(--text-default)]"
+            >
+              <option value="ALL">Scholar: All</option>
+              <option value="DAY SCHOLAR">Day Scholar</option>
+              <option value="HOSTELLER">Hosteller</option>
+              <option value="EMPTY">Not Set</option>
             </select>
             <select
               value={domain}
@@ -827,6 +856,7 @@ export function PeopleClient({
           domain,
           mentor,
           gender,
+          scholarMode,
           status,
         }}
       />
@@ -945,6 +975,7 @@ export function ExportPeopleModal({
     domain?: string;
     mentor?: string;
     gender?: string;
+    scholarMode?: string;
     status?: string;
   };
 }) {
@@ -953,6 +984,7 @@ export function ExportPeopleModal({
   const [role, setRole] = useState(initialFilters?.role || "ALL");
   const [year, setYear] = useState(initialFilters?.year || "ALL");
   const [gender, setGender] = useState(initialFilters?.gender || "ALL");
+  const [scholarMode, setScholarMode] = useState(initialFilters?.scholarMode || "ALL");
   const [mentor, setMentor] = useState(initialFilters?.mentor || "ALL");
   const [domain, setDomain] = useState(initialFilters?.domain || "ALL");
   const [department, setDepartment] = useState(initialFilters?.department || "ALL");
@@ -962,6 +994,7 @@ export function ExportPeopleModal({
     setRole("ALL");
     setYear("ALL");
     setGender("ALL");
+    setScholarMode("ALL");
     setMentor("ALL");
     setDomain("ALL");
     setDepartment("ALL");
@@ -992,9 +1025,18 @@ export function ExportPeopleModal({
         if (resolvedGender.toLowerCase() !== gender.toLowerCase()) return false;
       }
 
+      if (scholarMode !== "ALL") {
+        const modeVal = (p.scholarMode || "").trim().toUpperCase();
+        if (scholarMode === "EMPTY") {
+          if (modeVal !== "") return false;
+        } else if (modeVal !== scholarMode) {
+          return false;
+        }
+      }
+
       return true;
     });
-  }, [people, role, year, gender, mentor, domain, department, status]);
+  }, [people, role, year, gender, scholarMode, mentor, domain, department, status]);
 
   const handleDownload = () => {
     if (matching.length === 0) {
@@ -1014,6 +1056,7 @@ export function ExportPeopleModal({
           "Department",
           "Batch / Year",
           "Gender",
+          "Scholar Mode",
           "Domain",
           "Mentor Name",
           "Designation",
@@ -1039,6 +1082,7 @@ export function ExportPeopleModal({
             p.department,
             p.year,
             resolvedGender,
+            p.scholarMode || "",
             p.domain,
             p.mentorName,
             p.designation || "",
@@ -1081,6 +1125,7 @@ export function ExportPeopleModal({
     role !== "ALL" ||
     year !== "ALL" ||
     gender !== "ALL" ||
+    scholarMode !== "ALL" ||
     mentor !== "ALL" ||
     domain !== "ALL" ||
     department !== "ALL" ||
@@ -1223,6 +1268,16 @@ export function ExportPeopleModal({
             </Select>
           </Field>
 
+          {/* Scholar Mode */}
+          <Field label="Scholar Mode" htmlFor="exp-scholar-mode">
+            <Select id="exp-scholar-mode" value={scholarMode} onChange={(e) => setScholarMode(e.target.value)}>
+              <option value="ALL">All scholar modes</option>
+              <option value="DAY SCHOLAR">Day Scholar</option>
+              <option value="HOSTELLER">Hosteller</option>
+              <option value="EMPTY">Not Set</option>
+            </Select>
+          </Field>
+
           {/* 4. Domain */}
           <Field label="Domain" htmlFor="exp-domain">
             <Select id="exp-domain" value={domain} onChange={(e) => setDomain(e.target.value)}>
@@ -1280,6 +1335,7 @@ export function ExportPeopleModal({
             {year !== "ALL" && <Badge tone="slate">Year: {year}</Badge>}
             {mentor !== "ALL" && <Badge tone="blue">Mentor: {mentor}</Badge>}
             {gender !== "ALL" && <Badge tone="amber">Gender: {gender}</Badge>}
+            {scholarMode !== "ALL" && <Badge tone="blue">Scholar: {scholarMode}</Badge>}
             {domain !== "ALL" && <Badge tone="green">Domain: {domain}</Badge>}
             {role !== "ALL" && <Badge tone="slate">Role: {role}</Badge>}
             {department !== "ALL" && <Badge tone="slate">Dept: {department}</Badge>}
@@ -1320,6 +1376,7 @@ export function ManageDialog({
     domain: person.domain,
     mentorName: person.mentorName,
     gender: person.gender || "",
+    scholarMode: person.scholarMode || "",
     legend: person.legend || "Dr",
     designation: person.designation || "",
     mobile: person.mobile,
@@ -1531,6 +1588,19 @@ export function ManageDialog({
                 <option value="Other">Other</option>
               </Select>
             </Field>
+            {(form.role === "STUDENT" || form.role === "STUDENT_ADMIN") && (
+              <Field label="Scholar Mode" htmlFor="m-scholar-mode">
+                <Select
+                  id="m-scholar-mode"
+                  value={form.scholarMode}
+                  onChange={(e) => setForm({ ...form, scholarMode: e.target.value })}
+                >
+                  <option value="">Not Set</option>
+                  <option value="DAY SCHOLAR">DAY SCHOLAR</option>
+                  <option value="HOSTELLER">HOSTELLER</option>
+                </Select>
+              </Field>
+            )}
             <Field label="LinkedIn Profile" htmlFor="m-linkedin">
               <Input
                 id="m-linkedin"
@@ -1774,6 +1844,7 @@ function CreatePersonDialog({
     domain: options.domains[0] || "Data not Feeded",
     mentorName: "",
     gender: "",
+    scholarMode: "",
     legend: "Dr",
     designation: "",
     linkedin: "",
@@ -1871,6 +1942,10 @@ function CreatePersonDialog({
           department: form.department.trim(),
           designation: form.role === "MENTOR" ? form.designation.trim() : "",
           gender: form.gender.trim(),
+          scholarMode:
+            form.role === "STUDENT" || form.role === "STUDENT_ADMIN"
+              ? form.scholarMode.trim()
+              : "",
           legend: form.role === "MENTOR" ? form.legend.trim() : "",
           mobile: form.mobile.trim(),
           year: form.role === "MENTOR" ? "Staff" : form.year.trim(),
@@ -2184,6 +2259,20 @@ function CreatePersonDialog({
                   <option value="Other">Other</option>
                 </Select>
               </Field>
+
+              {(form.role === "STUDENT" || form.role === "STUDENT_ADMIN") && (
+                <Field label="SCHOLAR MODE" htmlFor="create-scholar-mode">
+                  <Select
+                    id="create-scholar-mode"
+                    value={form.scholarMode}
+                    onChange={(e) => setForm({ ...form, scholarMode: e.target.value })}
+                  >
+                    <option value="">Not Set</option>
+                    <option value="DAY SCHOLAR">DAY SCHOLAR</option>
+                    <option value="HOSTELLER">HOSTELLER</option>
+                  </Select>
+                </Field>
+              )}
 
               <Field label="DOMAIN (SELECT)" htmlFor="create-domain" required>
                 <Select

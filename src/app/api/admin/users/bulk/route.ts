@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { audit, handler, ok } from "@/lib/api";
 import { ApiError, hashPassword, requireApiUser } from "@/lib/auth";
-import { defaultConsolePermsForRole, normalizeBulkRole } from "@/lib/bulk-import-schema";
+import { defaultConsolePermsForRole, normalizeBulkRole, normalizeScholarMode } from "@/lib/bulk-import-schema";
 import { PERMISSIONS, type Permission } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
 import { can, canManageAccountRole, isAdminLike, type PermissionSubject } from "@/lib/permissions";
@@ -13,7 +13,7 @@ const permSchemaFields = Object.fromEntries(
 ) as Record<Permission, z.ZodOptional<z.ZodBoolean>>;
 
 const itemSchema = z.object({
-  name: z.string().trim().min(1, "Name is required").max(160),
+  name: z.string().trim().max(160).default(""),
   rollNo: z.string().trim().min(1, "Roll number / Faculty ID is required").max(60),
   email: z.string().trim().email("Invalid email address").max(180),
   department: z.string().trim().max(180).default(""),
@@ -22,6 +22,7 @@ const itemSchema = z.object({
   domain: z.string().trim().max(160).default("Data not Feeded"),
   mentorName: z.string().trim().max(160).default(""),
   gender: z.string().trim().max(40).default(""),
+  scholarMode: z.string().trim().max(40).default(""),
   legend: z.string().trim().max(40).default(""),
   designation: z.string().trim().max(160).default(""),
   linkedin: z.string().trim().max(400).default(""),
@@ -31,6 +32,7 @@ const itemSchema = z.object({
   systemStatus: z.enum(["ACTIVE", "SUSPENDED"]).optional(),
   rewardPointsEnabled: z.boolean().optional(),
   portalNavDisabled: z.string().max(600).optional(),
+  hasExplicitRole: z.boolean().optional(),
   hasExplicitConsolePerms: z.boolean().optional(),
   hasExplicitPortalNav: z.boolean().optional(),
   ...permSchemaFields,
@@ -88,6 +90,7 @@ export const POST = handler(async (request: Request) => {
     },
     select: {
       id: true,
+      name: true,
       email: true,
       rollNo: true,
       role: true,
@@ -97,6 +100,7 @@ export const POST = handler(async (request: Request) => {
       domain: true,
       mentorName: true,
       gender: true,
+      scholarMode: true,
       legend: true,
       designation: true,
       linkedin: true,
@@ -187,6 +191,13 @@ export const POST = handler(async (request: Request) => {
         rollNo: normalizedRollNo,
         error: "Duplicate email or registration number within the same import batch.",
       });
+    } else if (!raw.name.trim()) {
+      errors.push({
+        row: rowNum,
+        email: normalizedEmail,
+        rollNo: normalizedRollNo,
+        error: "Name is required to create a new account (no matching existing account found).",
+      });
     } else {
       pendingCreateEmails.add(normalizedEmail);
       pendingCreateRolls.add(normalizedRollNo);
@@ -258,6 +269,7 @@ export const POST = handler(async (request: Request) => {
               : "Data not Feeded"),
           mentorName: item.raw.mentorName.trim(),
           gender: item.raw.gender.trim(),
+          scholarMode: normalizeScholarMode(item.raw.scholarMode),
           legend: item.raw.legend.trim(),
           designation: item.raw.designation.trim(),
           linkedin: item.raw.linkedin.trim(),
@@ -310,7 +322,7 @@ export const POST = handler(async (request: Request) => {
         await prisma.user.update({
           where: { id: ex.id },
           data: {
-            name: item.raw.name.trim(),
+            name: item.raw.name.trim() || ex.name,
             rollNo: item.normalizedRollNo,
             email: item.normalizedEmail,
             department: item.raw.department.trim() || ex.department,
@@ -319,11 +331,12 @@ export const POST = handler(async (request: Request) => {
             domain: item.raw.domain.trim() || ex.domain,
             mentorName: item.raw.mentorName.trim() || ex.mentorName,
             gender: item.raw.gender.trim() || ex.gender,
+            scholarMode: normalizeScholarMode(item.raw.scholarMode) || ex.scholarMode,
             legend: item.raw.legend.trim() || ex.legend,
             designation: item.raw.designation.trim() || ex.designation,
             linkedin: item.raw.linkedin.trim() || ex.linkedin,
             github: item.raw.github.trim() || ex.github,
-            role: item.targetRole,
+            role: item.raw.hasExplicitRole ? item.targetRole : ex.role,
             ...(item.raw.systemStatus ? { systemStatus: item.raw.systemStatus } : {}),
             ...(item.raw.rewardPointsEnabled !== undefined
               ? { rewardPointsEnabled: item.raw.rewardPointsEnabled }

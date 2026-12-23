@@ -47,6 +47,7 @@ export const GET = handler(async (request: Request) => {
       const roleParam = url.searchParams.get("role") ?? "";
       const yearParam = url.searchParams.get("year") ?? "";
       const genderParam = url.searchParams.get("gender") ?? "";
+      const scholarModeParam = url.searchParams.get("scholarMode") ?? "";
       const domainParam = url.searchParams.get("domain") ?? "";
       const mentorParam = url.searchParams.get("mentor") ?? "";
       const deptParam = url.searchParams.get("department") ?? "";
@@ -87,31 +88,36 @@ export const GET = handler(async (request: Request) => {
         orderBy: [{ role: "asc" }, { name: "asc" }],
         select: {
           name: true, rollNo: true, email: true, department: true, year: true,
-          gender: true, mobile: true, domain: true, mentorName: true, designation: true,
+          gender: true, scholarMode: true, mobile: true, domain: true, mentorName: true, designation: true,
           linkedin: true, github: true, role: true, systemStatus: true, rewardPoints: true,
           lastLoginAt: true, createdAt: true,
         },
       });
 
-      // Filter by gender in memory if specified to also handle legacy records with gender in year
-      const filteredRows = genderParam && genderParam !== "ALL"
-        ? rows.filter((r) => {
-            const resolvedGender = r.gender?.trim() ||
-              (/\bfemale\b/i.test(r.year || "") ? "Female" : /\bmale\b/i.test(r.year || "") ? "Male" : "");
-            return resolvedGender.toLowerCase() === genderParam.toLowerCase();
-          })
-        : rows;
+      // Filter by gender and scholarMode in memory
+      const filteredRows = rows.filter((r) => {
+        if (genderParam && genderParam !== "ALL") {
+          const resolvedGender =
+            r.gender?.trim() ||
+            (/\bfemale\b/i.test(r.year || "") ? "Female" : /\bmale\b/i.test(r.year || "") ? "Male" : "");
+          if (resolvedGender.toLowerCase() !== genderParam.toLowerCase()) return false;
+        }
+        if (scholarModeParam && scholarModeParam !== "ALL") {
+          if ((r.scholarMode || "").trim().toUpperCase() !== scholarModeParam.toUpperCase()) return false;
+        }
+        return true;
+      });
 
       csv = toCsv(
         [
-          "Name", "Roll No", "Email", "Mobile", "Department", "Batch / Year", "Gender",
+          "Name", "Roll No", "Email", "Mobile", "Department", "Batch / Year", "Gender", "Scholar Mode",
           "Domain", "Mentor", "Designation", "Role", "Status", "Points", "LinkedIn", "GitHub", "Last Login", "Created At"
         ],
         filteredRows.map((r) => {
           const resolvedGender = r.gender?.trim() ||
             (/\bfemale\b/i.test(r.year || "") ? "Female" : /\bmale\b/i.test(r.year || "") ? "Male" : "");
           return [
-            r.name, r.rollNo, r.email, r.mobile || "", r.department, r.year, resolvedGender,
+            r.name, r.rollNo, r.email, r.mobile || "", r.department, r.year, resolvedGender, r.scholarMode || "",
             r.domain, r.mentorName, r.designation || "", r.role, r.systemStatus, r.rewardPoints,
             r.linkedin || "", r.github || "",
             r.lastLoginAt ? r.lastLoginAt.toISOString() : "Never",
