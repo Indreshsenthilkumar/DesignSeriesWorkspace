@@ -18,6 +18,7 @@ import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { useToast } from "@/components/ui/Toast";
 import type { StudentRewardDetailPayload } from "@/lib/student-compliance";
 import { ATTENDANCE_HOURS, formatRewardPercent, PERMISSION_LABEL, ROLE_LABEL, WORKLOG_SLOTS, type Permission, type Role } from "@/lib/constants";
+import { formatIstTime } from "@/lib/checkin";
 import { formatDay, relativeTime } from "@/lib/dates";
 import { cn, titleCase } from "@/lib/utils";
 
@@ -645,8 +646,8 @@ export function PersonDetailClient({
               <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                 <div className="font-medium text-[var(--text-strong)]">{formatDay(c.date)}</div>
                 <div className="flex flex-wrap items-center gap-3 text-[12px] text-[var(--text-muted)]">
-                  <span>In: {c.checkInAt ? new Date(c.checkInAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "—"}</span>
-                  <span>Out: {c.checkOutAt ? new Date(c.checkOutAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "—"}</span>
+                  <span>In: {formatIstTime(c.checkInAt)}</span>
+                  <span>Out: {formatIstTime(c.checkOutAt)}</span>
                   <span>{typeof c.totalMinutes === "number" ? `${Math.floor(c.totalMinutes / 60)}h ${c.totalMinutes % 60}m` : "—"}</span>
                   <StatusBadge status={c.status} />
                 </div>
