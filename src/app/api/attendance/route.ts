@@ -224,11 +224,22 @@ const deleteSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** Only count what would be removed. */
+  preview: z.boolean().optional(),
+  /** The count the admin was shown and agreed to. Required for range deletes. */
+  expectedCount: z.number().int().min(0).optional(),
 });
 
+/** Keeps each audit row small enough to list comfortably. */
+const DELETED_ROWS_PER_AUDIT = 200;
+
+/**
+ * Removes attendance. The removed rows are copied into the audit log in the same
+ * transaction, because this table is the only place students' hours are kept.
+ */
 export const DELETE = handler(async (request: Request) => {
   const admin = await requireApiPermission("permAttendanceLogs");
-  const { userId, date, fromDate, toDate } = deleteSchema.parse(await request.json());
+  const { userId, date, fromDate, toDate, preview, expectedCount } = deleteSchema.parse(await request.json());
 
   const where: any = {};
   if (userId && userId !== "ALL") {
@@ -246,10 +257,51 @@ export const DELETE = handler(async (request: Request) => {
     return fail("Please specify a date or from/to date range to delete.", 422);
   }
 
-  const { count } = await prisma.attendance.deleteMany({ where });
-  await audit(admin.id, "ATTENDANCE_DELETE", "Attendance", `${userId || "ALL"}:${fromDate || date}..${toDate || date}`, {
-    removed: count,
+  const rows = await prisma.attendance.findMany({
+    where,
+    orderBy: [{ date: "asc" }, { userId: "asc" }, { hour: "asc" }],
+    select: {
+      id: true, userId: true, date: true, hour: true, reason: true,
+      status: true, source: true, markedBy: true, createdAt: true,
+    },
   });
 
-  return ok({ removed: count });
+  if (preview) {
+    return ok({ count: rows.length, members: new Set(rows.map((r) => r.userId)).size });
+  }
+
+  // Clearing one member's single day is a routine correction; anything wider must be confirmed by count.
+  const isSingleDay = Boolean(where.userId) && typeof where.date === "string";
+  if (!isSingleDay && expectedCount !== rows.length) {
+    return fail(
+      `This would delete ${rows.length} record(s), which is not the number you confirmed. Nothing was deleted. Reload the page, then check and confirm again.`,
+      409
+    );
+  }
+
+  const entityId = `${where.userId || "ALL"}:${fromDate || date}..${toDate || date}`;
+  const chunks: (typeof rows)[] = [];
+  for (let i = 0; i < rows.length; i += DELETED_ROWS_PER_AUDIT) {
+    chunks.push(rows.slice(i, i + DELETED_ROWS_PER_AUDIT));
+  }
+
+  const results = await prisma.$transaction([
+    prisma.auditLog.createMany({
+      data: chunks.map((chunk, index) => ({
+        actorId: admin.id,
+        action: "ATTENDANCE_DELETE",
+        entity: "Attendance",
+        entityId,
+        meta: JSON.stringify({
+          removed: rows.length,
+          part: index + 1,
+          parts: chunks.length,
+          deletedRows: chunk,
+        }),
+      })),
+    }),
+    prisma.attendance.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } }),
+  ]);
+
+  return ok({ removed: results[1].count });
 });

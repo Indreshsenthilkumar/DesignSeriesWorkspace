@@ -10,6 +10,7 @@ import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { WORKLOG_SLOTS, type WorklogSlotKey } from "@/lib/constants";
 import { formatDay, toDayKey } from "@/lib/dates";
+import { WORKLOG_DRAFT_PREFIX } from "@/lib/worklog-drafts";
 
 export type WorklogDraft = {
   date: string;
@@ -53,9 +54,10 @@ export function WorklogEditor({
 
   const [draft, setDraft] = useState<WorklogDraft>({ ...EMPTY, ...initial });
   const [saving, setSaving] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [errors, setErrors] = useState<Partial<Record<WorklogSlotKey, string>>>({});
 
-  const storageKey = `kup-worklog-draft-${draft.date}`;
+  const storageKey = `${WORKLOG_DRAFT_PREFIX}${draft.date}`;
 
   // Load any unsaved draft when the dialog opens.
   useEffect(() => {
@@ -63,13 +65,14 @@ export function WorklogEditor({
     const base = { ...EMPTY, ...initial };
     setDraft(base);
     setErrors({});
+    setSubmitError(null);
 
     // Only restore a local draft when there is nothing saved on the server yet.
     const hasServerContent = Boolean(initial?.s1 || initial?.s2 || initial?.s3 || initial?.s4);
     if (hasServerContent) return;
 
     try {
-      const cached = localStorage.getItem(`kup-worklog-draft-${base.date}`);
+      const cached = localStorage.getItem(`${WORKLOG_DRAFT_PREFIX}${base.date}`);
       if (cached) {
         const parsed = JSON.parse(cached);
         setDraft({
@@ -116,6 +119,7 @@ export function WorklogEditor({
     }
 
     setSaving(true);
+    setSubmitError(null);
     try {
       const response = await fetch("/api/worklog", {
         method: "POST",
@@ -125,7 +129,8 @@ export function WorklogEditor({
       const payload = await response.json();
 
       if (!payload.ok) {
-        toast.error("Could not save your worklog", payload.error);
+        toast.error("Worklog not submitted", payload.error);
+        setSubmitError(payload.error);
         setSaving(false);
         return;
       }
@@ -149,7 +154,9 @@ export function WorklogEditor({
       onClose();
       router.refresh();
     } catch {
-      toast.error("Network problem", "Your draft is saved locally — try submitting again.");
+      const message = "We could not reach the server. Check your connection and submit again.";
+      toast.error("Worklog not submitted", message);
+      setSubmitError(message);
     } finally {
       setSaving(false);
     }
@@ -196,6 +203,21 @@ export function WorklogEditor({
       }
     >
       <div className="flex flex-col gap-4">
+        {submitError ? (
+          <div
+            data-accent="red"
+            role="alert"
+            className="rounded-[12px] border px-3.5 py-3 text-[12px] leading-relaxed"
+            style={{
+              borderColor: "color-mix(in srgb, var(--tone) 35%, transparent)",
+              background: "var(--tone-soft)",
+              color: "var(--tone)",
+            }}
+          >
+            <p className="font-bold">This worklog has not been submitted</p>
+            <p className="mt-0.5">{submitError} Your text is saved only on this device.</p>
+          </div>
+        ) : null}
         {isRevision ? (
           <div
             data-accent="red"
@@ -283,7 +305,7 @@ export function WorklogEditor({
         {editable ? (
           <p className="flex items-start gap-2 text-[11.5px] leading-snug" style={{ color: "var(--text-faint)" }}>
             <Icon name="info" className="mt-px h-3.5 w-3.5 shrink-0" />
-            Your draft is kept on this device as you type. Editing a reviewed worklog sends it back
+            Your draft is kept only on this device until you press Submit. Editing a reviewed worklog sends it back
             to your mentor for another look.
           </p>
         ) : null}

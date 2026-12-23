@@ -16,6 +16,7 @@ import { Icon } from "@/components/ui/Icon";
 import { WORKLOG_SLOTS } from "@/lib/constants";
 import { addDays, formatDay, toDayKey } from "@/lib/dates";
 import { cn } from "@/lib/utils";
+import { findUnsentDraftDates } from "@/lib/worklog-drafts";
 
 export type WorklogRow = {
   id: string;
@@ -125,6 +126,17 @@ export function WorklogClient({
       ),
     [extensionRequests, logByDate]
   );
+
+  // Text typed on this device that never reached the server. Rechecked when the editor closes.
+  const [unsentDates, setUnsentDates] = useState<string[]>([]);
+  useEffect(() => {
+    if (editorOpen) return;
+    try {
+      setUnsentDates(findUnsentDraftDates(window.localStorage, new Set(logByDate.keys()), today));
+    } catch {
+      /* storage may be blocked — there is nothing to recover then */
+    }
+  }, [editorOpen, logByDate, today]);
 
   const todayExtStatus = extensions[today];
   const canWriteToday = !todayClosed || todayExtStatus === "APPROVED" || todayLog?.status === "FLAGGED";
@@ -277,6 +289,40 @@ export function WorklogClient({
               </ul>
             </div>
           </div>
+        </div>
+      ) : null}
+
+      {unsentDates.length > 0 ? (
+        <div className="mb-4 sm:mb-5 flex flex-col gap-2.5">
+          {unsentDates.map((date) => {
+            const canSubmit = (date === today && !todayClosed) || extensions[date] === "APPROVED";
+            return (
+              <div
+                key={date}
+                data-accent="red"
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border p-4"
+                style={{
+                  borderColor: "color-mix(in srgb, var(--tone) 38%, transparent)",
+                  background: "color-mix(in srgb, var(--tone) 7%, var(--surface-raised))",
+                }}
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14px] font-bold" style={{ color: "var(--text-strong)" }}>
+                    Not submitted — {formatDay(date, "long")}
+                  </p>
+                  <p className="mt-0.5 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
+                    {canSubmit
+                      ? "You wrote this worklog but it was not sent. Open it and press Submit."
+                      : "You wrote this worklog but it was not sent, and the date is now locked. Your text is still on this device."}
+                  </p>
+                </div>
+                <Button size="sm" variant="primary" icon="edit" onClick={() => openFor(null, date)} className="shrink-0">
+                  {canSubmit ? "Finish and submit" : "Open draft"}
+                </Button>
+              </div>
+            );
+          })}
         </div>
       ) : null}
 

@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs";
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log("🌱 Initializing clean production database on Neon...");
+  console.log("🌱 Initializing clean production database...");
 
   const superAdminPasswordHash = await bcrypt.hash("20354", 10);
   const adminPasswordHash = await bcrypt.hash("ADMIN01", 10);
