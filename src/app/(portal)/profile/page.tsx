@@ -274,7 +274,8 @@ export default async function ProfilePage() {
                     <GoogleInfoRow label="Contact Number" value={user.mobile || "—"} />
                     <GoogleInfoRow label="Department" value={titleCase(user.department) || "—"} />
                     <GoogleInfoRow label="Roll Number" value={user.rollNo} />
-                    <GoogleInfoRow label="Gender" value={displayGender} isLast />
+                    <GoogleInfoRow label="Gender" value={displayGender} />
+                    <GoogleInfoRow label="Scholar Mode" value={user.scholarMode || "—"} isLast />
                   </dl>
                 </div>
 

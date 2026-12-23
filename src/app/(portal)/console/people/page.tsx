@@ -28,7 +28,7 @@ export default async function PeoplePage() {
       orderBy: [{ systemStatus: "asc" }, { name: "asc" }],
       select: {
         id: true, name: true, rollNo: true, email: true, department: true, year: true,
-        mobile: true, domain: true, mentorName: true, gender: true, legend: true, designation: true, linkedin: true, github: true, role: true, systemStatus: true,
+        mobile: true, domain: true, mentorName: true, gender: true, scholarMode: true, legend: true, designation: true, linkedin: true, github: true, role: true, systemStatus: true,
         rewardPoints: true, rewardPointsEnabled: true, lastLoginAt: true,
         permOverview: true, permLeaveRequests: true,
         permUserManagement: true, permMentorTasks: true,
@@ -52,6 +52,7 @@ export default async function PeoplePage() {
     domain: person.domain,
     mentorName: person.mentorName,
     gender: person.gender || "",
+    scholarMode: person.scholarMode || "",
     legend: person.legend || "",
     designation: person.designation || "",
     linkedin: person.linkedin || "",

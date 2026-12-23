@@ -6,6 +6,7 @@ import { audit, fail, handler, ok } from "@/lib/api";
 import { ApiError, hashPassword, requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { PERMISSIONS, ROLES } from "@/lib/constants";
+import { normalizeScholarMode } from "@/lib/bulk-import-schema";
 import { toDayKey } from "@/lib/dates";
 import { can, canManageAccountRole, isAdminLike, type PermissionSubject } from "@/lib/permissions";
 import { ALL_CATEGORY_KEYS, buildUserDataExport } from "@/lib/user-export";
@@ -25,6 +26,7 @@ const createSchema = z.object({
   domain: z.string().trim().max(120).default("Data not Feeded"),
   mentorName: z.string().trim().max(120).default(""),
   gender: z.string().trim().max(40).default(""),
+  scholarMode: z.string().trim().max(40).default(""),
   legend: z.string().trim().max(40).default(""),
   designation: z.string().trim().max(160).default(""),
   linkedin: z.string().trim().max(300).default(""),
@@ -124,6 +126,7 @@ export const POST = handler(async (request: Request) => {
   const user = await prisma.user.create({
     data: {
       ...data,
+      scholarMode: normalizeScholarMode(data.scholarMode),
       id: normalizedEmail,
       email: normalizedEmail,
       rollNo: normalizedRollNo,
@@ -141,6 +144,7 @@ export const POST = handler(async (request: Request) => {
       domain: true,
       mentorName: true,
       gender: true,
+      scholarMode: true,
       legend: true,
       designation: true,
       linkedin: true,
@@ -171,6 +175,7 @@ const updateSchema = z.object({
   domain: z.string().trim().max(120).optional(),
   mentorName: z.string().trim().max(120).optional(),
   gender: z.string().trim().max(40).optional(),
+  scholarMode: z.string().trim().max(40).optional(),
   legend: z.string().trim().max(40).optional(),
   designation: z.string().trim().max(160).optional(),
   linkedin: z.string().trim().max(300).optional(),
@@ -191,7 +196,7 @@ export const PATCH = handler(async (request: Request) => {
     where: { id },
     select: {
       id: true, name: true, rollNo: true, email: true, department: true, year: true,
-      mobile: true, domain: true, mentorName: true, gender: true, legend: true,
+      mobile: true, domain: true, mentorName: true, gender: true, scholarMode: true, legend: true,
       designation: true, linkedin: true, github: true, role: true, systemStatus: true,
       portalNavDisabled: true, rewardPointsEnabled: true,
     },
@@ -208,6 +213,9 @@ export const PATCH = handler(async (request: Request) => {
   }
 
   const data: Record<string, unknown> = { ...changes };
+  if (changes.scholarMode !== undefined) {
+    data.scholarMode = normalizeScholarMode(changes.scholarMode);
+  }
   if (rollNo !== undefined) {
     const normalizedRollNo = rollNo.toUpperCase().trim();
     if (normalizedRollNo !== target.rollNo.toUpperCase()) {

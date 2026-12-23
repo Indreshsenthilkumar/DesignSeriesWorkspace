@@ -484,6 +484,7 @@ export function PersonDetailClient({
                   <DetailRow label="Department" value={titleCase(person.department) || "—"} />
                   <DetailRow label="Batch / Year" value={person.year || "—"} />
                   <DetailRow label="Gender" value={person.gender || "—"} />
+                  <DetailRow label="Scholar Mode" value={person.scholarMode || "—"} />
                   <DetailRow label="Domain" value={person.domain || "—"} />
                   <DetailRow label="Assigned Mentor" value={person.mentorName ? titleCase(person.mentorName.split("-")[0].trim()) : "—"} />
                 </>

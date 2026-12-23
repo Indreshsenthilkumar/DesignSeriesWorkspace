@@ -118,6 +118,7 @@ export const getCurrentUser = cache(async () => {
       domain: true,
       mentorName: true,
       gender: true,
+      scholarMode: true,
       legend: true,
       designation: true,
       linkedin: true,

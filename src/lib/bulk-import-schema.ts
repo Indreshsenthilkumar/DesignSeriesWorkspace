@@ -18,6 +18,7 @@ export type BulkImportUserPayload = {
   year: string;
   mentorName: string;
   gender: string;
+  scholarMode: string;
   domain: string;
   designation: string;
   mobile: string;
@@ -27,6 +28,7 @@ export type BulkImportUserPayload = {
   systemStatus: "ACTIVE" | "SUSPENDED";
   rewardPointsEnabled: boolean;
   portalNavDisabled: string;
+  hasExplicitRole?: boolean;
   hasExplicitConsolePerms?: boolean;
   hasExplicitPortalNav?: boolean;
   permOverview?: boolean;
@@ -83,6 +85,14 @@ export const BULK_PORTAL_COLUMNS: Array<{
   { key: "notes", href: "/notes", header: "Portal: Notes", aliases: ["portalnotes", "notes"] },
   { key: "profile", href: "/profile", header: "Portal: Profile", aliases: ["portalprofile", "profile"] },
 ];
+
+export function normalizeScholarMode(raw: string): "" | "DAY SCHOLAR" | "HOSTELLER" {
+  const clean = raw.trim().toUpperCase().replace(/[\s_-]+/g, " ");
+  if (!clean) return "";
+  if (clean.includes("DAY") || clean === "DS") return "DAY SCHOLAR";
+  if (clean.includes("HOSTEL")) return "HOSTELLER";
+  return "";
+}
 
 export function normalizeSheetHeader(header: string): string {
   return header.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -175,7 +185,9 @@ export function parseSheetRowToUser(raw: Record<string, unknown>): BulkImportUse
 
   if (!name && !rollNo && !email) return null;
 
-  const rawRole = pick("role", "accountrole", "accountroleprimaryoption") || "STUDENT";
+  const rawRoleCell = pick("role", "accountrole", "accountroleprimaryoption");
+  const hasExplicitRole = rawRoleCell.length > 0;
+  const rawRole = rawRoleCell || "STUDENT";
   const role = normalizeBulkRole(rawRole);
 
   const legend = pick("legend", "legendmsmrsmrdr", "salutation", "title");
@@ -183,6 +195,9 @@ export function parseSheetRowToUser(raw: Record<string, unknown>): BulkImportUse
   const year = pick("year", "batch", "yearbatch") || (role === "MENTOR" || role === "ADMIN" || role === "SUPER_ADMIN" ? "Staff" : "");
   const mentorName = pick("mentor", "mentorname", "mentorselect", "assignedmentor");
   const gender = pick("gender", "sex");
+  const scholarMode = normalizeScholarMode(
+    pick("scholarmode", "scholar", "hostel", "dayscholar", "residenttype", "mode")
+  );
   const designation = pick("designation", "facultydesignation");
   const domain =
     pick("domain", "domainselect", "domaintrack") ||
@@ -314,6 +329,7 @@ export function parseSheetRowToUser(raw: Record<string, unknown>): BulkImportUse
     year,
     mentorName,
     gender,
+    scholarMode,
     domain,
     designation,
     mobile,
@@ -323,6 +339,7 @@ export function parseSheetRowToUser(raw: Record<string, unknown>): BulkImportUse
     systemStatus,
     rewardPointsEnabled,
     portalNavDisabled,
+    hasExplicitRole,
     hasExplicitConsolePerms,
     hasExplicitPortalNav,
     ...perms,
@@ -358,6 +375,7 @@ export function buildBulkImportSampleRows(): Array<Record<string, string>> {
       Year: "2024 - 2028",
       Mentor: "Dr. Raghunath M - MC10412",
       Gender: "Male",
+      "Scholar Mode": "DAY SCHOLAR",
       Domain: "UI/UX Design",
       Designation: "",
       Mobile: "9876543210",
@@ -379,6 +397,7 @@ export function buildBulkImportSampleRows(): Array<Record<string, string>> {
       Year: "2024 - 2028",
       Mentor: "Dr. Raghunath M - MC10412",
       Gender: "Female",
+      "Scholar Mode": "HOSTELLER",
       Domain: "Full Stack Development",
       Designation: "",
       Mobile: "9876543211",
@@ -400,6 +419,7 @@ export function buildBulkImportSampleRows(): Array<Record<string, string>> {
       Year: "Staff",
       Mentor: "",
       Gender: "Male",
+      "Scholar Mode": "",
       Domain: "UI/UX Design",
       Designation: "Associate Professor",
       Mobile: "9842211005",
@@ -421,6 +441,7 @@ export function buildBulkImportSampleRows(): Array<Record<string, string>> {
       Year: "Staff",
       Mentor: "",
       Gender: "Female",
+      "Scholar Mode": "",
       Domain: "Operations & Review",
       Designation: "Programme Coordinator",
       Mobile: "9842211009",
@@ -442,6 +463,7 @@ export function buildBulkImportSampleRows(): Array<Record<string, string>> {
       Year: "Staff",
       Mentor: "",
       Gender: "Female",
+      "Scholar Mode": "",
       Domain: "Programme Leadership",
       Designation: "Dean - DesignSeries",
       Mobile: "9842200001",
@@ -466,6 +488,7 @@ export const BULK_IMPORT_HEADERS: string[] = [
   "Year",
   "Mentor",
   "Gender",
+  "Scholar Mode",
   "Domain",
   "Designation",
   "Mobile",
@@ -492,6 +515,7 @@ export function buildBulkExportRowForUser(p: {
   year: string;
   mentorName: string;
   gender?: string;
+  scholarMode?: string;
   domain: string;
   designation?: string;
   mobile: string;
@@ -516,6 +540,7 @@ export function buildBulkExportRowForUser(p: {
     p.year || "",
     p.mentorName || "",
     resolvedGender,
+    normalizeScholarMode(p.scholarMode || ""),
     p.domain || "",
     p.designation || "",
     p.mobile || "",

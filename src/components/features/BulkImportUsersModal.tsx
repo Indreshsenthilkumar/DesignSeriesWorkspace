@@ -169,7 +169,7 @@ export function BulkImportUsersModal({
     }
   };
 
-  const validRowCount = parsedRows.filter((r) => r.name && r.rollNo && r.email).length;
+  const validRowCount = parsedRows.filter((r) => (r.name || r.scholarMode || r.gender) && r.rollNo && r.email).length;
 
   return (
     <Modal
@@ -377,6 +377,7 @@ export function BulkImportUsersModal({
                     <th className="py-2 px-2.5">Name</th>
                     <th className="py-2 px-2.5">Roll / ID</th>
                     <th className="py-2 px-2.5">Email</th>
+                    <th className="py-2 px-2.5">Scholar Mode</th>
                     <th className="py-2 px-2.5">Dept / Designation</th>
                     <th className="py-2 px-2.5 text-center">Console</th>
                     <th className="py-2 px-2.5 text-center">Portal</th>
@@ -385,7 +386,7 @@ export function BulkImportUsersModal({
                 </thead>
                 <tbody className="divide-y divide-[var(--line-soft)]">
                   {parsedRows.slice(0, 8).map((row, idx) => {
-                    const isValid = Boolean(row.name && row.rollNo && row.email);
+                    const isValid = Boolean((row.name || row.scholarMode || row.gender) && row.rollNo && row.email);
                     const normalizedRole = normalizeBulkRole(row.role);
                     const consoleCount = PERMISSIONS.filter((p) => Boolean(row[p])).length;
                     const disabledPortalCount = (row.portalNavDisabled || "")
@@ -406,6 +407,9 @@ export function BulkImportUsersModal({
                         </td>
                         <td className="py-2 px-2.5 font-mono whitespace-nowrap">{row.rollNo || "—"}</td>
                         <td className="py-2 px-2.5 text-[var(--text-muted)]">{row.email || "—"}</td>
+                        <td className="py-2 px-2.5 text-[10.5px] font-medium whitespace-nowrap">
+                          {row.scholarMode || "—"}
+                        </td>
                         <td className="py-2 px-2.5 truncate max-w-[140px]">
                           {row.designation || row.department || "—"}
                         </td>
