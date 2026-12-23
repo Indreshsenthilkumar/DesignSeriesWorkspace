@@ -294,7 +294,8 @@ export function LeaveDetailsModal({
 
               {leave.reviewedAt ? (
                 <p className="mt-2 text-[11px] sm:text-xs text-[var(--text-muted)] leading-relaxed break-words">
-                  Approved by: <span className="font-semibold text-[var(--text-strong)]">{leave.reviewer?.name || "Admin / Mentor"}</span> on {formatLeaveDateTime(leave.reviewedAt)}
+                  {leave.status === "REJECTED" ? "Rejected by:" : "Approved by:"}{" "}
+                  <span className="font-semibold text-[var(--text-strong)]">{leave.reviewer?.name || "Admin / Mentor"}</span> on {formatLeaveDateTime(leave.reviewedAt)}
                 </p>
               ) : (
                 <p className="mt-2 text-[11px] sm:text-xs text-[var(--text-muted)]">
@@ -316,29 +317,39 @@ export function LeaveDetailsModal({
               )}
 
               {/* Review Actions for Admin / Mentor */}
-              {canReview && (
+              {canReview && (leave.status === "PENDING" || leave.status === "APPROVED") && (
                 <div className="mt-4 pt-4 border-t border-[var(--line-soft)] space-y-3">
                   <input
                     type="text"
-                    placeholder="Optional review remark (e.g., Approved for competition)..."
+                    placeholder={
+                      leave.status === "APPROVED"
+                        ? "Reason for rejecting this approved leave (optional)..."
+                        : "Optional review remark (e.g., Approved for competition)..."
+                    }
                     value={remark}
                     onChange={(e) => setRemark(e.target.value)}
                     className="w-full rounded-md border border-[var(--line-default)] bg-[var(--surface-raised)] px-3 py-2 text-xs text-[var(--text-strong)] placeholder:text-[var(--text-faint)] focus:outline-none focus:ring-1 focus:ring-[var(--color-brand-blue)]"
                   />
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
-                    <button
-                      disabled={loading}
-                      onClick={() => handleDecision("APPROVED")}
-                      className="flex-1 rounded-md bg-[#107c41] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0e6b37] disabled:opacity-50 transition-colors shadow-sm"
-                    >
-                      {loading ? "Processing..." : "Approve Request"}
-                    </button>
+                    {leave.status === "PENDING" && (
+                      <button
+                        disabled={loading}
+                        onClick={() => handleDecision("APPROVED")}
+                        className="flex-1 rounded-md bg-[#107c41] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0e6b37] disabled:opacity-50 transition-colors shadow-sm"
+                      >
+                        {loading ? "Processing..." : "Approve Request"}
+                      </button>
+                    )}
                     <button
                       disabled={loading}
                       onClick={() => handleDecision("REJECTED")}
                       className="flex-1 rounded-md bg-rose-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50 transition-colors shadow-sm"
                     >
-                      {loading ? "Processing..." : "Reject Request"}
+                      {loading
+                        ? "Processing..."
+                        : leave.status === "APPROVED"
+                        ? "Reject Approved Leave"
+                        : "Reject Request"}
                     </button>
                   </div>
                 </div>

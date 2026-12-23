@@ -1,8 +1,10 @@
+import { after } from "next/server";
 import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { sendUserPush } from "@/lib/push";
 import { calculateDuration, getLeaveFieldGroup, matchesMentor } from "@/lib/leaves";
 import {
   calculateAcademicLeaveBreakdown,
@@ -348,7 +350,10 @@ export const PATCH = handler(async (request: Request) => {
     return fail("Only administrators, super administrators, and student+ admins can approve or reject leave requests.", 403);
   }
 
-  if (leave.status !== "PENDING") {
+  const wasApproved = leave.status === "APPROVED";
+  const canRejectApproved = wasApproved && status === "REJECTED";
+
+  if (leave.status !== "PENDING" && !canRejectApproved) {
     return fail(`This leave request has already been ${leave.status.toLowerCase()}.`, 409);
   }
 
@@ -390,7 +395,7 @@ export const PATCH = handler(async (request: Request) => {
       });
     }
 
-    if (status === "APPROVED" || leave.activityId) {
+    if (status === "APPROVED" || wasApproved || leave.activityId) {
       await tx.user.update({
         where: { id: leave.userId },
         data: { rewardDirty: true },
@@ -402,9 +407,37 @@ export const PATCH = handler(async (request: Request) => {
 
   await audit(user.id, `LEAVE_${status}`, "LeaveRequest", leave.id, {
     status,
+    wasApproved,
     duration: authoritativeDuration,
     reviewerRemark,
   });
+
+  if (status === "REJECTED") {
+    const d = new Date(leave.fromDate);
+    const dateLabel = isNaN(d.getTime())
+      ? leave.fromDate
+      : d.toLocaleDateString("en-IN", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          timeZone: "Asia/Kolkata",
+        });
+    const remarkSuffix = reviewerRemark ? ` Reason: ${reviewerRemark}` : "";
+    const pushTitle = wasApproved ? "Approved Leave Rejected" : "Leave Request Rejected";
+    const pushBody = wasApproved
+      ? `Your approved ${leave.leaveType} (${dateLabel}) was rejected by an admin.${remarkSuffix}`
+      : `Your ${leave.leaveType} request (${dateLabel}) was rejected.${remarkSuffix}`;
+
+    after(async () => {
+      await sendUserPush({
+        userId: leave.userId,
+        title: pushTitle,
+        body: pushBody,
+        tag: `leave-rejected-${leave.id}-${Date.now()}`,
+        url: `/leaves/${leave.id}`,
+      }).catch(() => {});
+    });
+  }
 
   return ok(updated);
 });

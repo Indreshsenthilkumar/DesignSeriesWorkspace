@@ -556,6 +556,8 @@ describe("Announcement-Only Web Push: Strict Module & Security Isolation", () =>
       join(process.cwd(), "src/app/api/admin/rewards/adjust/route.ts"),
       join(process.cwd(), "src/lib/rewards-engine.ts"),
       join(process.cwd(), "src/app/api/support/tickets/[id]/messages/route.ts"),
+      join(process.cwd(), "src/app/api/leaves/route.ts"),
+      join(process.cwd(), "src/app/api/console/activities/leaves/route.ts"),
     ]);
 
     for (const file of [...apiFiles, ...libFiles]) {
