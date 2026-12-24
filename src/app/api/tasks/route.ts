@@ -5,6 +5,7 @@ import { requireApiPermission, requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { TASK_PRIORITY, TASK_STATUS } from "@/lib/constants";
 import { toDayKey } from "@/lib/dates";
+import { sendUserPush } from "@/lib/push";
 import { markUserRewardDirtyOp } from "@/lib/rewards-engine";
 
 const createSchema = z.object({
@@ -73,6 +74,19 @@ export const POST = handler(async (request: Request) => {
     title: data.title,
     assigned: createdTasks.length,
   });
+
+  const uniqueAssignees = Array.from(new Set(assignees));
+  await Promise.allSettled(
+    uniqueAssignees.map((assigneeId) =>
+      sendUserPush({
+        userId: assigneeId,
+        title: "New Task Assigned",
+        body: `${data.title}${data.dueDate ? ` · Due ${data.dueDate}` : ""}`,
+        tag: `task-assigned-${createdTasks[0]?.id ?? "new"}`,
+        url: "/tasks",
+      })
+    )
+  );
 
   return ok({ created: createdTasks.length, ids: createdTasks.map((t) => t.id) }, 201);
 });
@@ -162,6 +176,16 @@ export const PATCH = handler(async (request: Request) => {
       newDueDate: parsed.dueDate,
       actorRole: user.role,
     });
+
+    if (nextAssigneeId && nextAssigneeId !== existing.assigneeId) {
+      await sendUserPush({
+        userId: nextAssigneeId,
+        title: "New Task Assigned",
+        body: `${parsed.title}${parsed.dueDate ? ` · Due ${parsed.dueDate}` : ""}`,
+        tag: `task-assigned-${parsed.id}`,
+        url: "/tasks",
+      });
+    }
 
     return ok({ id: parsed.id, updated: true });
   }

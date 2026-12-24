@@ -206,7 +206,7 @@ export function QuickQrFloatingWidget({
         aria-label="Quick Check-In / Out QR Generator"
         title="Quick Check-In / Out QR"
         className={cn(
-          "fixed left-3.5 z-[70] flex h-11 w-11 items-center justify-center rounded-full bg-[var(--color-brand-blue)] text-white shadow-[0_6px_18px_rgba(26,115,232,0.32)] hover:scale-105 active:scale-95 transition-transform md:hidden cursor-pointer",
+          "mobile-hide-on-type fixed left-3.5 z-[70] flex h-11 w-11 items-center justify-center rounded-full bg-[var(--color-brand-blue)] text-white shadow-[0_6px_18px_rgba(26,115,232,0.32)] hover:scale-105 active:scale-95 transition-all duration-150 md:hidden cursor-pointer",
           hasSupportWidget
             ? "bottom-[calc(env(safe-area-inset-bottom)+126px)]"
             : "bottom-[calc(env(safe-area-inset-bottom)+72px)]"

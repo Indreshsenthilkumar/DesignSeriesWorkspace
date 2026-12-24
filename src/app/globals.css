@@ -461,6 +461,11 @@
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
   }
+  html.mobile-typing .mobile-hide-on-type {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transform: translateY(16px) scale(0.95) !important;
+  }
   a, button, [role="button"], summary, select {
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
