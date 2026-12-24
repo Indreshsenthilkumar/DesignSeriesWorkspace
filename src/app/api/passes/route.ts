@@ -118,8 +118,8 @@ export const PATCH = handler(async (request: Request) => {
     return fail("You do not have permission to update this slot.", 403);
   }
 
-  if (!isStaffManager && (!status || !remark || remark.trim().length < 2)) {
-    return fail("Enter your course completion status note.", 422);
+  if (!isStaffManager && !status) {
+    return fail("Select a completion status.", 422);
   }
 
   if (pass.userId === actor.id && !isStaffManager && !hasSlotEnded(pass.date, pass.toTime)) {

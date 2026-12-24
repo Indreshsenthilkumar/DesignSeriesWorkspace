@@ -219,21 +219,25 @@ export function buildStudentSkillProfile(
   }
 
   const countsByCategory = emptyCategoryCounts();
+  let totalSkills = 0;
   const skills: SkillEntry[] = Array.from(skillMap.values())
     .map((item) => {
-      countsByCategory[item.category]++;
+      const levels = Array.from(item.levelsSet).sort((a, b) =>
+        a.localeCompare(b, undefined, { numeric: true })
+      );
+      const levelCount = Math.max(1, levels.length);
+      countsByCategory[item.category] += levelCount;
+      totalSkills += levelCount;
       return {
         name: item.name,
         category: item.category,
-        levels: Array.from(item.levelsSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+        levels,
         completedCount: item.completedCount,
         latestDate: item.latestDate,
         latestRemark: item.latestRemark,
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
-
-  const totalSkills = skills.length;
   const categoryBreakdown: CategoryBreakdownItem[] = SKILL_CATEGORIES.map((category) => {
     const count = countsByCategory[category];
     const percentage = totalSkills > 0 ? Math.round((count / totalSkills) * 1000) / 10 : 0;
@@ -308,7 +312,47 @@ export function buildProfileFromImportedRecord(
     "Other Skills": imported.otherCount,
   };
 
-  const totalSkills = imported.totalCount;
+  let totalSkills = imported.totalCount;
+
+  // Merge any completed PS Slot bookings into the imported profile so newly completed
+  // slots immediately appear under their specific My Skills category.
+  for (const slotSkill of slotProfile.skills) {
+    const existing = skills.find(
+      (s) => s.name.trim().toLowerCase() === slotSkill.name.trim().toLowerCase()
+    );
+    if (existing) {
+      const seenLevels = new Set(existing.levels.map((l) => l.trim().toLowerCase()));
+      let addedLevels = 0;
+      for (const lvl of slotSkill.levels) {
+        const clean = lvl.trim();
+        if (clean && !seenLevels.has(clean.toLowerCase())) {
+          existing.levels.push(clean);
+          seenLevels.add(clean.toLowerCase());
+          addedLevels += 1;
+        }
+      }
+      if (addedLevels > 0) {
+        countsByCategory[existing.category] = (countsByCategory[existing.category] ?? 0) + addedLevels;
+        totalSkills += addedLevels;
+      }
+      if (slotSkill.latestDate && (!existing.latestDate || slotSkill.latestDate > existing.latestDate)) {
+        existing.latestDate = slotSkill.latestDate;
+      }
+      existing.completedCount = Math.max(existing.completedCount, slotSkill.completedCount);
+      if (slotSkill.latestRemark) {
+        existing.latestRemark = slotSkill.latestRemark;
+      }
+    } else {
+      const addedCount = Math.max(1, slotSkill.levels.length);
+      skills.push({
+        ...slotSkill,
+        levels: [...slotSkill.levels],
+      });
+      countsByCategory[slotSkill.category] = (countsByCategory[slotSkill.category] ?? 0) + addedCount;
+      totalSkills += addedCount;
+    }
+  }
+
   const categoryBreakdown: CategoryBreakdownItem[] = SKILL_CATEGORIES.map((category) => {
     const count = countsByCategory[category];
     const percentage = totalSkills > 0 ? Math.round((count / totalSkills) * 1000) / 10 : 0;
