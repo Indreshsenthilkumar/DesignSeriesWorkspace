@@ -215,21 +215,11 @@ export function GmailMobileSearch({
             "border-[var(--line-default)] bg-[var(--surface-raised)] hover:border-[var(--line-strong)]"
           )}
         >
-          {/* Hamburger Menu Icon */}
-          <button
-            type="button"
-            onClick={onOpenDrawer}
-            aria-label="Open portal navigation"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-inset)] active:scale-95"
-          >
-            <Icon name="menu" className="h-[18px] w-[18px]" />
-          </button>
-
           {/* Central Search Trigger Pill — shows current screen title + search trigger */}
           <button
             type="button"
             onClick={() => setActive(true)}
-            className="flex flex-1 min-w-0 items-center gap-2 text-left select-none"
+            className="flex flex-1 min-w-0 items-center gap-2 pl-2 text-left select-none"
           >
             <Icon name="search" className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
             <span className="truncate text-[13.5px] font-semibold text-[var(--text-strong)]">

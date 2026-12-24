@@ -57,15 +57,11 @@ export function FlipkartMobileNavBar({
   consoleNav = [],
   portalNavDisabled,
   badges = {},
-  onMore,
-  drawerOpen = false,
 }: {
   studentNav?: NavItem[];
   consoleNav?: NavItem[];
   portalNavDisabled?: string | null;
   badges?: NavBadges;
-  onMore: () => void;
-  drawerOpen?: boolean;
 }) {
   const pathname = usePathname();
 
@@ -119,23 +115,22 @@ export function FlipkartMobileNavBar({
     picked.push({
       id: "more",
       label: "More",
+      href: "/more",
+      baseHref: "/more",
       icon: LayoutGrid,
-      isAction: true,
     });
 
     return picked;
   }, [studentNav, consoleNav, portalNavDisabled]);
 
   const activeIndex = useMemo(() => {
-    if (drawerOpen) return tabs.length - 1;
     const matchIdx = tabs.findIndex(
       (t) =>
-        !t.isAction &&
         t.baseHref &&
         (pathname === t.baseHref || pathname.startsWith(`${t.baseHref}/`))
     );
     return matchIdx >= 0 ? matchIdx : tabs.length - 1;
-  }, [pathname, drawerOpen, tabs]);
+  }, [pathname, tabs]);
 
   return (
     <nav
@@ -190,21 +185,6 @@ export function FlipkartMobileNavBar({
               </span>
             </div>
           );
-
-          if (tab.isAction) {
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={onMore}
-                aria-label="Open More Menu"
-                aria-pressed={isActive}
-                className="flex h-full flex-1 flex-col items-center justify-center select-none touch-manipulation active:scale-95 transition-transform focus:outline-none"
-              >
-                {content}
-              </button>
-            );
-          }
 
           return (
             <Link

@@ -683,14 +683,14 @@ export function AdminCheckInConsole({
       {/* Google-style segmented navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
-          className="inline-flex items-center gap-1 rounded-full border p-1"
+          className="inline-flex max-w-full items-center gap-1 overflow-x-auto scrollbar-none rounded-full border p-1"
           style={{ borderColor: "var(--line-default)", background: "var(--surface-raised)" }}
         >
           <button
             type="button"
             onClick={() => setTab("qr")}
             className={cn(
-              "inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-[13px] font-semibold transition-colors cursor-pointer",
+              "inline-flex shrink-0 whitespace-nowrap items-center gap-2 rounded-full px-4 py-1.5 text-[13px] font-semibold transition-colors cursor-pointer",
               tab === "qr"
                 ? "bg-[#1a73e8] text-white shadow-xs"
                 : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
@@ -706,7 +706,7 @@ export function AdminCheckInConsole({
               setTab("roster");
             }}
             className={cn(
-              "inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-[13px] font-semibold transition-colors cursor-pointer",
+              "inline-flex shrink-0 whitespace-nowrap items-center gap-2 rounded-full px-4 py-1.5 text-[13px] font-semibold transition-colors cursor-pointer",
               tab === "roster"
                 ? "bg-[#1a73e8] text-white shadow-xs"
                 : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
@@ -730,7 +730,7 @@ export function AdminCheckInConsole({
               }
             }}
             className={cn(
-              "inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-[13px] font-semibold transition-colors cursor-pointer",
+              "inline-flex shrink-0 whitespace-nowrap items-center gap-2 rounded-full px-4 py-1.5 text-[13px] font-semibold transition-colors cursor-pointer",
               tab === "monthly"
                 ? "bg-[#1a73e8] text-white shadow-xs"
                 : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
@@ -762,19 +762,19 @@ export function AdminCheckInConsole({
                 <Badge tone="blue">20s OTP</Badge>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => setQrMode("CHECK_IN")}
                   className={cn(
-                    "flex items-center justify-between rounded-xl border px-4 py-3 text-left transition-all cursor-pointer",
+                    "flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-left transition-all cursor-pointer",
                     qrMode === "CHECK_IN"
                       ? "border-[#1a73e8] bg-[#e8f0fe] text-[#1a73e8]"
                       : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-strong)] hover:bg-[var(--surface-sunken)]"
                   )}
                 >
-                  <span className="text-[13.5px] font-semibold">Check-In</span>
-                  <Badge tone={sessions.some((s) => s.type === "CHECK_IN" && s.isActive) ? "blue" : "slate"}>
+                  <span className="text-[13.5px] font-semibold truncate">Check-In</span>
+                  <Badge tone={sessions.some((s) => s.type === "CHECK_IN" && s.isActive) ? "blue" : "slate"} className="shrink-0">
                     {sessions.some((s) => s.type === "CHECK_IN" && s.isActive) ? "Live" : "Idle"}
                   </Badge>
                 </button>
@@ -783,26 +783,27 @@ export function AdminCheckInConsole({
                   type="button"
                   onClick={() => setQrMode("CHECK_OUT")}
                   className={cn(
-                    "flex items-center justify-between rounded-xl border px-4 py-3 text-left transition-all cursor-pointer",
+                    "flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-left transition-all cursor-pointer",
                     qrMode === "CHECK_OUT"
                       ? "border-[#137333] bg-[#e6f4ea] text-[#137333]"
                       : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-strong)] hover:bg-[var(--surface-sunken)]"
                   )}
                 >
-                  <span className="text-[13.5px] font-semibold">Check-Out</span>
-                  <Badge tone={sessions.some((s) => s.type === "CHECK_OUT" && s.isActive) ? "green" : "slate"}>
+                  <span className="text-[13.5px] font-semibold truncate">Check-Out</span>
+                  <Badge tone={sessions.some((s) => s.type === "CHECK_OUT" && s.isActive) ? "green" : "slate"} className="shrink-0">
                     {sessions.some((s) => s.type === "CHECK_OUT" && s.isActive) ? "Live" : "Idle"}
                   </Badge>
                 </button>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-1">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 pt-1">
               <Button
                 variant="primary"
                 icon="qr"
                 loading={qrBusy}
                 onClick={() => void handleGenerateQr(qrMode)}
+                className="w-full sm:w-auto justify-center"
               >
                 {activeSession
                   ? `New ${qrMode === "CHECK_IN" ? "Check-In" : "Check-Out"} QR`

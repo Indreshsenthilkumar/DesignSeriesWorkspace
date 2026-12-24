@@ -269,6 +269,7 @@ export function personProfileHref(person: { id: string; rollNo?: string | null }
 
 /** Human title for the current route, used by the top bar and <title>. */
 export function titleFor(pathname: string): string {
+  if (pathname === "/more" || pathname.startsWith("/more/")) return "More";
   const all = [...STUDENT_NAV, ...CONSOLE_NAV];
   const matches = all
     .filter((item) => isActive(pathname, item.href))
