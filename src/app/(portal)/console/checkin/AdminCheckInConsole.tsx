@@ -17,7 +17,6 @@ import { useToast } from "@/components/ui/Toast";
 import { formatDurationMinutes, formatIstTime, formatSixDigitCode } from "@/lib/checkin";
 import { formatRewardPercent } from "@/lib/constants";
 import { formatDay } from "@/lib/dates";
-import { rotatingCodeAt, rotationWindow, secondsUntilNextRotation } from "@/lib/qr-rotation";
 import { useActionFeedback } from "@/lib/useActionFeedback";
 import { cn, shortYear } from "@/lib/utils";
 import {
@@ -151,14 +150,12 @@ export function AdminCheckInConsole({
     CHECK_OUT: false,
   });
   const [sessions, setSessions] = useState<AdminQrSession[]>(initialSessions);
-  const [autoRotateSec, setAutoRotateSec] = useState<number>(0);
+  const [qrExpiresAtMs, setQrExpiresAtMs] = useState<number>(0);
   const [qrSvgUrl, setQrSvgUrl] = useState<string>("");
   const [kioskOpen, setKioskOpen] = useState(false);
   const [qrBusy, setQrBusy] = useState(false);
   const feedback = useActionFeedback(1800);
   const [countdown, setCountdown] = useState<number>(0);
-  // Live code for auto-rotating sessions, computed locally (no API call per rotation).
-  const [liveCode, setLiveCode] = useState<{ sessionId: string; code: string } | null>(null);
   // Correct for a kiosk whose clock is off; ignore small offsets that are just render latency.
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   useEffect(() => {
@@ -277,35 +274,40 @@ export function AdminCheckInConsole({
     return active ?? null;
   }, [sessions, qrMode, createdInTab]);
 
-  // Deactivate any QR generated in this tab if the admin closes or leaves the tab
+  // Deactivate any QR generated in this tab if the admin closes or leaves the tab/card
+  const deactivateActiveQrSessions = useCallback(() => {
+    const toClose = sessions.filter((s) => s.isActive && createdInTab[s.type]);
+    if (toClose.length === 0) return;
+    for (const s of toClose) {
+      try {
+        void fetch("/api/console/checkin/qr", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: s.id, action: "TOGGLE_ACTIVE", isActive: false }),
+          keepalive: true,
+        });
+      } catch {
+        // ignore
+      }
+    }
+    setSessions((prev) =>
+      prev.map((s) => (createdInTab[s.type] ? { ...s, isActive: false } : s))
+    );
+    setCreatedInTab({ CHECK_IN: false, CHECK_OUT: false });
+    setQrExpiresAtMs(0);
+    setCountdown(0);
+    setKioskOpen(false);
+  }, [sessions, createdInTab]);
+
   useEffect(() => {
     const handleTabClose = () => {
-      const toClose = sessions.filter((s) => s.isActive && createdInTab[s.type]);
-      for (const s of toClose) {
-        try {
-          void fetch("/api/console/checkin/qr", {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ id: s.id, isActive: false }),
-            keepalive: true,
-          });
-        } catch {
-          // ignore
-        }
-      }
+      deactivateActiveQrSessions();
     };
     window.addEventListener("pagehide", handleTabClose);
     return () => window.removeEventListener("pagehide", handleTabClose);
-  }, [sessions, createdInTab]);
+  }, [deactivateActiveQrSessions]);
 
-  const isRotating = Boolean(activeSession?.autoRotateSec && activeSession.rotatingSecret);
-  const displayCode = !activeSession
-    ? ""
-    : isRotating
-      ? liveCode?.sessionId === activeSession.id
-        ? liveCode.code
-        : ""
-      : activeSession.token;
+  const displayCode = activeSession && countdown > 0 ? activeSession.token : "";
 
   const qrPayloadUrl = useMemo(() => {
     if (!activeSession || !displayCode) return "";
@@ -369,7 +371,7 @@ export function AdminCheckInConsole({
         body: JSON.stringify({
           type,
           date: today,
-          autoRotateSec: activeSession?.autoRotateSec ?? autoRotateSec,
+          autoRotateSec: 0,
         }),
       });
       const json = await res.json();
@@ -384,11 +386,11 @@ export function AdminCheckInConsole({
       ]);
       setCreatedInTab((prev) => ({ ...prev, [type]: true }));
       setQrMode(type);
+      setQrExpiresAtMs(Date.now() + 20_000);
+      setCountdown(20);
       toast.success(
-        type === "CHECK_IN" ? "Dynamic Check-In QR Ready" : "Dynamic Check-Out QR Ready",
-        next.autoRotateSec > 0
-          ? `Code rotates every ${next.autoRotateSec}s`
-          : `Live code: ${formatSixDigitCode(next.token)}`
+        type === "CHECK_IN" ? "20s Check-In OTP Ready" : "20s Check-Out OTP Ready",
+        `Live code: ${formatSixDigitCode(next.token)} (valid for 20s)`
       );
     } catch {
       toast.error("Network error");
@@ -413,11 +415,10 @@ export function AdminCheckInConsole({
         }
         const next = mapApiSession(json.data.session);
         setSessions((prev) => prev.map((s) => (s.id === next.id ? next : s)));
+        setQrExpiresAtMs(Date.now() + 20_000);
+        setCountdown(20);
         if (!silent) {
-          toast.success(
-            "6-digit code refreshed",
-            next.autoRotateSec > 0 ? "Previous codes are no longer valid" : formatSixDigitCode(next.token)
-          );
+          toast.success("New 20s code generated", formatSixDigitCode(next.token));
         }
       } catch {
         if (!silent) toast.error("Network error");
@@ -463,66 +464,23 @@ export function AdminCheckInConsole({
     }
   };
 
-  const handleChangeAutoRotate = async (sec: number) => {
-    setAutoRotateSec(sec);
-    if (!activeSession) return;
-    try {
-      const res = await fetch("/api/console/checkin/qr", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: activeSession.id,
-          action: "SET_AUTO_ROTATE",
-          autoRotateSec: sec,
-        }),
-      });
-      const json = await res.json();
-      if (json.ok) {
-        const next = mapApiSession(json.data.session);
-        setSessions((prev) => prev.map((s) => (s.id === next.id ? next : s)));
-        toast.success(
-          sec === 0 ? "Auto-rotate turned off" : `Auto-rotate set to every ${sec}s`
-        );
-      }
-    } catch {
-      /* ignore */
-    }
-  };
-
-  // Auto-rotating codes are derived locally from the session secret every window.
-  // This replaces the old timer that PATCHed the API on every rotation.
-  const rotatingSessionId = activeSession?.id;
-  const rotatingSecret = activeSession?.rotatingSecret ?? null;
-  const rotatingPeriod = activeSession?.autoRotateSec ?? 0;
+  // Strict 20-second countdown; when it reaches 0, deactivate on server and hide card.
   useEffect(() => {
-    if (!rotatingSessionId || !rotatingSecret || rotatingPeriod <= 0) {
+    if (!activeSession || !activeSession.isActive || qrExpiresAtMs <= 0) {
       setCountdown(0);
       return;
     }
-    let cancelled = false;
-    let lastWindow: number | null = null;
     const tick = () => {
-      const nowMs = Date.now() + clockOffsetMs;
-      setCountdown(secondsUntilNextRotation(rotatingPeriod, nowMs));
-      const w = rotationWindow(rotatingPeriod, nowMs);
-      if (w === lastWindow) return;
-      lastWindow = w;
-      rotatingCodeAt(rotatingSecret, rotatingPeriod, nowMs)
-        .then((code) => {
-          if (!cancelled) setLiveCode({ sessionId: rotatingSessionId, code });
-        })
-        .catch(() => {
-          // crypto.subtle needs HTTPS (or localhost); without it the code cannot be derived.
-          if (!cancelled) setLiveCode(null);
-        });
+      const secs = Math.max(0, Math.ceil((qrExpiresAtMs - Date.now()) / 1000));
+      setCountdown(secs);
+      if (secs <= 0) {
+        deactivateActiveQrSessions();
+      }
     };
     tick();
-    const id = window.setInterval(tick, 1000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, [rotatingSessionId, rotatingSecret, rotatingPeriod, clockOffsetMs]);
+    const id = window.setInterval(tick, 500);
+    return () => window.clearInterval(id);
+  }, [activeSession, qrExpiresAtMs, deactivateActiveQrSessions]);
 
   const fetchRoster = async (targetDate: string) => {
     setLoadingRoster(true);
@@ -743,7 +701,10 @@ export function AdminCheckInConsole({
           </button>
           <button
             type="button"
-            onClick={() => setTab("roster")}
+            onClick={() => {
+              deactivateActiveQrSessions();
+              setTab("roster");
+            }}
             className={cn(
               "inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-[13px] font-semibold transition-colors cursor-pointer",
               tab === "roster"
@@ -762,6 +723,7 @@ export function AdminCheckInConsole({
           <button
             type="button"
             onClick={() => {
+              deactivateActiveQrSessions();
               setTab("monthly");
               if (monthlyStudents.length === 0 && !loadingMonthly) {
                 void fetchMonthly(monthlyMonth);
@@ -846,23 +808,15 @@ export function AdminCheckInConsole({
               </div>
             </div>
 
-            <Field
-              label="2. Dynamic Auto-Rotate Interval"
-              htmlFor="qr-rotate"
-              help="Choose how often the 6-digit numeric QR rotates to prevent screenshot sharing."
-            >
-              <Select
-                id="qr-rotate"
-                value={String(activeSession?.autoRotateSec ?? autoRotateSec)}
-                onChange={(e) => void handleChangeAutoRotate(Number(e.target.value))}
-              >
-                <option value="0">Manual refresh only</option>
-                <option value="10">Every 10 seconds</option>
-                <option value="30">Every 30 seconds</option>
-                <option value="60">Every 60 seconds</option>
-                <option value="120">Every 2 minutes</option>
-              </Select>
-            </Field>
+            <div className="rounded-xl border border-[var(--line-default)] bg-[var(--surface-sunken)] p-3.5 text-xs text-[var(--text-muted)] space-y-1">
+              <div className="font-semibold text-[var(--text-strong)]">
+                2. Strict 20-Second OTP Security
+              </div>
+              <p>
+                Every generated Check-In / Check-Out OTP &amp; QR is valid for{" "}
+                <strong className="text-[var(--text-strong)]">20 seconds only</strong> (no static codes) and becomes invalid immediately if you close or leave this card.
+              </p>
+            </div>
 
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <Button
@@ -914,7 +868,7 @@ export function AdminCheckInConsole({
                   </Badge>
                   {countdown > 0 ? (
                     <Badge tone="amber" icon="clock">
-                      Next code in {countdown}s
+                      Expires in {countdown}s
                     </Badge>
                   ) : null}
                 </div>

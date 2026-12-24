@@ -199,11 +199,13 @@ export function AdminActivitiesConsole() {
 
   // QR Modal
   const [qrModal, setQrModal] = useState<{
+    activityId: string;
     kind: "START" | "END";
     code: string;
     dataUrl: string;
     expiresAt: string;
   } | null>(null);
+  const [otpNowMs, setOtpNowMs] = useState<number>(() => Date.now());
 
   // Manual Edit Modal
   const [editRow, setEditRow] = useState<ParticipantRow | null>(null);
@@ -237,7 +239,15 @@ export function AdminActivitiesConsole() {
   const [endOtpGraceMinutes, setEndOtpGraceMinutes] = useState(15);
   const [allowLateStart, setAllowLateStart] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [otpValidity, setOtpValidity] = useState(30);
+
+  // Live 1s countdown tick while viewing Detail OTPs or QR Modal
+  const hasLiveOtpOpen = Boolean(qrModal) || (view === "detail" && Boolean(detail?.activity.otps.some((o) => o.isActive)));
+  useEffect(() => {
+    if (!hasLiveOtpOpen) return;
+    setOtpNowMs(Date.now());
+    const timer = window.setInterval(() => setOtpNowMs(Date.now()), 500);
+    return () => window.clearInterval(timer);
+  }, [hasLiveOtpOpen]);
 
   const loadActivities = useCallback(async () => {
     setLoading(true);
@@ -515,7 +525,7 @@ export function AdminActivitiesConsole() {
       const res = await fetch(`/api/console/activities/${activityId}/otp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind, action, validityMinutes: otpValidity }),
+        body: JSON.stringify({ kind, action }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "OTP action failed");
@@ -550,25 +560,60 @@ export function AdminActivitiesConsole() {
       margin: 2,
       color: { dark: "#202124", light: "#ffffff" },
     });
-    setQrModal({ kind, code, dataUrl, expiresAt });
+    setOtpNowMs(Date.now());
+    setQrModal({ activityId, kind, code, dataUrl, expiresAt });
   };
+
+  const expireActivityOtpSilently = useCallback((activityId: string, kind: "START" | "END") => {
+    try {
+      void fetch(`/api/console/activities/${activityId}/otp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, action: "EXPIRE" }),
+        keepalive: true,
+      });
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const closeQrModal = () => {
+    if (qrModal) {
+      expireActivityOtpSilently(qrModal.activityId, qrModal.kind);
+      if (selectedActivityId === qrModal.activityId) {
+        void loadDetail(qrModal.activityId);
+      }
+      void loadActivities();
+    }
+    setQrModal(null);
+  };
+
+  useEffect(() => {
+    const onPageHide = () => {
+      if (qrModal) {
+        expireActivityOtpSilently(qrModal.activityId, qrModal.kind);
+      }
+      if (view === "detail" && detail) {
+        for (const o of detail.activity.otps) {
+          if (o.isActive) {
+            expireActivityOtpSilently(detail.activity.id, o.kind as "START" | "END");
+          }
+        }
+      }
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
+  }, [qrModal, view, detail, expireActivityOtpSilently]);
 
   const handleQuickOtpFromHistory = async (
     act: ActivitySummaryRow,
     kind: "START" | "END"
   ) => {
-    const existing = act.activeOtps?.find(
-      (o) => o.kind === kind && new Date(o.expiresAt) > new Date()
-    );
-    if (existing) {
-      await openQrForOtp(act.id, kind, existing.codeDisplay, existing.expiresAt);
-      return;
-    }
     try {
       const res = await fetch(`/api/console/activities/${act.id}/otp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind, action: "GENERATE", validityMinutes: otpValidity }),
+        body: JSON.stringify({ kind, action: "GENERATE" }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Failed to generate OTP");
@@ -761,8 +806,16 @@ export function AdminActivitiesConsole() {
               size="sm"
               variant="secondary"
               onClick={() => {
+                if (view === "detail" && detail) {
+                  for (const o of detail.activity.otps) {
+                    if (o.isActive) {
+                      expireActivityOtpSilently(detail.activity.id, o.kind as "START" | "END");
+                    }
+                  }
+                }
                 resetForm();
                 setView("history");
+                void loadActivities();
               }}
             >
               ← Back to Activity History
@@ -1580,40 +1633,35 @@ export function AdminActivitiesConsole() {
                       (o) =>
                         o.kind === kind &&
                         o.isActive &&
-                        new Date(o.expiresAt) > new Date()
+                        new Date(o.expiresAt).getTime() > otpNowMs
                     );
+                    const secsLeft = activeOtp
+                      ? Math.max(
+                          0,
+                          Math.ceil(
+                            (new Date(activeOtp.expiresAt).getTime() - otpNowMs) / 1000
+                          )
+                        )
+                      : 0;
                     return (
                       <Card key={kind}>
                         <CardHeader
                           title={`${kind === "START" ? "Start" : "End"} Activity OTP & QR`}
-                          subtitle={`Independent ${kind.toLowerCase()} verification for this activity only.`}
+                          subtitle="Valid for 20s only · Invalidated when card closes."
                         />
                         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dadce0] bg-[#f8f9fa] p-4">
                           <div>
-                            <div className="text-xs text-[#5f6368]">Active OTP</div>
+                            <div className="text-xs text-[#5f6368]">Active OTP (20s)</div>
                             <div className="mt-1 font-mono text-2xl font-bold tracking-widest text-[#1a73e8]">
-                              {activeOtp ? activeOtp.codeDisplay : "------"}
+                              {activeOtp && secsLeft > 0 ? activeOtp.codeDisplay : "------"}
                             </div>
                             <div className="mt-1 text-xs text-[#5f6368]">
-                              {activeOtp
-                                ? `Expires ${new Date(activeOtp.expiresAt).toLocaleTimeString(
-                                    "en-IN",
-                                    { hour: "2-digit", minute: "2-digit" }
-                                  )}`
-                                : "Not generated"}
+                              {activeOtp && secsLeft > 0
+                                ? `Expires in ${secsLeft}s`
+                                : "Expired / Not generated"}
                             </div>
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
-                            <Select
-                              className="w-24"
-                              value={String(otpValidity)}
-                              onChange={(e) => setOtpValidity(Number(e.target.value))}
-                            >
-                              <option value="30">30m</option>
-                              <option value="60">60m</option>
-                              <option value="90">90m</option>
-                              <option value="120">2h</option>
-                            </Select>
                             <Button
                               size="sm"
                               variant="primary"
@@ -1625,7 +1673,7 @@ export function AdminActivitiesConsole() {
                                 handleOtpAction(detail.activity.id, kind, "GENERATE")
                               }
                             >
-                              {activeOtp ? "Regenerate" : "Create OTP"}
+                              {activeOtp && secsLeft > 0 ? "Regenerate (20s)" : "Create 20s OTP"}
                             </Button>
                             {activeOtp && (
                               <>
@@ -1848,35 +1896,70 @@ export function AdminActivitiesConsole() {
       {/* QR Display Modal */}
       <Modal
         open={Boolean(qrModal)}
-        onClose={() => setQrModal(null)}
+        onClose={closeQrModal}
         title={
           qrModal
-            ? `Activity ${qrModal.kind === "START" ? "Start" : "End"} QR Code`
+            ? `Activity ${qrModal.kind === "START" ? "Start" : "End"} QR Code (20s)`
             : "Activity QR"
         }
       >
-        {qrModal && (
-          <div className="flex flex-col items-center gap-4 py-2 text-center">
-            <img
-              src={qrModal.dataUrl}
-              alt={`Activity ${qrModal.kind} QR`}
-              className="h-64 w-64 rounded-xl border border-[#dadce0] bg-white p-2"
-            />
-            <div>
-              <div className="text-xs text-[#5f6368]">6-Digit OTP</div>
-              <div className="font-mono text-2xl font-bold tracking-widest text-[#1a73e8]">
-                {qrModal.code}
+        {qrModal && (() => {
+          const secsLeft = Math.max(
+            0,
+            Math.ceil((new Date(qrModal.expiresAt).getTime() - otpNowMs) / 1000)
+          );
+          const isExpired = secsLeft <= 0;
+          return (
+            <div className="flex flex-col items-center gap-4 py-2 text-center">
+              <img
+                src={qrModal.dataUrl}
+                alt={`Activity ${qrModal.kind} QR`}
+                className={`h-64 w-64 rounded-xl border border-[#dadce0] bg-white p-2 transition-opacity ${
+                  isExpired ? "opacity-25 grayscale" : ""
+                }`}
+              />
+              <div>
+                <div className="text-xs text-[#5f6368]">6-Digit OTP</div>
+                <div className="font-mono text-2xl font-bold tracking-widest text-[#1a73e8]">
+                  {isExpired ? "EXPIRED" : qrModal.code}
+                </div>
+                <div className={`mt-1 text-xs font-medium ${isExpired ? "text-rose-600" : "text-amber-600"}`}>
+                  {isExpired
+                    ? "20-second window expired · Generate a new OTP"
+                    : `Expires in ${secsLeft}s · Closing this card invalidates OTP`}
+                </div>
               </div>
-              <div className="mt-1 text-xs text-[#5f6368]">
-                Valid until{" "}
-                {new Date(qrModal.expiresAt).toLocaleTimeString("en-IN", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={async () => {
+                    const res = await fetch(`/api/console/activities/${qrModal.activityId}/otp`, {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ kind: qrModal.kind, action: "GENERATE" }),
+                    });
+                    const json = await res.json();
+                    if (res.ok) {
+                      const payload = json.data ?? json;
+                      await openQrForOtp(
+                        qrModal.activityId,
+                        qrModal.kind,
+                        payload.otp.codeDisplay,
+                        payload.otp.expiresAt
+                      );
+                    }
+                  }}
+                >
+                  Generate New 20s OTP
+                </Button>
+                <Button size="sm" variant="secondary" onClick={closeQrModal}>
+                  Close &amp; Invalidate
+                </Button>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
 
       {/* Manual Edit Modal */}
