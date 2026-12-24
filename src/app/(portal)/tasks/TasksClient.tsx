@@ -618,12 +618,12 @@ function Segment<T extends string>({
   options: Array<{ key: T; label: string }>;
 }) {
   return (
-    <div className="flex items-center gap-1 rounded-[10px] border p-0.5" style={{ borderColor: "var(--line-default)" }}>
+    <div className="flex max-w-full items-center gap-1 overflow-x-auto scrollbar-none rounded-[10px] border p-0.5" style={{ borderColor: "var(--line-default)" }}>
       {options.map((option) => (
         <button
           key={option.key}
           onClick={() => onChange(option.key)}
-          className="h-8 rounded-[8px] px-3 text-[12.5px] font-semibold transition-colors"
+          className="h-8 shrink-0 whitespace-nowrap rounded-[8px] px-3 text-[12.5px] font-semibold transition-colors"
           style={{
             background: value === option.key ? "var(--accent-soft)" : "transparent",
             color: value === option.key ? "var(--accent)" : "var(--text-muted)",

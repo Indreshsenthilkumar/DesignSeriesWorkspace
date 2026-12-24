@@ -435,7 +435,7 @@ export function PeopleClient({
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Search people"
           />
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-1 min-w-0 w-full">
+          <div className="flex flex-wrap items-center gap-1.5 py-1 min-w-0 w-full">
             <select
               value={role}
               onChange={(e) => setRole(e.target.value)}

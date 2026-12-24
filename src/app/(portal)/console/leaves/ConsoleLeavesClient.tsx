@@ -192,12 +192,12 @@ export function ConsoleLeavesClient({
       {/* Top Filter & Search Bar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         {/* Filter Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto rounded-lg bg-[var(--surface-sunken)] p-1 border border-[var(--line-soft)]">
+        <div className="flex max-w-full items-center gap-1.5 overflow-x-auto scrollbar-none rounded-lg bg-[var(--surface-sunken)] p-1 border border-[var(--line-soft)]">
           {tabs.map((tab) => (
             <button
               key={tab.id}
               onClick={() => setFilter(tab.id)}
-              className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-all ${
+              className={`shrink-0 whitespace-nowrap rounded-md px-3.5 py-1.5 text-xs font-semibold transition-all ${
                 filter === tab.id
                   ? "bg-[var(--surface-raised)] text-[var(--text-strong)] shadow-sm"
                   : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
