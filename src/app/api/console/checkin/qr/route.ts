@@ -64,7 +64,8 @@ export const POST = handler(async (request: Request) => {
       token,
       label: "",
       isActive: true,
-      autoRotateSec: data.autoRotateSec,
+      autoRotateSec: 0,
+      rotatedAt: new Date(),
       createdById: admin.id,
     },
     include: {
@@ -101,9 +102,10 @@ export const PATCH = handler(async (request: Request) => {
     const updated = await prisma.checkInQrSession.update({
       where: { id: existing.id },
       data: {
-        previousToken: existing.token,
+        previousToken: null,
         token: newToken,
         rotatedAt: new Date(),
+        autoRotateSec: 0,
         isActive: true,
       },
       include: { createdBy: { select: { id: true, name: true } } },
@@ -122,9 +124,13 @@ export const PATCH = handler(async (request: Request) => {
     }
     const updated = await prisma.checkInQrSession.update({
       where: { id: existing.id },
-      data: { isActive: nextActive },
+      data: {
+        isActive: nextActive,
+        ...(nextActive ? { rotatedAt: new Date(), autoRotateSec: 0 } : {}),
+      },
       include: { createdBy: { select: { id: true, name: true } } },
     });
+    revalidateTag("checkin-qr", { expire: 0 });
     await audit(admin.id, "CHECKIN_QR_TOGGLE", "CheckInQrSession", existing.id, {
       isActive: nextActive,
     });

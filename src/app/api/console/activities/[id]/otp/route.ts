@@ -11,10 +11,11 @@ import {
 import { requireApiPermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
+const STRICT_ACTIVITY_OTP_TTL_MS = 20_000;
+
 const otpActionSchema = z.object({
   kind: z.enum(["START", "END"]),
   action: z.enum(["GENERATE", "EXPIRE"]).default("GENERATE"),
-  validityMinutes: z.number().int().min(30).max(360).optional().default(30),
 });
 
 export const POST = handler(
@@ -36,7 +37,7 @@ export const POST = handler(
       );
     }
 
-    const { kind, action, validityMinutes } = parsed.data;
+    const { kind, action } = parsed.data;
     const now = new Date();
 
     if (action === "EXPIRE") {
@@ -77,7 +78,7 @@ export const POST = handler(
 
     const code = generateActivityOtpCode();
     const codeHash = hashActivityOtp(code);
-    const expiresAt = new Date(now.getTime() + validityMinutes * 60000);
+    const expiresAt = new Date(now.getTime() + STRICT_ACTIVITY_OTP_TTL_MS);
 
     const created = await prisma.$transaction(async (tx) => {
       await tx.activityOtp.updateMany({
@@ -110,7 +111,7 @@ export const POST = handler(
     await audit(actor.id, "ACTIVITY_OTP_GENERATED", "Activity", id, {
       kind,
       otpId: created.id,
-      validityMinutes,
+      validitySeconds: 20,
       expiresAt: created.expiresAt.toISOString(),
     });
     revalidateTag("activity-otps", { expire: 0 });

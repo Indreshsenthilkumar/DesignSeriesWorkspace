@@ -1,4 +1,3 @@
-import { unstable_cache } from "next/cache";
 import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
@@ -100,11 +99,6 @@ function loadActiveQrSessions(today: string): Promise<ActiveQrSession[]> {
   });
 }
 
-const getCachedActiveQrSessions = unstable_cache(loadActiveQrSessions, ["active-checkin-qr-v2"], {
-  revalidate: 5,
-  tags: ["checkin-qr"],
-});
-
 export const GET = handler(async () => {
   const user = await requireApiUser();
   if (!isPortalModuleEnabled(user.portalNavDisabled, "/checkin")) {
@@ -193,9 +187,12 @@ export const POST = handler(async (request: Request) => {
 
   const today = toDayKey();
 
-  const qrSession =
-    (await findQrSessionForScan(await getCachedActiveQrSessions(today), token, today, now.getTime())) ??
-    (await findQrSessionForScan(await loadActiveQrSessions(today), token, today, now.getTime()));
+  const qrSession = await findQrSessionForScan(
+    await loadActiveQrSessions(today),
+    token,
+    today,
+    now.getTime()
+  );
 
   if (!qrSession) {
     return fail(
