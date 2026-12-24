@@ -65,7 +65,7 @@ export function StatTile({
     <>
       <span
         aria-hidden
-        className="absolute inset-y-0 left-0 w-[3.5px] sm:w-[4.5px] rounded-l-[18px] sm:rounded-l-[20px]"
+        className="hidden sm:block absolute inset-y-0 left-0 w-[4.5px] rounded-l-[20px]"
         style={{ background: "var(--tone)" }}
       />
 
@@ -137,8 +137,8 @@ export function StatTile({
   );
 
   const classes = cn(
-    "surface group relative block rounded-[18px] sm:rounded-[20px] border border-[var(--line-default)]",
-    "p-3 sm:p-5 pl-3.5 sm:pl-5.5",
+    "surface group relative block rounded-[20px] border border-[var(--line-default)]",
+    "p-3.5 sm:p-5 sm:pl-5.5",
     "w-full min-w-0 max-w-full snap-start",
     "overflow-hidden transition-all duration-200 shadow-card hover:shadow-raised hover:-translate-y-0.5",
     href && "cursor-pointer",

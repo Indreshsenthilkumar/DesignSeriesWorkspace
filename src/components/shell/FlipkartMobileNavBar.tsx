@@ -133,72 +133,64 @@ export function FlipkartMobileNavBar({
   }, [pathname, tabs]);
 
   return (
-    <nav
-      aria-label="Mobile Bottom Navigation"
-      className="fixed bottom-0 left-0 right-0 z-40 w-full md:hidden pointer-events-auto bg-[var(--surface-raised)] border-t border-[var(--line-default)] shadow-[0_-2px_12px_rgba(0,0,0,0.06)] pb-[env(safe-area-inset-bottom)]"
-    >
-      <div className="relative flex h-[58px] w-full items-center justify-around px-1.5">
-        {tabs.map((tab, idx) => {
-          const isActive = activeIndex === idx;
-          const IconComponent = tab.icon;
-          const badgeCount = tab.baseHref ? badges[tab.baseHref] : undefined;
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3.5 pb-[max(10px,env(safe-area-inset-bottom))] md:hidden">
+      <nav
+        aria-label="Mobile Bottom Navigation"
+        className="pointer-events-auto mx-auto max-w-md rounded-full border border-[var(--line-default)] bg-[var(--surface-raised)]/95 px-2 py-1.5 shadow-[0_10px_32px_rgba(15,23,42,0.12)] backdrop-blur-xl"
+      >
+        <div className="relative flex h-[52px] w-full items-center justify-around">
+          {tabs.map((tab, idx) => {
+            const isActive = activeIndex === idx;
+            const IconComponent = tab.icon;
+            const badgeCount = tab.baseHref ? badges[tab.baseHref] : undefined;
 
-          const content = (
-            <div className="relative flex flex-col items-center justify-center gap-1 py-1 w-full">
-              {/* Active Indicator Bar — shown ONLY on the active section */}
-              {isActive ? (
-                <span
-                  aria-hidden="true"
-                  className="absolute -top-1.5 h-[3px] w-8 rounded-b-full bg-[var(--color-brand-blue)]"
-                />
-              ) : null}
-
-              {/* Icon — blue ONLY when user is in that section */}
-              <div className="relative flex items-center justify-center">
-                <IconComponent
-                  className={`h-[20px] w-[20px] transition-transform duration-150 ${
-                    isActive ? "scale-105" : "scale-100"
+            const content = (
+              <div className="relative flex flex-col items-center justify-center gap-0.5 w-full">
+                <div
+                  className={`relative flex items-center justify-center transition-all duration-200 ${
+                    isActive
+                      ? "h-10 w-10 rounded-full bg-[var(--color-brand-blue)] text-white shadow-[0_4px_14px_rgba(26,115,232,0.36)] scale-105"
+                      : "h-7 w-7 text-[var(--text-muted)]"
                   }`}
-                  style={{
-                    color: isActive ? "var(--color-brand-blue)" : "var(--text-muted)",
-                    strokeWidth: isActive ? 2.3 : 1.8,
-                  }}
-                />
-
-                {!isActive && badgeCount && badgeCount > 0 ? (
-                  <span
-                    aria-label={`${badgeCount} unread`}
-                    className="absolute -right-1.5 -top-1 flex h-[7px] w-[7px] rounded-full bg-[var(--color-brand-red)]"
+                >
+                  <IconComponent
+                    className="h-[19px] w-[19px]"
+                    style={{
+                      strokeWidth: isActive ? 2.2 : 1.85,
+                    }}
                   />
+
+                  {!isActive && badgeCount && badgeCount > 0 ? (
+                    <span
+                      aria-label={`${badgeCount} unread`}
+                      className="absolute -right-0.5 -top-0.5 flex h-[7px] w-[7px] rounded-full bg-[var(--color-brand-red)] ring-2 ring-[var(--surface-raised)]"
+                    />
+                  ) : null}
+                </div>
+
+                {!isActive ? (
+                  <span className="truncate max-w-[60px] text-[10px] font-medium leading-tight tracking-tight text-[var(--text-muted)]">
+                    {tab.label}
+                  </span>
                 ) : null}
               </div>
+            );
 
-              {/* Text Label — blue ONLY when user is in that section */}
-              <span
-                className="truncate max-w-[68px] text-[10.5px] leading-tight tracking-tight transition-colors duration-150"
-                style={{
-                  color: isActive ? "var(--color-brand-blue)" : "var(--text-muted)",
-                  fontWeight: isActive ? 650 : 500,
-                }}
+            return (
+              <Link
+                key={tab.id}
+                href={tab.href!}
+                prefetch={false}
+                aria-label={tab.label}
+                aria-current={isActive ? "page" : undefined}
+                className="flex h-full flex-1 flex-col items-center justify-center select-none touch-manipulation active:scale-95 transition-transform focus:outline-none"
               >
-                {tab.label}
-              </span>
-            </div>
-          );
-
-          return (
-            <Link
-              key={tab.id}
-              href={tab.href!}
-              prefetch={false}
-              aria-current={isActive ? "page" : undefined}
-              className="flex h-full flex-1 flex-col items-center justify-center select-none touch-manipulation active:scale-95 transition-transform focus:outline-none"
-            >
-              {content}
-            </Link>
-          );
-        })}
-      </div>
-    </nav>
+                {content}
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
   );
 }

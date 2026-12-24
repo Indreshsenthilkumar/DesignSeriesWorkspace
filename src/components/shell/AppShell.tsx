@@ -149,7 +149,7 @@ export function AppShell({
 
         <main
           id="main"
-          className="mx-auto w-full max-w-[1420px] px-3.5 sm:px-6 pt-3 sm:pt-6 pb-[calc(env(safe-area-inset-bottom)+92px)] md:pb-12"
+          className="mx-auto w-full max-w-[1420px] px-3.5 sm:px-6 pt-3 sm:pt-6 pb-[calc(env(safe-area-inset-bottom)+100px)] md:pb-12"
         >
           {children}
         </main>
@@ -214,7 +214,7 @@ function TopBar({
 }) {
   return (
     <header
-      className="topbar-surface sticky top-0 z-30 border-b pt-[env(safe-area-inset-top)] backdrop-blur-xl"
+      className="topbar-surface sticky top-0 z-30 lg:border-b pt-[env(safe-area-inset-top)] backdrop-blur-xl"
       style={{
         borderColor: "var(--line-default)",
       }}
