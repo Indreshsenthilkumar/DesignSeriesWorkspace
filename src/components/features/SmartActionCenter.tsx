@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/Badge";
@@ -97,15 +96,8 @@ function preferredSwatchKey(item: SmartActionItem): (typeof FALLBACK_ORDER)[numb
 }
 
 export function SmartActionCenter({ items }: { items: SmartActionItem[] }) {
-  const [filter, setFilter] = useState<"ALL" | "ACTION" | "UPDATE">("ALL");
-
   const actionCount = items.filter((i) => i.group === "ACTION").length;
-  const updateCount = items.filter((i) => i.group === "UPDATE").length;
-
-  const visibleItems = items.filter((item) => {
-    if (filter === "ALL") return true;
-    return item.group === filter;
-  });
+  const visibleItems = items;
 
   const usedSwatchKeys = new Set<string>();
   const itemSwatches = visibleItems.map((item, idx) => {
@@ -143,39 +135,11 @@ export function SmartActionCenter({ items }: { items: SmartActionItem[] }) {
           )}
         </div>
 
-        {items.length > 0 ? (
-          <div className="flex items-center gap-0.5 rounded-full border border-[var(--line-default)] bg-[var(--surface-sunken)] p-0.5">
-            {(
-              [
-                { key: "ALL", label: `All (${items.length})` },
-                ...(actionCount > 0
-                  ? [{ key: "ACTION" as const, label: `Action (${actionCount})` }]
-                  : []),
-                ...(updateCount > 0
-                  ? [{ key: "UPDATE" as const, label: `Updates (${updateCount})` }]
-                  : []),
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setFilter(tab.key)}
-                className={cn(
-                  "rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer",
-                  filter === tab.key
-                    ? "bg-[var(--surface-raised)] text-[var(--text-strong)] shadow-xs"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
-                )}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        ) : (
+        {items.length === 0 ? (
           <span className="text-[11.5px] text-[var(--text-muted)]">
             No pending reminders right now.
           </span>
-        )}
+        ) : null}
       </div>
 
       {visibleItems.length > 0 ? (

@@ -117,9 +117,9 @@ export function GmailMobileSearch({
   const router = useRouter();
   const pathname = usePathname();
   const isHome = pathname === "/dashboard";
-  const firstName = user.name.trim().split(/\s+/)[0] || user.name;
   const [mounted, setMounted] = useState(false);
   const [active, setActive] = useState(false);
+  const pushedHistoryRef = useRef(false);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<SearchCategory>("all");
   const [loading, setLoading] = useState(false);
@@ -206,93 +206,99 @@ export function GmailMobileSearch({
     results.tickets.length +
     results.notices.length;
 
+  useEffect(() => {
+    if (!active) return;
+    const onPopState = () => {
+      pushedHistoryRef.current = false;
+      setActive(false);
+    };
+    window.history.pushState({ dsSearch: true }, "");
+    pushedHistoryRef.current = true;
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+      if (pushedHistoryRef.current) {
+        pushedHistoryRef.current = false;
+        window.history.back();
+      }
+    };
+  }, [active]);
+
+  const handleBack = () => {
+    if (window.history.length > 1) {
+      router.back();
+    } else {
+      router.push("/dashboard");
+    }
+  };
+
   return (
     <>
       {/* ------------------------------------------------------------------ */}
-      {/* 1. Native App Top Bar (Visible in Mobile View)                      */}
+      {/* 1. Clean Floating Mobile App Search Bar (Visible in Mobile View)    */}
       {/* ------------------------------------------------------------------ */}
-      <div className="w-full lg:hidden py-2">
-        <div className="flex items-center justify-between gap-2.5">
-          {isHome ? (
-            <div className="flex min-w-0 items-center gap-2.5">
-              {isPortalModuleEnabled(user.portalNavDisabled, "/profile") ? (
-                <Link
-                  href="/profile"
-                  prefetch={false}
-                  aria-label="My Profile"
-                  className="shrink-0 transition-transform active:scale-95"
-                >
-                  <Avatar name={user.name} seed={user.id} size={40} />
-                </Link>
-              ) : (
-                <Avatar name={user.name} seed={user.id} size={40} />
-              )}
-              <div className="min-w-0">
-                <p className="truncate text-[15.5px] font-bold leading-tight text-[var(--text-strong)]">
-                  Hi, {firstName}
-                </p>
-                <p className="truncate text-[11.5px] font-medium text-[var(--text-muted)]">
-                  {user.domain || "DesignSeries"}{user.year ? ` · ${user.year}` : ""}
-                </p>
-              </div>
-            </div>
-          ) : (
-            <div className="flex min-w-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={() => router.push("/dashboard")}
-                aria-label="Back to Dashboard"
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--surface-raised)] border border-[var(--line-default)] text-[var(--text-strong)] shadow-xs active:scale-95 transition-transform"
-              >
-                <Icon name="chevron-left" className="h-4.5 w-4.5" />
-              </button>
-              <h1 className="truncate text-[17.5px] font-bold tracking-tight text-[var(--text-strong)]">
-                {title}
-              </h1>
-            </div>
+      <div className="w-full lg:hidden py-1.5">
+        <div
+          className={cn(
+            "flex h-11 w-full items-center gap-1.5 rounded-full border px-1.5 shadow-[0_2px_10px_rgba(15,23,42,0.05)] transition-all",
+            "border-[var(--line-default)] bg-[var(--surface-raised)]"
           )}
-
-          <div className="flex shrink-0 items-center gap-1.5">
+        >
+          {!isHome ? (
             <button
               type="button"
-              onClick={() => setActive(true)}
-              aria-label="Search"
-              className="grid h-9 w-9 place-items-center rounded-full bg-[var(--surface-raised)] border border-[var(--line-default)] text-[var(--text-strong)] shadow-xs active:scale-95 transition-transform"
+              onClick={handleBack}
+              aria-label="Go back"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[var(--text-strong)] hover:bg-[var(--surface-inset)] active:scale-90 transition-transform"
             >
-              <Icon name="search" className="h-4 w-4" />
+              <Icon name="chevron-left" className="h-4.5 w-4.5" />
             </button>
+          ) : null}
 
-            {isPortalModuleEnabled(user.portalNavDisabled, "/announcements") ? (
-              <Link
-                href="/announcements"
-                prefetch={false}
-                aria-label="Announcements"
-                className="relative grid h-9 w-9 place-items-center rounded-full bg-[var(--surface-raised)] border border-[var(--line-default)] text-[var(--text-strong)] shadow-xs active:scale-95 transition-transform"
-              >
-                <Icon name="bell" className="h-4 w-4" />
-                {unreadAnnouncements > 0 ? (
-                  <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-[var(--color-brand-red)] px-1 text-[9px] font-bold text-white">
-                    {unreadAnnouncements > 9 ? "9+" : unreadAnnouncements}
-                  </span>
-                ) : null}
-              </Link>
-            ) : null}
+          <button
+            type="button"
+            onClick={() => setActive(true)}
+            className="flex flex-1 min-w-0 items-center gap-2 pl-1.5 text-left select-none"
+          >
+            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--color-brand-blue-050)] text-[var(--color-brand-blue)]">
+              <Icon name="search" className="h-3.5 w-3.5" />
+            </span>
+            <span className="truncate text-[13.5px] font-semibold text-[var(--text-strong)]">
+              {title}
+            </span>
+            <span className="shrink-0 text-[12px] text-[var(--text-faint)]">
+              · Search
+            </span>
+          </button>
 
-            {!isHome ? (
-              isPortalModuleEnabled(user.portalNavDisabled, "/profile") ? (
-                <Link
-                  href="/profile"
-                  prefetch={false}
-                  aria-label="My Profile"
-                  className="shrink-0 ml-0.5 transition-transform active:scale-95"
-                >
-                  <Avatar name={user.name} seed={user.id} size={34} />
-                </Link>
-              ) : (
-                <Avatar name={user.name} seed={user.id} size={34} />
-              )
-            ) : null}
-          </div>
+          {isPortalModuleEnabled(user.portalNavDisabled, "/announcements") ? (
+            <Link
+              href="/announcements"
+              aria-label="Announcements"
+              className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-inset)] active:scale-95"
+            >
+              <Icon name="bell" className="h-4 w-4" />
+              {unreadAnnouncements > 0 ? (
+                <span className="absolute top-1 right-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-[var(--color-brand-red)] px-1 text-[8.5px] font-bold text-white">
+                  {unreadAnnouncements > 9 ? "9+" : unreadAnnouncements}
+                </span>
+              ) : null}
+            </Link>
+          ) : null}
+
+          {isPortalModuleEnabled(user.portalNavDisabled, "/profile") ? (
+            <Link
+              href="/profile"
+              aria-label="My Profile"
+              className="shrink-0 flex items-center justify-center transition-transform active:scale-90 cursor-pointer pr-0.5"
+            >
+              <Avatar name={user.name} seed={user.id} size={30} />
+            </Link>
+          ) : (
+            <div className="shrink-0 flex items-center justify-center pr-0.5">
+              <Avatar name={user.name} seed={user.id} size={30} />
+            </div>
+          )}
         </div>
       </div>
 

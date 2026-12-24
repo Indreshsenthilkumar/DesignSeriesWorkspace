@@ -32,6 +32,26 @@ export function Modal({
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const pushedHistoryRef = useRef(false);
+
+  // Mobile hardware / browser back button closes an open dismissible modal instead of navigating away.
+  useEffect(() => {
+    if (!open || !dismissible) return;
+    const onPopState = () => {
+      pushedHistoryRef.current = false;
+      onCloseRef.current();
+    };
+    window.history.pushState({ dsModal: true }, "");
+    pushedHistoryRef.current = true;
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+      if (pushedHistoryRef.current) {
+        pushedHistoryRef.current = false;
+        window.history.back();
+      }
+    };
+  }, [open, dismissible]);
 
   // Escape to close + focus trap. Keep onClose in a ref so parent state updates
   // (e.g. typing into form inputs with inline onClose={() => ...}) never steal focus.

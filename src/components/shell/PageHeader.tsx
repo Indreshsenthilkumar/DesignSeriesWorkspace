@@ -23,8 +23,8 @@ export function PageHeader({
 }) {
   return (
     <header className={cn("mb-3 sm:mb-4 w-full min-w-0 max-w-full", className)}>
-      <div className={cn("flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0 w-full", actions ? "flex" : "hidden sm:flex")}>
-        <div className="hidden sm:block min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0 w-full">
+        <div className="min-w-0">
           <h1
             className="text-[20px] font-bold leading-tight sm:text-[26px] break-words text-[var(--text-strong)]"
             style={{ letterSpacing: "-0.025em" }}
@@ -38,7 +38,7 @@ export function PageHeader({
           </div>
         ) : null}
       </div>
-      {children ? <div className="mt-1 sm:mt-3 min-w-0 w-full">{children}</div> : null}
+      {children ? <div className="mt-3 min-w-0 w-full">{children}</div> : null}
     </header>
   );
 }

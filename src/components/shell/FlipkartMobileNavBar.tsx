@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Home,
   Clock,
@@ -64,6 +64,11 @@ export function FlipkartMobileNavBar({
   badges?: NavBadges;
 }) {
   const pathname = usePathname();
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
 
   // Build user-specific tabs strictly from allowed studentNav / consoleNav items
   const tabs = useMemo<NavTabItem[]>(() => {
@@ -124,13 +129,14 @@ export function FlipkartMobileNavBar({
   }, [studentNav, consoleNav, portalNavDisabled]);
 
   const activeIndex = useMemo(() => {
+    const activePath = pendingHref ?? pathname;
     const matchIdx = tabs.findIndex(
       (t) =>
         t.baseHref &&
-        (pathname === t.baseHref || pathname.startsWith(`${t.baseHref}/`))
+        (activePath === t.baseHref || activePath.startsWith(`${t.baseHref}/`))
     );
     return matchIdx >= 0 ? matchIdx : tabs.length - 1;
-  }, [pathname, tabs]);
+  }, [pathname, pendingHref, tabs]);
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3.5 pb-[max(10px,env(safe-area-inset-bottom))] md:hidden">
@@ -180,7 +186,11 @@ export function FlipkartMobileNavBar({
               <Link
                 key={tab.id}
                 href={tab.href!}
-                prefetch={false}
+                onClick={() => {
+                  if (tab.baseHref && tab.baseHref !== pathname) {
+                    setPendingHref(tab.baseHref);
+                  }
+                }}
                 aria-label={tab.label}
                 aria-current={isActive ? "page" : undefined}
                 className="flex h-full flex-1 flex-col items-center justify-center select-none touch-manipulation active:scale-95 transition-transform focus:outline-none"
