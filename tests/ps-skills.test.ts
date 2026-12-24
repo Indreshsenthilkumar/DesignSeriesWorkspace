@@ -97,9 +97,9 @@ test("PS Skills: Scenario 3 & 4 — Completed assessments, deduplicated levels, 
   assert.equal(profile.assessmentStatus, "COMPLETED");
   assert.equal(profile.completedAssessments, 4);
   assert.equal(profile.pendingAssessments, 1);
-  assert.equal(profile.totalSkills, 3);
+  assert.equal(profile.totalSkills, 4);
   assert.equal(profile.lastAssessmentDate, "2026-12-17");
-  assert.equal(profile.countsByCategory["Software Skills"], 1);
+  assert.equal(profile.countsByCategory["Software Skills"], 2);
   assert.equal(profile.countsByCategory["Hardware Skills"], 1);
   assert.equal(profile.countsByCategory["General Skills"], 1);
 

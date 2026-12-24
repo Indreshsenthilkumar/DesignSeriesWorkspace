@@ -192,3 +192,67 @@ test("parsePSkillWorkbook handles newline headers, en-dash levels, 23* totals, a
   assert.equal(parsed.rows[0].skills[0].name, "C PROGRAMMING");
   assert.deepEqual(parsed.rows[0].skills[0].levels, ["LEVEL 1,2,3"]);
 });
+
+test("buildStudentSkillProfile merges completed PS Slots into imported Excel categories", () => {
+  const profile = buildStudentSkillProfile(
+    [
+      {
+        id: "slot-new-1",
+        date: "2026-12-23",
+        fromTime: "09:00",
+        toTime: "11:00",
+        destination: "Materials and Manufacturing — Level 2C",
+        status: "COMPLETED",
+        remark: "Completed",
+      },
+      {
+        id: "slot-existing-1",
+        date: "2026-12-24",
+        fromTime: "09:00",
+        toTime: "11:00",
+        destination: "C Programming — Level 3J",
+        status: "COMPLETED",
+        remark: "Completed",
+      },
+    ],
+    new Date("2026-12-24T12:00:00+05:30"),
+    {
+      softwareCount: 1,
+      hardwareCount: 0,
+      generalCount: 0,
+      advancedCount: 0,
+      beginnerCount: 0,
+      otherCount: 0,
+      totalCount: 1,
+      skillsJson: JSON.stringify([
+        { name: "C Programming", category: "Software Skills", levels: ["LEVEL 1,2,3"] },
+      ]),
+      importedAt: "2026-12-21T09:00:00.000Z",
+    }
+  );
+
+  assert.equal(profile.totalSkills, 3);
+  assert.equal(profile.countsByCategory["Beginner Skills"], 1);
+  assert.equal(profile.countsByCategory["Software Skills"], 2);
+  const cProg = profile.skills.find((s) => s.name === "C Programming");
+  assert.deepEqual(cProg?.levels, ["LEVEL 1,2,3", "Level 3J"]);
+  const mat = profile.skills.find((s) => s.name === "Materials and Manufacturing");
+  assert.equal(mat?.category, "Beginner Skills");
+  assert.deepEqual(mat?.levels, ["Level 2C"]);
+});
+
+test("PS_LEVEL_OPTIONS includes Level 0-10, 1A-1M, 2A-2J, and 3A-3J", async () => {
+  const { PS_LEVEL_OPTIONS } = await import("../src/lib/ps-slot");
+  assert.equal(PS_LEVEL_OPTIONS.includes("Level 0"), true);
+  assert.equal(PS_LEVEL_OPTIONS.includes("Level 10"), true);
+  assert.equal(PS_LEVEL_OPTIONS.includes("Level 1A"), true);
+  assert.equal(PS_LEVEL_OPTIONS.includes("Level 1M"), true);
+  assert.equal(PS_LEVEL_OPTIONS.includes("Level 1N"), false);
+  assert.equal(PS_LEVEL_OPTIONS.includes("Level 2A"), true);
+  assert.equal(PS_LEVEL_OPTIONS.includes("Level 2J"), true);
+  assert.equal(PS_LEVEL_OPTIONS.includes("Level 2K"), false);
+  assert.equal(PS_LEVEL_OPTIONS.includes("Level 3A"), true);
+  assert.equal(PS_LEVEL_OPTIONS.includes("Level 3J"), true);
+  assert.equal(PS_LEVEL_OPTIONS.includes("Level 3K"), false);
+  assert.equal(PS_LEVEL_OPTIONS.length, 44);
+});

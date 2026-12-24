@@ -62,6 +62,27 @@ export const PS_LEVEL_SUGGESTIONS = [
   "Level 6",
 ] as const;
 
+export const PS_LEVEL_GROUPS = [
+  {
+    label: "Levels (0 – 10)",
+    levels: Array.from({ length: 11 }, (_, i) => `Level ${i}`),
+  },
+  {
+    label: "Level 1 Series (1A – 1M)",
+    levels: Array.from({ length: 13 }, (_, i) => `Level 1${String.fromCharCode(65 + i)}`),
+  },
+  {
+    label: "Level 2 Series (2A – 2J)",
+    levels: Array.from({ length: 10 }, (_, i) => `Level 2${String.fromCharCode(65 + i)}`),
+  },
+  {
+    label: "Level 3 Series (3A – 3J)",
+    levels: Array.from({ length: 10 }, (_, i) => `Level 3${String.fromCharCode(65 + i)}`),
+  },
+] as const;
+
+export const PS_LEVEL_OPTIONS: readonly string[] = PS_LEVEL_GROUPS.flatMap((g) => g.levels);
+
 export const PS_COURSE_CATEGORIES = [
   "GENERAL Skill",
   "Hardware",

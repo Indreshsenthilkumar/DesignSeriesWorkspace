@@ -3,13 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { LogoLockup } from "@/components/brand/Logo";
 import { Badge } from "@/components/ui/Badge";
-import { Barcode } from "@/components/ui/Barcode";
 import { Button } from "@/components/ui/Button";
-import { DataRow } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Field, Input } from "@/components/ui/Field";
+import { Field, Input, Select } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { MobileFAB } from "@/components/ui/MobileFAB";
 import { ConfirmDialog, Modal } from "@/components/ui/Modal";
@@ -19,6 +16,7 @@ import { buildStudentSkillProfile, type ImportedPSkillRecord } from "@/lib/ps-sk
 import {
   getPsSlotDisplayState,
   PS_COURSES,
+  PS_LEVEL_GROUPS,
   splitCourseAndLevel,
   type PsSlotDisplayState,
 } from "@/lib/ps-slot";
@@ -64,7 +62,6 @@ export function PassesClient({
 
   const [activeTab, setActiveTab] = useState<"slots" | "skills">("slots");
   const [requestOpen, setRequestOpen] = useState(false);
-  const [viewing, setViewing] = useState<PassRow | null>(null);
   const [removing, setRemoving] = useState<PassRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState<Date>(() => new Date());
@@ -292,7 +289,6 @@ export function PassesClient({
                   key={pass.id}
                   pass={pass}
                   now={now}
-                  onView={setViewing}
                   onRemove={setRemoving}
                   onUpdated={() => router.refresh()}
                 />
@@ -423,13 +419,22 @@ export function PassesClient({
           </Field>
 
           <Field label="Level" htmlFor="ps-level" required error={errors.level}>
-            <Input
+            <Select
               id="ps-level"
               value={form.level}
               onChange={(e) => setForm((prev) => ({ ...prev, level: e.target.value }))}
-              placeholder="e.g. Level 2"
               invalid={Boolean(errors.level)}
-            />
+            >
+              {PS_LEVEL_GROUPS.map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.levels.map((lvl) => (
+                    <option key={lvl} value={lvl}>
+                      {lvl}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </Select>
           </Field>
 
           <div className="grid gap-3 sm:grid-cols-3">
@@ -463,21 +468,6 @@ export function PassesClient({
         </form>
       </Modal>
 
-      {/* PS Slot Slip Modal */}
-      <Modal
-        open={Boolean(viewing)}
-        onClose={() => setViewing(null)}
-        title="Personalized Skill Slip"
-        size="md"
-        footer={
-          <Button variant="secondary" icon="download" onClick={() => window.print()} className="no-print">
-            Print / PDF
-          </Button>
-        }
-      >
-        {viewing ? <PsSlotSlip pass={viewing} holder={holder} now={now} /> : null}
-      </Modal>
-
       <ConfirmDialog
         open={Boolean(removing)}
         onClose={() => setRemoving(null)}
@@ -501,40 +491,24 @@ export function PassesClient({
 function PsSlotCard({
   pass,
   now,
-  onView,
   onRemove,
   onUpdated,
 }: {
   pass: PassRow;
   now: Date;
-  onView: (pass: PassRow) => void;
   onRemove: (pass: PassRow) => void;
   onUpdated: () => void;
 }) {
   const toast = useToast();
-  const [savedOverride, setSavedOverride] = useState<{ status: string; remark: string } | null>(null);
-  const effectiveStatus = savedOverride?.status ?? pass.status;
-  const effectiveRemark = savedOverride?.remark ?? pass.remark;
+  const [savedStatus, setSavedStatus] = useState<string | null>(null);
+  const effectiveStatus = savedStatus ?? pass.status;
   const state = getPsSlotDisplayState(effectiveStatus, pass.date, pass.toTime, now);
   const { courseName, level } = splitCourseAndLevel(pass.destination);
 
-  const hasSavedStatus = state === "COMPLETED" || state === "NOT_COMPLETED";
-  const [editingStatus, setEditingStatus] = useState(false);
-  const [completion, setCompletion] = useState<"COMPLETED" | "NOT_COMPLETED">(
-    state === "NOT_COMPLETED" ? "NOT_COMPLETED" : "COMPLETED"
-  );
-  const [statusText, setStatusText] = useState(effectiveRemark || "");
   const [savingStatus, setSavingStatus] = useState(false);
 
-  const showStatusEditor = state === "AWAITING_STATUS" || editingStatus;
-
-  const saveStatus = async () => {
-    const cleanText = statusText.trim();
-    if (cleanText.length < 2) {
-      toast.warning("Enter course status");
-      return;
-    }
-
+  const updateCompletion = async (nextStatus: "COMPLETED" | "NOT_COMPLETED") => {
+    if (savingStatus) return;
     setSavingStatus(true);
     try {
       const res = await fetch("/api/passes", {
@@ -542,8 +516,8 @@ function PsSlotCard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: pass.id,
-          status: completion,
-          remark: cleanText,
+          status: nextStatus,
+          remark: nextStatus === "COMPLETED" ? "Completed" : "Not Completed",
         }),
       });
       const payload = await res.json();
@@ -551,9 +525,10 @@ function PsSlotCard({
         toast.error("Could not update", payload.error || "Try again.");
         return;
       }
-      setSavedOverride({ status: completion, remark: cleanText });
-      toast.success("Status saved");
-      setEditingStatus(false);
+      setSavedStatus(nextStatus);
+      toast.success(
+        nextStatus === "COMPLETED" ? "Marked as Completed — added to My Skills" : "Marked as Not Completed"
+      );
       onUpdated();
     } catch {
       toast.error("Network error");
@@ -622,76 +597,42 @@ function PsSlotCard({
             <Icon name="clock" className="h-3.5 w-3.5 shrink-0 text-[var(--color-brand-blue)]" />
             <span>Status opens at <strong className="font-mono">{pass.toTime}</strong></span>
           </div>
-        ) : showStatusEditor ? (
-          <div className="space-y-2.5" data-testid={`ps-status-editor-${pass.id}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
-                Course Status
-              </span>
-              <div
-                className="inline-flex rounded-full border p-0.5"
-                style={{ borderColor: "var(--line-default)", background: "var(--surface-raised)" }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setCompletion("COMPLETED")}
-                  className={cn(
-                    "rounded-full px-3 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer",
-                    completion === "COMPLETED"
-                      ? "bg-emerald-600 text-white"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
-                  )}
-                >
-                  Completed
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCompletion("NOT_COMPLETED")}
-                  className={cn(
-                    "rounded-full px-3 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer",
-                    completion === "NOT_COMPLETED"
-                      ? "bg-rose-600 text-white"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
-                  )}
-                >
-                  Not Completed
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-2">
-              <Input
-                value={statusText}
-                onChange={(e) => setStatusText(e.target.value)}
-                placeholder="Course status note..."
-                aria-label="Course completion status"
-                className="flex-1"
-              />
-              <div className="flex items-center gap-1.5 shrink-0">
-                {hasSavedStatus ? (
-                  <Button size="sm" variant="ghost" onClick={() => setEditingStatus(false)} disabled={savingStatus}>
-                    Cancel
-                  </Button>
-                ) : null}
-                <Button size="sm" variant="primary" loading={savingStatus} onClick={saveStatus} className="rounded-full">
-                  Save status
-                </Button>
-              </div>
-            </div>
-          </div>
         ) : (
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <span className="text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
-                Course Status
-              </span>
-              <p className="mt-0.5 text-[12.5px] font-medium" style={{ color: "var(--text-strong)" }}>
-                {effectiveRemark || (state === "COMPLETED" ? "Completed" : "Not Completed")}
-              </p>
+          <div className="flex flex-wrap items-center justify-between gap-2" data-testid={`ps-status-editor-${pass.id}`}>
+            <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+              Course Status
+            </span>
+            <div
+              className="inline-flex rounded-full border p-0.5"
+              style={{ borderColor: "var(--line-default)", background: "var(--surface-raised)" }}
+            >
+              <button
+                type="button"
+                disabled={savingStatus}
+                onClick={() => updateCompletion("COMPLETED")}
+                className={cn(
+                  "rounded-full px-3 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer disabled:opacity-60",
+                  state === "COMPLETED"
+                    ? "bg-emerald-600 text-white"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+                )}
+              >
+                Completed
+              </button>
+              <button
+                type="button"
+                disabled={savingStatus}
+                onClick={() => updateCompletion("NOT_COMPLETED")}
+                className={cn(
+                  "rounded-full px-3 py-1 text-[11.5px] font-semibold transition-colors cursor-pointer disabled:opacity-60",
+                  state === "NOT_COMPLETED"
+                    ? "bg-rose-600 text-white"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+                )}
+              >
+                Not Completed
+              </button>
             </div>
-            <Button size="sm" variant="ghost" icon="edit" onClick={() => setEditingStatus(true)}>
-              Edit
-            </Button>
           </div>
         )}
       </div>
@@ -701,58 +642,10 @@ function PsSlotCard({
         <span className="font-mono" style={{ color: "var(--text-faint)" }}>
           {pass.passCode}
         </span>
-        <div className="flex items-center gap-1">
-          <Button size="sm" variant="ghost" icon="trash" onClick={() => onRemove(pass)}>
-            Remove
-          </Button>
-          <Button size="sm" variant="secondary" icon="ticket" onClick={() => onView(pass)} className="rounded-full">
-            Show slip
-          </Button>
-        </div>
+        <Button size="sm" variant="ghost" icon="trash" onClick={() => onRemove(pass)}>
+          Remove
+        </Button>
       </div>
     </li>
-  );
-}
-
-function PsSlotSlip({ pass, holder, now }: { pass: PassRow; holder: PassHolder; now: Date }) {
-  const state = getPsSlotDisplayState(pass.status, pass.date, pass.toTime, now);
-  const { courseName, level } = splitCourseAndLevel(pass.destination);
-
-  return (
-    <div className="print-sheet overflow-hidden rounded-[14px] border" style={{ borderColor: "var(--line-default)" }}>
-      <span aria-hidden className="brand-thread-bar block h-[4px] w-full" />
-
-      <div className="p-4" style={{ background: "var(--surface-inset)" }}>
-        <div className="flex items-start justify-between gap-3">
-          <LogoLockup height={20} subtitle="Personalized Skill Slip" />
-          <Badge tone={state === "COMPLETED" ? "green" : state === "NOT_COMPLETED" ? "red" : "blue"} solid>
-            {state === "COMPLETED"
-              ? "Completed"
-              : state === "NOT_COMPLETED"
-                ? "Not Completed"
-                : state === "AWAITING_STATUS"
-                  ? "Pending Status"
-                  : "Scheduled"}
-          </Badge>
-        </div>
-      </div>
-
-      <div className="p-4">
-        <dl>
-          <DataRow label="Student" value={<strong>{holder.name}</strong>} />
-          <DataRow label="Roll No" value={holder.rollNo} mono />
-          <DataRow label="Department" value={holder.department} />
-          <DataRow label="Course" value={<strong>{courseName}</strong>} />
-          {level ? <DataRow label="Level" value={level} /> : null}
-          <DataRow label="Date" value={formatDay(pass.date, "long")} />
-          <DataRow label="Timing" value={`${pass.fromTime} – ${pass.toTime}`} mono />
-          {pass.remark ? <DataRow label="Course Status" value={pass.remark} /> : null}
-        </dl>
-
-        <div className="mt-4 rounded-[12px] border p-3" style={{ borderColor: "var(--line-default)", background: "#fff" }}>
-          <Barcode value={pass.passCode} height={54} />
-        </div>
-      </div>
-    </div>
   );
 }
