@@ -139,7 +139,7 @@ export function FlipkartMobileNavBar({
   }, [pathname, pendingHref, tabs]);
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3.5 pb-[max(10px,env(safe-area-inset-bottom))] md:hidden">
+    <div className="mobile-hide-on-type pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3.5 pb-[max(10px,env(safe-area-inset-bottom))] transition-all duration-150 md:hidden">
       <nav
         aria-label="Mobile Bottom Navigation"
         className="pointer-events-auto mx-auto max-w-md rounded-full border border-[var(--line-default)] bg-[var(--surface-raised)]/95 px-2 py-1.5 shadow-[0_10px_32px_rgba(15,23,42,0.12)] backdrop-blur-xl"

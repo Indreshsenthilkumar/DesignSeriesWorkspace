@@ -715,7 +715,7 @@ export function SupportFloatingWidget({
         onClick={() => setOpen((v) => !v)}
         aria-label={open ? "Close Help and Support" : "Open Help and Support"}
         title="Help & Support"
-        className="fixed bottom-[calc(env(safe-area-inset-bottom)+72px)] left-3.5 md:left-auto md:bottom-5 md:right-5 z-[70] flex h-11 w-11 sm:h-12 sm:w-12 items-center justify-center rounded-full border border-[var(--line-default)] bg-white dark:bg-[#1e293b] shadow-[0_6px_18px_rgba(0,0,0,0.18)] hover:scale-105 active:scale-95 transition-transform"
+        className="mobile-hide-on-type fixed bottom-[calc(env(safe-area-inset-bottom)+72px)] left-3.5 md:left-auto md:bottom-5 md:right-5 z-[70] flex h-11 w-11 sm:h-12 sm:w-12 items-center justify-center rounded-full border border-[var(--line-default)] bg-white dark:bg-[#1e293b] shadow-[0_6px_18px_rgba(0,0,0,0.18)] hover:scale-105 active:scale-95 transition-all duration-150"
       >
         {open ? (
           <X className="h-5 w-5 text-[var(--text-strong)]" />

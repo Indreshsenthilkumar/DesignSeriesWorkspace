@@ -31,7 +31,7 @@ export function MobileFAB({
   );
 
   const baseClasses =
-    "fixed bottom-[calc(env(safe-area-inset-bottom)+70px)] right-4 z-50 md:hidden " +
+    "mobile-hide-on-type fixed bottom-[calc(env(safe-area-inset-bottom)+70px)] right-4 z-50 md:hidden " +
     "group flex h-13 w-13 items-center justify-center rounded-[18px] " +
     "bg-[var(--color-brand-blue,#1a73e8)] text-white " +
     "shadow-[0_8px_20px_-2px_rgba(26,115,232,0.45),0_2px_8px_rgba(0,0,0,0.15)] " +

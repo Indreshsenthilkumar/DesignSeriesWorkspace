@@ -106,6 +106,62 @@ export function AppShell({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  // Hide mobile bottom nav & floating buttons while typing into any input/textarea/select
+  useEffect(() => {
+    let blurTimer: number | null = null;
+    const isEditable = (el: Element | null): boolean => {
+      if (!el || !(el instanceof HTMLElement)) return false;
+      if (el.isContentEditable) return true;
+      const tag = el.tagName;
+      if (tag === "TEXTAREA" || tag === "SELECT") {
+        return !(el as HTMLTextAreaElement).disabled && !(el as HTMLTextAreaElement).readOnly;
+      }
+      if (tag === "INPUT") {
+        const input = el as HTMLInputElement;
+        if (input.disabled || input.readOnly) return false;
+        const t = (input.type || "text").toLowerCase();
+        return !["checkbox", "radio", "button", "submit", "reset", "file", "hidden", "range", "color"].includes(t);
+      }
+      return false;
+    };
+
+    const updateTypingState = () => {
+      if (window.innerWidth >= 768) {
+        document.documentElement.classList.remove("mobile-typing");
+        return;
+      }
+      if (isEditable(document.activeElement)) {
+        document.documentElement.classList.add("mobile-typing");
+      } else {
+        document.documentElement.classList.remove("mobile-typing");
+      }
+    };
+
+    const onFocusIn = () => {
+      if (blurTimer) {
+        window.clearTimeout(blurTimer);
+        blurTimer = null;
+      }
+      updateTypingState();
+    };
+
+    const onFocusOut = () => {
+      if (blurTimer) window.clearTimeout(blurTimer);
+      blurTimer = window.setTimeout(updateTypingState, 80);
+    };
+
+    document.addEventListener("focusin", onFocusIn, true);
+    document.addEventListener("focusout", onFocusOut, true);
+    window.addEventListener("resize", updateTypingState);
+    return () => {
+      if (blurTimer) window.clearTimeout(blurTimer);
+      document.removeEventListener("focusin", onFocusIn, true);
+      document.removeEventListener("focusout", onFocusOut, true);
+      window.removeEventListener("resize", updateTypingState);
+      document.documentElement.classList.remove("mobile-typing");
+    };
+  }, []);
+
   const activeBadges = useMemo(() => {
     const next = { ...(badgeOverrides ?? badges) };
     if (pathname.startsWith("/announcements")) next["/announcements"] = 0;
