@@ -748,77 +748,56 @@ export function AdminCheckInConsole({
       {tab === "qr" ? (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
           {/* Controls Card */}
-          <Card className="p-5 sm:p-6 rounded-[20px] space-y-5">
-            <CardHeader
-              icon="qr"
-              title="Dynamic QR Controls"
-              subtitle={`Today's session (${formatDay(today, "long")}). 6-digit numeric dynamic code updates automatically when rotated.`}
-            />
+          <Card className="p-5 sm:p-6 rounded-[20px] flex flex-col justify-between gap-5">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-[16px] font-semibold text-[var(--text-strong)]">
+                    Check-In / Check-Out QR
+                  </h3>
+                  <p className="text-[12px] text-[var(--text-muted)]">
+                    {formatDay(today, "long")}
+                  </p>
+                </div>
+                <Badge tone="blue">20s OTP</Badge>
+              </div>
 
-            <div>
-              <p className="mb-2 text-[11.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
-                1. Choose QR Mode
-              </p>
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => setQrMode("CHECK_IN")}
                   className={cn(
-                    "flex flex-col items-start gap-1 rounded-2xl border p-3.5 text-left transition-all cursor-pointer",
+                    "flex items-center justify-between rounded-xl border px-4 py-3 text-left transition-all cursor-pointer",
                     qrMode === "CHECK_IN"
-                      ? "border-[#1a73e8] bg-[#1a73e8]/10 shadow-xs"
-                      : "border-[var(--line-soft)] bg-[var(--surface-sunken)] hover:border-[var(--line-default)]"
+                      ? "border-[#1a73e8] bg-[#e8f0fe] text-[#1a73e8]"
+                      : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-strong)] hover:bg-[var(--surface-sunken)]"
                   )}
                 >
-                  <div className="flex w-full items-center justify-between gap-1">
-                    <span className="text-[13.5px] font-bold text-[var(--text-strong)]">
-                      Check-In QR
-                    </span>
-                    <Badge tone={sessions.some((s) => s.type === "CHECK_IN" && s.isActive) ? "blue" : "slate"}>
-                      {sessions.some((s) => s.type === "CHECK_IN" && s.isActive) ? "Live" : "Idle"}
-                    </Badge>
-                  </div>
-                  <p className="text-[11.5px] text-[var(--text-muted)]">
-                    Students scan on arrival to log Check-In time.
-                  </p>
+                  <span className="text-[13.5px] font-semibold">Check-In</span>
+                  <Badge tone={sessions.some((s) => s.type === "CHECK_IN" && s.isActive) ? "blue" : "slate"}>
+                    {sessions.some((s) => s.type === "CHECK_IN" && s.isActive) ? "Live" : "Idle"}
+                  </Badge>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setQrMode("CHECK_OUT")}
                   className={cn(
-                    "flex flex-col items-start gap-1 rounded-2xl border p-3.5 text-left transition-all cursor-pointer",
+                    "flex items-center justify-between rounded-xl border px-4 py-3 text-left transition-all cursor-pointer",
                     qrMode === "CHECK_OUT"
-                      ? "border-emerald-500 bg-emerald-500/10 shadow-xs"
-                      : "border-[var(--line-soft)] bg-[var(--surface-sunken)] hover:border-[var(--line-default)]"
+                      ? "border-[#137333] bg-[#e6f4ea] text-[#137333]"
+                      : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-strong)] hover:bg-[var(--surface-sunken)]"
                   )}
                 >
-                  <div className="flex w-full items-center justify-between gap-1">
-                    <span className="text-[13.5px] font-bold text-[var(--text-strong)]">
-                      Check-Out QR
-                    </span>
-                    <Badge tone={sessions.some((s) => s.type === "CHECK_OUT" && s.isActive) ? "green" : "slate"}>
-                      {sessions.some((s) => s.type === "CHECK_OUT" && s.isActive) ? "Live" : "Idle"}
-                    </Badge>
-                  </div>
-                  <p className="text-[11.5px] text-[var(--text-muted)]">
-                    Requires prior Check-In unless unlocked by admin.
-                  </p>
+                  <span className="text-[13.5px] font-semibold">Check-Out</span>
+                  <Badge tone={sessions.some((s) => s.type === "CHECK_OUT" && s.isActive) ? "green" : "slate"}>
+                    {sessions.some((s) => s.type === "CHECK_OUT" && s.isActive) ? "Live" : "Idle"}
+                  </Badge>
                 </button>
               </div>
             </div>
 
-            <div className="rounded-xl border border-[var(--line-default)] bg-[var(--surface-sunken)] p-3.5 text-xs text-[var(--text-muted)] space-y-1">
-              <div className="font-semibold text-[var(--text-strong)]">
-                2. Strict 20-Second OTP Security
-              </div>
-              <p>
-                Every generated Check-In / Check-Out OTP &amp; QR is valid for{" "}
-                <strong className="text-[var(--text-strong)]">20 seconds only</strong> (no static codes) and becomes invalid immediately if you close or leave this card.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               <Button
                 variant="primary"
                 icon="qr"
@@ -826,8 +805,8 @@ export function AdminCheckInConsole({
                 onClick={() => void handleGenerateQr(qrMode)}
               >
                 {activeSession
-                  ? `Generate New ${qrMode === "CHECK_IN" ? "Check-In" : "Check-Out"} QR`
-                  : `Create ${qrMode === "CHECK_IN" ? "Check-In" : "Check-Out"} QR`}
+                  ? `New ${qrMode === "CHECK_IN" ? "Check-In" : "Check-Out"} QR`
+                  : `Generate ${qrMode === "CHECK_IN" ? "Check-In" : "Check-Out"} QR`}
               </Button>
 
               {activeSession ? (
@@ -838,7 +817,7 @@ export function AdminCheckInConsole({
                     disabled={qrBusy}
                     onClick={() => void handleRotateQr(activeSession)}
                   >
-                    Regenerate Code
+                    Regenerate
                   </Button>
                   <Button
                     variant="danger"

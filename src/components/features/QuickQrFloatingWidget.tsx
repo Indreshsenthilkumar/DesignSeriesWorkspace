@@ -9,7 +9,6 @@ import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { formatSixDigitCode } from "@/lib/checkin";
-import { rotatingCodeAt, rotationWindow, secondsUntilNextRotation } from "@/lib/qr-rotation";
 import { cn } from "@/lib/utils";
 
 type QuickQrSession = {
@@ -30,13 +29,11 @@ export function QuickQrFloatingWidget({
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [qrMode, setQrMode] = useState<"CHECK_IN" | "CHECK_OUT">("CHECK_IN");
-  const [autoRotateSec, setAutoRotateSec] = useState<number>(30);
   const [sessions, setSessions] = useState<QuickQrSession[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [qrSvgUrl, setQrSvgUrl] = useState("");
-  const [clockOffsetMs, setClockOffsetMs] = useState(0);
-  const [liveCode, setLiveCode] = useState<string>("");
+  const [qrExpiresAtMs, setQrExpiresAtMs] = useState<number>(0);
   const [countdown, setCountdown] = useState<number>(0);
 
   const loadTodaySessions = useCallback(async () => {
@@ -46,10 +43,6 @@ export function QuickQrFloatingWidget({
       const json = await res.json();
       if (json.ok) {
         setSessions(json.data.sessions ?? []);
-        if (typeof json.data.serverTime === "number") {
-          const offset = json.data.serverTime - Date.now();
-          setClockOffsetMs(Math.abs(offset) > 5_000 ? offset : 0);
-        }
       }
     } catch {
       toast.error("Could not load QR sessions");
@@ -69,43 +62,45 @@ export function QuickQrFloatingWidget({
     [sessions, qrMode]
   );
 
-  const rotatingSecret = activeSession?.rotatingSecret ?? null;
-  const rotatingPeriod = activeSession?.autoRotateSec ?? 0;
-  const isRotating = Boolean(rotatingPeriod > 0 && rotatingSecret);
+  const deactivateActiveQrs = useCallback((currentSessions: QuickQrSession[]) => {
+    const activeIds = currentSessions.filter((s) => s.isActive).map((s) => s.id);
+    if (activeIds.length === 0) return;
+
+    setSessions((prev) => prev.map((s) => (s.isActive ? { ...s, isActive: false } : s)));
+    setQrExpiresAtMs(0);
+    setCountdown(0);
+    for (const id of activeIds) {
+      try {
+        void fetch("/api/console/checkin/qr", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, action: "TOGGLE_ACTIVE", isActive: false }),
+          keepalive: true,
+        });
+      } catch {
+        /* ignore */
+      }
+    }
+  }, []);
 
   useEffect(() => {
-    if (!open || !isRotating || !rotatingSecret || rotatingPeriod <= 0) {
-      setLiveCode("");
+    if (!open || !activeSession || qrExpiresAtMs <= 0) {
       setCountdown(0);
       return;
     }
-
-    let cancelled = false;
-    let lastWindow = -1;
-
-    const tick = async () => {
-      const nowMs = Date.now() + clockOffsetMs;
-      setCountdown(secondsUntilNextRotation(rotatingPeriod, nowMs));
-      const win = rotationWindow(rotatingPeriod, nowMs);
-      if (win === lastWindow) return;
-      lastWindow = win;
-      const code = await rotatingCodeAt(rotatingSecret, rotatingPeriod, nowMs);
-      if (!cancelled) setLiveCode(code);
+    const tick = () => {
+      const secs = Math.max(0, Math.ceil((qrExpiresAtMs - Date.now()) / 1000));
+      setCountdown(secs);
+      if (secs <= 0) {
+        deactivateActiveQrs(sessions);
+      }
     };
+    tick();
+    const id = window.setInterval(tick, 500);
+    return () => window.clearInterval(id);
+  }, [open, activeSession, qrExpiresAtMs, sessions, deactivateActiveQrs]);
 
-    void tick();
-    const id = window.setInterval(() => void tick(), 1000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, [open, isRotating, rotatingSecret, rotatingPeriod, clockOffsetMs]);
-
-  const displayCode = !activeSession
-    ? ""
-    : isRotating
-      ? liveCode || activeSession.token
-      : activeSession.token;
+  const displayCode = activeSession && countdown > 0 ? activeSession.token : "";
 
   useEffect(() => {
     if (!open || !activeSession || !displayCode) {
@@ -140,7 +135,7 @@ export function QuickQrFloatingWidget({
       const res = await fetch("/api/console/checkin/qr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: qrMode, autoRotateSec }),
+        body: JSON.stringify({ type: qrMode, autoRotateSec: 0 }),
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
@@ -152,6 +147,8 @@ export function QuickQrFloatingWidget({
         created,
         ...prev.map((s) => (s.type === created.type ? { ...s, isActive: false } : s)),
       ]);
+      setQrExpiresAtMs(Date.now() + 20_000);
+      setCountdown(20);
     } catch {
       toast.error("Network error");
     } finally {
@@ -175,31 +172,19 @@ export function QuickQrFloatingWidget({
       }
       const updated = json.data.session as QuickQrSession;
       setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      if (action === "ROTATE") {
+        setQrExpiresAtMs(Date.now() + 20_000);
+        setCountdown(20);
+      } else if (isActive === false) {
+        setQrExpiresAtMs(0);
+        setCountdown(0);
+      }
     } catch {
       toast.error("Network error");
     } finally {
       setBusy(false);
     }
   };
-
-  const deactivateActiveQrs = useCallback((currentSessions: QuickQrSession[]) => {
-    const activeIds = currentSessions.filter((s) => s.isActive).map((s) => s.id);
-    if (activeIds.length === 0) return;
-
-    setSessions((prev) => prev.map((s) => (s.isActive ? { ...s, isActive: false } : s)));
-    for (const id of activeIds) {
-      try {
-        void fetch("/api/console/checkin/qr", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id, action: "TOGGLE_ACTIVE", isActive: false }),
-          keepalive: true,
-        });
-      } catch {
-        /* ignore */
-      }
-    }
-  }, []);
 
   const handleClose = useCallback(() => {
     deactivateActiveQrs(sessions);
@@ -269,7 +254,7 @@ export function QuickQrFloatingWidget({
                 <Badge tone={qrMode === "CHECK_IN" ? "blue" : "green"} dot>
                   {qrMode === "CHECK_IN" ? "LIVE CHECK-IN" : "LIVE CHECK-OUT"}
                 </Badge>
-                {countdown > 0 ? <Badge tone="amber">Next in {countdown}s</Badge> : null}
+                {countdown > 0 ? <Badge tone="amber">Expires in {countdown}s</Badge> : null}
               </div>
 
               <div className="rounded-2xl border border-[var(--line-default)] bg-white p-3.5 shadow-sm">
@@ -305,23 +290,6 @@ export function QuickQrFloatingWidget({
               <p className="text-[13px] font-semibold text-[var(--text-strong)]">
                 No active {qrMode === "CHECK_IN" ? "Check-In" : "Check-Out"} QR right now
               </p>
-              <div className="flex items-center justify-center gap-1.5">
-                {[0, 10, 30, 60].map((sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    onClick={() => setAutoRotateSec(sec)}
-                    className={cn(
-                      "rounded-full px-3 py-1 text-[11.5px] font-semibold transition cursor-pointer",
-                      autoRotateSec === sec
-                        ? "bg-[var(--color-brand-blue)] text-white"
-                        : "bg-[var(--surface-raised)] text-[var(--text-muted)]"
-                    )}
-                  >
-                    {sec === 0 ? "Static" : `${sec}s`}
-                  </button>
-                ))}
-              </div>
               <Button
                 size="md"
                 variant={qrMode === "CHECK_IN" ? "primary" : "success"}
@@ -330,7 +298,7 @@ export function QuickQrFloatingWidget({
                 onClick={() => void handleGenerate()}
                 className="w-full"
               >
-                Generate {qrMode === "CHECK_IN" ? "Check-In" : "Check-Out"} QR
+                Generate 20s {qrMode === "CHECK_IN" ? "Check-In" : "Check-Out"} QR
               </Button>
             </div>
           )}
