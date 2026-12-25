@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, Input, Select, Textarea } from "@/components/ui/Field";
-import { Modal } from "@/components/ui/Modal";
+import { ConfirmDialog, Modal } from "@/components/ui/Modal";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { Table, TBody, TD, TH, THead, TR, TableWrap } from "@/components/ui/Table";
 import { useToast } from "@/components/ui/Toast";
@@ -264,8 +264,14 @@ export function AdminActivitiesConsole() {
     return () => window.clearInterval(timer);
   }, [hasLiveOtpOpen]);
 
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const activitiesLoadedRef = useRef(false);
+  const loadedDetailIdRef = useRef<string | null>(null);
+
   const loadActivities = useCallback(async () => {
-    setLoading(true);
+    const isInitial = !activitiesLoadedRef.current;
+    if (isInitial) setLoading(true);
     try {
       const res = await fetch("/api/console/activities?page=1&pageSize=100");
       const json = await res.json();
@@ -277,6 +283,7 @@ export function AdminActivitiesConsole() {
       setStudents(payload.students ?? []);
       setYears(payload.years ?? []);
       setDepartments(payload.departments ?? []);
+      activitiesLoadedRef.current = true;
     } catch (err) {
       push({
         kind: "error",
@@ -284,18 +291,20 @@ export function AdminActivitiesConsole() {
         description: err instanceof Error ? err.message : "Unknown error",
       });
     } finally {
-      setLoading(false);
+      if (isInitial) setLoading(false);
     }
   }, [push]);
 
   const loadDetail = useCallback(
     async (activityId: string) => {
-      setDetailLoading(true);
+      const isSwitching = loadedDetailIdRef.current !== activityId;
+      if (isSwitching) setDetailLoading(true);
       try {
         const res = await fetch(`/api/console/activities/${activityId}`);
         const json = await res.json();
         if (!res.ok) throw new Error(json.error ?? "Failed to load activity detail");
         setDetail(json.data ?? json);
+        loadedDetailIdRef.current = activityId;
       } catch (err) {
         push({
           kind: "error",
@@ -303,7 +312,7 @@ export function AdminActivitiesConsole() {
           description: err instanceof Error ? err.message : "Unknown error",
         });
       } finally {
-        setDetailLoading(false);
+        if (isSwitching) setDetailLoading(false);
       }
     },
     [push]
@@ -815,28 +824,10 @@ export function AdminActivitiesConsole() {
     }
   };
 
-  const handleCancelActivity = async (activityId: string) => {
-    try {
-      const res = await fetch(`/api/console/activities/${activityId}`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reason: "Cancelled by admin" }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to cancel activity");
-      push({ kind: "success", title: "Activity cancelled" });
-      await loadDetail(activityId);
-      await loadActivities();
-    } catch (err) {
-      push({
-        kind: "error",
-        title: "Cancel failed",
-        description: err instanceof Error ? err.message : "Unknown error",
-      });
-    }
-  };
-
-  const handleDeleteActivity = async (activityId: string) => {
+  const executeDeleteActivity = async () => {
+    if (!deleteTarget) return;
+    const activityId = deleteTarget.id;
+    setDeleteBusy(true);
     try {
       const res = await fetch(`/api/console/activities/${activityId}?permanent=true`, {
         method: "DELETE",
@@ -846,7 +837,9 @@ export function AdminActivitiesConsole() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Failed to delete activity");
       push({ kind: "success", title: "Activity deleted permanently" });
+      setDeleteTarget(null);
       if (selectedActivityId === activityId) {
+        loadedDetailIdRef.current = null;
         setSelectedActivityId(null);
         setDetail(null);
         setView("history");
@@ -858,6 +851,8 @@ export function AdminActivitiesConsole() {
         title: "Delete failed",
         description: err instanceof Error ? err.message : "Unknown error",
       });
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -975,7 +970,7 @@ export function AdminActivitiesConsole() {
                     : "text-[#5f6368] hover:text-[#202124]"
                 }`}
               >
-                Google Calendar
+                Calendar View
               </button>
             </div>
             <Button
@@ -1021,8 +1016,9 @@ export function AdminActivitiesConsole() {
               onQuickOtp={(act, kind) =>
                 handleQuickOtpFromHistory(act as ActivitySummaryRow, kind)
               }
-              onCancelActivity={handleCancelActivity}
-              onDeleteActivity={handleDeleteActivity}
+              onDeleteActivity={(act) =>
+                setDeleteTarget({ id: act.id, title: act.title })
+              }
             />
           ) : (
           <div className="surface rounded-[14px] p-4 sm:p-5 space-y-4 shadow-xs">
@@ -1032,7 +1028,7 @@ export function AdminActivitiesConsole() {
                   Activity History
                 </h3>
                 <p className="text-[12px] text-[var(--text-muted)]">
-                  Manage daily schedules, generate Start/End OTP &amp; QR, or cancel any specific day.
+                  Manage daily schedules and generate Start/End OTP &amp; QR.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1154,28 +1150,19 @@ export function AdminActivitiesConsole() {
                           Manage
                         </Button>
                         {act.status !== "CANCELLED" && act.status !== "COMPLETED" && (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => openEditForm(act)}
-                            >
-                              Edit
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => handleCancelActivity(act.id)}
-                            >
-                              Cancel
-                            </Button>
-                          </>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => openEditForm(act)}
+                          >
+                            Edit
+                          </Button>
                         )}
                         <Button
                           size="sm"
                           variant="ghost"
                           className="text-rose-600 hover:bg-rose-50"
-                          onClick={() => handleDeleteActivity(act.id)}
+                          onClick={() => setDeleteTarget({ id: act.id, title: act.title })}
                         >
                           Delete
                         </Button>
@@ -1765,19 +1752,15 @@ export function AdminActivitiesConsole() {
                           Mark Completed
                         </Button>
                       )}
-                    {detail.activity.status !== "CANCELLED" && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => handleCancelActivity(detail.activity.id)}
-                      >
-                        Cancel Activity
-                      </Button>
-                    )}
                     <Button
                       size="sm"
                       variant="danger"
-                      onClick={() => handleDeleteActivity(detail.activity.id)}
+                      onClick={() =>
+                        setDeleteTarget({
+                          id: detail.activity.id,
+                          title: detail.activity.title,
+                        })
+                      }
                     >
                       Delete Activity
                     </Button>
@@ -2390,6 +2373,21 @@ export function AdminActivitiesConsole() {
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => !deleteBusy && setDeleteTarget(null)}
+        onConfirm={executeDeleteActivity}
+        loading={deleteBusy}
+        destructive
+        title="Delete Activity?"
+        message={
+          deleteTarget
+            ? `Permanently delete "${deleteTarget.title}" along with its participant assignments, OTPs, and attendance records? This cannot be undone.`
+            : ""
+        }
+        confirmLabel="Delete Activity"
+      />
     </div>
   );
 }

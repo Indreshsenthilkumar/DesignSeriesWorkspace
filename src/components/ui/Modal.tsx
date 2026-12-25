@@ -48,7 +48,9 @@ export function Modal({
       window.removeEventListener("popstate", onPopState);
       if (pushedHistoryRef.current) {
         pushedHistoryRef.current = false;
-        window.history.back();
+        if ((window.history.state as { dsModal?: boolean } | null)?.dsModal) {
+          window.history.back();
+        }
       }
     };
   }, [open, dismissible]);

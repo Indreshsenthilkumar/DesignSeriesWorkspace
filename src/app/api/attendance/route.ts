@@ -4,6 +4,7 @@ import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiPermission, requireApiUser } from "@/lib/auth";
 import { formatLeaveWindowSummary, getBlockedHoursForDate } from "@/lib/attendance-leave";
 import { can, isStaff } from "@/lib/permissions";
+import { markUserRewardDirtyOp } from "@/lib/rewards-engine";
 import { prisma } from "@/lib/prisma";
 import { ATTENDANCE_CUTOFF_MINUTES, ATTENDANCE_HOURS } from "@/lib/constants";
 import { minutesSinceMidnight, toDayKey } from "@/lib/dates";
@@ -302,6 +303,11 @@ export const DELETE = handler(async (request: Request) => {
     }),
     prisma.attendance.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } }),
   ]);
+
+  const affectedUserIds = Array.from(new Set(rows.map((r) => r.userId)));
+  if (affectedUserIds.length > 0) {
+    await Promise.allSettled(affectedUserIds.map((uid) => markUserRewardDirtyOp(uid)));
+  }
 
   return ok({ removed: results[1].count });
 });
