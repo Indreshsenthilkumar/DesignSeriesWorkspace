@@ -159,7 +159,156 @@ export function AdminRewardsClient({
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportYear, setExportYear] = useState("ALL");
   const [exportType, setExportType] = useState<"summary" | "ledger">("summary");
+  const [exportFormat, setExportFormat] = useState<"xlsx" | "csv" | "pdf">("xlsx");
+  const [exportColumns, setExportColumns] = useState<string[]>([
+    "name",
+    "rollNo",
+    "email",
+    "year",
+    "department",
+    "domain",
+    "rewardPoints",
+    "tier",
+  ]);
+  const [exporting, setExporting] = useState(false);
   const [syncingPending, setSyncingPending] = useState(false);
+
+  const summaryColumnDefs = useMemo(
+    () => [
+      { key: "name", label: "Student Name" },
+      { key: "rollNo", label: "Roll Number" },
+      { key: "email", label: "Mail ID" },
+      { key: "year", label: "Year" },
+      { key: "department", label: "Department" },
+      { key: "domain", label: "Domain" },
+      { key: "rewardPoints", label: "Reward Points (%)" },
+      { key: "tier", label: "Status Tier" },
+      { key: "enabled", label: "Feature Enabled" },
+      { key: "attendanceCount", label: "Attendance Records" },
+      { key: "worklogCount", label: "Worklogs Submitted" },
+      { key: "taskCount", label: "Tasks Assigned" },
+      { key: "leaveCount", label: "Leaves Requested" },
+    ],
+    []
+  );
+
+  const ledgerColumnDefs = useMemo(
+    () => [
+      { key: "timestamp", label: "Timestamp" },
+      { key: "name", label: "Student Name" },
+      { key: "rollNo", label: "Roll Number" },
+      { key: "email", label: "Mail ID" },
+      { key: "year", label: "Year" },
+      { key: "department", label: "Department" },
+      { key: "category", label: "Category" },
+      { key: "ruleCode", label: "Rule Code" },
+      { key: "ruleName", label: "Rule Name" },
+      { key: "points", label: "Points Delta" },
+      { key: "previousScore", label: "Previous Score" },
+      { key: "newScore", label: "New Score" },
+      { key: "reason", label: "Reason" },
+      { key: "isManual", label: "Is Manual" },
+      { key: "actorName", label: "Adjusted By" },
+    ],
+    []
+  );
+
+  const activeExportColumnDefs = exportType === "summary" ? summaryColumnDefs : ledgerColumnDefs;
+
+  const handleDownloadReport = async () => {
+    const selectedDefs = activeExportColumnDefs.filter((c) => exportColumns.includes(c.key));
+    if (selectedDefs.length === 0) {
+      toast.warning("Select at least one column", "Choose the columns you want in the report.");
+      return;
+    }
+
+    setExporting(true);
+    try {
+      const res = await fetch(
+        `/api/admin/rewards/export?type=${exportType}&year=${encodeURIComponent(exportYear)}&format=json`,
+        { cache: "no-store" }
+      );
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        toast.error("Download failed", json.error || "Could not export report.");
+        return;
+      }
+
+      const rawRows = (json.data?.rows ?? []) as Array<Record<string, unknown>>;
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const baseName = `reward-points-${exportType}-${exportYear === "ALL" ? "all" : exportYear}-${dateStamp}`;
+
+      if (exportFormat === "csv") {
+        const header = selectedDefs.map((c) => `"${c.label}"`).join(",");
+        const csvRows = rawRows.map((row) =>
+          selectedDefs
+            .map((c) => {
+              const val = row[c.key] ?? "";
+              if (typeof val === "number") return String(val);
+              return `"${String(val).replace(/"/g, '""')}"`;
+            })
+            .join(",")
+        );
+        const blob = new Blob([[header, ...csvRows].join("\n")], {
+          type: "text/csv;charset=utf-8;",
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${baseName}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+      } else if (exportFormat === "xlsx") {
+        const XLSX = await import("xlsx");
+        const sheetRows = rawRows.map((row) => {
+          const obj: Record<string, unknown> = {};
+          for (const col of selectedDefs) {
+            obj[col.label] = row[col.key] ?? "";
+          }
+          return obj;
+        });
+        const ws = XLSX.utils.json_to_sheet(sheetRows);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, exportType === "summary" ? "Reward Summary" : "Reward Ledger");
+        XLSX.writeFile(wb, `${baseName}.xlsx`);
+      } else {
+        const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+          import("jspdf"),
+          import("jspdf-autotable"),
+        ]);
+        const doc = new jsPDF({
+          orientation: selectedDefs.length > 6 ? "landscape" : "portrait",
+          unit: "pt",
+          format: "a4",
+        });
+        doc.setFontSize(14);
+        doc.text(
+          `DesignSeries Reward Points ${exportType === "summary" ? "Summary" : "Ledger"} (${exportYear === "ALL" ? "All Years" : exportYear})`,
+          40,
+          36
+        );
+        doc.setFontSize(9);
+        doc.setTextColor(100);
+        doc.text(`Generated: ${dateStamp} · ${rawRows.length} record(s)`, 40, 52);
+
+        autoTable(doc, {
+          startY: 64,
+          head: [selectedDefs.map((c) => c.label)],
+          body: rawRows.map((row) => selectedDefs.map((c) => String(row[c.key] ?? ""))),
+          styles: { fontSize: 7.5, cellPadding: 4 },
+          headStyles: { fillColor: [26, 115, 232] },
+        });
+        doc.save(`${baseName}.pdf`);
+      }
+
+      toast.success("Report downloaded", `${baseName}.${exportFormat}`);
+      setExportModalOpen(false);
+    } catch (err) {
+      toast.error("Download failed", err instanceof Error ? err.message : "Could not generate report.");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const handleSyncPendingBatch = async () => {
     if (syncingPending || recalculating) return;
@@ -2062,46 +2211,123 @@ export function AdminRewardsClient({
         onSaved={() => void refreshData()}
       />
 
-      {/* Year-wise Download Options Modal */}
+      {/* Detailed Download Options Modal (Excel / CSV / PDF + Column Picker) */}
       <Modal
         open={exportModalOpen}
-        onClose={() => setExportModalOpen(false)}
+        onClose={() => !exporting && setExportModalOpen(false)}
         title="Download Reward Report"
-        description="Choose a cohort year and report type to export as CSV."
+        description="Choose cohort year, report type, columns, and export format (Excel, CSV, or PDF)."
+        size="lg"
       >
         <div className="space-y-4">
-          <Field label="Cohort Year">
-            <Select value={exportYear} onChange={(e) => setExportYear(e.target.value)}>
-              <option value="ALL">All Years</option>
-              {years.map((yr) => (
-                <option key={yr} value={yr}>
-                  {yr}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Report Type">
-            <Select
-              value={exportType}
-              onChange={(e) => setExportType(e.target.value as "summary" | "ledger")}
-            >
-              <option value="summary">Student Scores & Compliance Summary</option>
-              <option value="ledger">Deduction & Manual Adjustment Transactions</option>
-            </Select>
-          </Field>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Field label="Cohort Year">
+              <Select value={exportYear} onChange={(e) => setExportYear(e.target.value)}>
+                <option value="ALL">All Years</option>
+                {years.map((yr) => (
+                  <option key={yr} value={yr}>
+                    {yr}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Report Type">
+              <Select
+                value={exportType}
+                onChange={(e) => {
+                  const next = e.target.value as "summary" | "ledger";
+                  setExportType(next);
+                  setExportColumns(
+                    next === "summary"
+                      ? ["name", "rollNo", "email", "year", "department", "domain", "rewardPoints", "tier"]
+                      : ["timestamp", "name", "rollNo", "email", "year", "category", "ruleName", "points", "newScore", "reason"]
+                  );
+                }}
+              >
+                <option value="summary">Student Scores &amp; Summary</option>
+                <option value="ledger">Transactions &amp; Deductions</option>
+              </Select>
+            </Field>
+            <Field label="File Format">
+              <Select
+                value={exportFormat}
+                onChange={(e) => setExportFormat(e.target.value as "xlsx" | "csv" | "pdf")}
+              >
+                <option value="xlsx">Excel (.xlsx)</option>
+                <option value="csv">CSV (.csv)</option>
+                <option value="pdf">PDF (.pdf)</option>
+              </Select>
+            </Field>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[var(--text-strong)]">
+                Columns to Include ({exportColumns.filter((k) => activeExportColumnDefs.some((d) => d.key === k)).length}/{activeExportColumnDefs.length})
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setExportColumns(activeExportColumnDefs.map((d) => d.key))}
+                >
+                  Select All
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    setExportColumns(
+                      exportType === "summary"
+                        ? ["name", "rollNo", "email", "year", "rewardPoints"]
+                        : ["timestamp", "name", "rollNo", "email", "year", "points", "reason"]
+                    )
+                  }
+                >
+                  Essential Only
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-xl border border-[var(--line-default)] bg-[var(--surface-sunken)]/40 p-3">
+              {activeExportColumnDefs.map((col) => {
+                const checked = exportColumns.includes(col.key);
+                return (
+                  <label
+                    key={col.key}
+                    className="flex items-center gap-2 rounded-lg bg-[var(--surface-raised)] border border-[var(--line-soft)] px-2.5 py-2 text-xs font-medium text-[var(--text-strong)] cursor-pointer hover:border-[var(--color-brand-blue)]"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setExportColumns((prev) =>
+                          prev.includes(col.key)
+                            ? prev.filter((k) => k !== col.key)
+                            : [...prev, col.key]
+                        )
+                      }
+                      className="h-3.5 w-3.5 rounded border-[var(--line-default)] text-[var(--color-brand-blue)]"
+                    />
+                    <span className="truncate">{col.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="ghost" onClick={() => setExportModalOpen(false)}>
+            <Button variant="ghost" disabled={exporting} onClick={() => setExportModalOpen(false)}>
               Cancel
             </Button>
-            <a
-              href={`/api/admin/rewards/export?type=${exportType}&year=${encodeURIComponent(exportYear)}`}
-              download
-              onClick={() => setExportModalOpen(false)}
+            <Button
+              variant="primary"
+              icon="download"
+              loading={exporting}
+              onClick={handleDownloadReport}
             >
-              <Button variant="primary" icon="download">
-                Download CSV
-              </Button>
-            </a>
+              Download {exportFormat.toUpperCase()}
+            </Button>
           </div>
         </div>
       </Modal>

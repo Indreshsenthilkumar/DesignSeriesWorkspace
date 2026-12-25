@@ -1,4 +1,4 @@
-import { fail, handler } from "@/lib/api";
+import { fail, handler, ok } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { calculateUserRewardScore, ensureDefaultPolicyAndRules } from "@/lib/rewards-engine";
 import { requireRewardAdmin } from "../route";
@@ -18,6 +18,7 @@ export const GET = handler(async (request: Request) => {
   const { searchParams } = new URL(request.url);
   const type = searchParams.get("type") || "summary"; // "summary" | "ledger"
   const year = searchParams.get("year")?.trim() || "ALL";
+  const format = (searchParams.get("format") || "csv").toLowerCase();
 
   // Synchronize ALL dirty students in the exported scope cleanly in bounded batches.
   // If any user fails or budget is reached before full sync, fail explicitly instead of exporting stale CSV.
@@ -87,12 +88,36 @@ export const GET = handler(async (request: Request) => {
       where: year !== "ALL" ? { user: { year } } : undefined,
       orderBy: { createdAt: "desc" },
       include: {
-        user: { select: { name: true, rollNo: true, department: true } },
+        user: { select: { name: true, rollNo: true, email: true, department: true, year: true } },
         rule: { select: { name: true, code: true } },
         actor: { select: { name: true } },
       },
       take: 5000,
     });
+
+    if (format === "json") {
+      return ok({
+        type: "ledger",
+        year,
+        rows: transactions.map((t) => ({
+          timestamp: t.createdAt.toISOString(),
+          name: t.user.name || "",
+          rollNo: t.user.rollNo || "",
+          email: t.user.email || "",
+          department: t.user.department || "",
+          year: t.user.year || "",
+          category: t.category,
+          ruleCode: t.ruleCode,
+          ruleName: t.rule?.name || "",
+          points: t.points,
+          previousScore: t.previousScore,
+          newScore: t.newScore,
+          reason: t.reason || "",
+          isManual: t.isManual ? "YES" : "NO",
+          actorName: t.actor?.name || "System",
+        })),
+      });
+    }
 
     const header = [
       "Timestamp",
@@ -162,6 +187,72 @@ export const GET = handler(async (request: Request) => {
     },
     orderBy: [{ rewardPoints: "desc" }, { name: "asc" }],
   });
+
+  if (format === "json") {
+    return ok({
+      type: "summary",
+      year,
+      rows: users.map((u) => {
+        let tier = "Good Standing (85–94.9%)";
+        if (u.rewardPoints >= 95) tier = "Outstanding (95–100%)";
+        else if (u.rewardPoints < 70) tier = "Needs Attention (<70%)";
+        else if (u.rewardPoints < 85) tier = "Satisfactory (70–84.9%)";
+
+        const isFeatureDisabled =
+          u.rewardPointsEnabled === false ||
+          (u.portalNavDisabled || "").split(",").map((s) => s.trim().toLowerCase()).includes("rewards");
+
+        return {
+          name: u.name || "",
+          rollNo: u.rollNo || "",
+          email: u.email || "",
+          department: u.department || "",
+          year: u.year || "",
+          domain: u.domain || "",
+          rewardPoints: u.rewardPoints,
+          tier,
+          enabled: isFeatureDisabled ? "NO" : "YES",
+          attendanceCount: u.attendance.length,
+          worklogCount: u.worklogs.length,
+          taskCount: u.tasksAssigned.length,
+          leaveCount: u.leaveRequests.length,
+        };
+      }),
+    });
+  }
+
+  if (format === "json") {
+    return ok({
+      type: "summary",
+      year,
+      rows: users.map((u) => {
+        let tier = "Good Standing (85–94.9%)";
+        if (u.rewardPoints >= 95) tier = "Outstanding (95–100%)";
+        else if (u.rewardPoints < 70) tier = "Needs Attention (<70%)";
+        else if (u.rewardPoints < 85) tier = "Satisfactory (70–84.9%)";
+
+        const isFeatureDisabled =
+          u.rewardPointsEnabled === false ||
+          (u.portalNavDisabled || "").split(",").map((s) => s.trim().toLowerCase()).includes("rewards");
+
+        return {
+          name: u.name || "",
+          rollNo: u.rollNo || "",
+          email: u.email || "",
+          department: u.department || "",
+          year: u.year || "",
+          domain: u.domain || "",
+          rewardPoints: u.rewardPoints,
+          tier,
+          enabled: isFeatureDisabled ? "NO" : "YES",
+          attendanceCount: u.attendance.length,
+          worklogCount: u.worklogs.length,
+          taskCount: u.tasksAssigned.length,
+          leaveCount: u.leaveRequests.length,
+        };
+      }),
+    });
+  }
 
   const header = [
     "Student Name",

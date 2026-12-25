@@ -748,11 +748,18 @@ function DeleteAttendanceRangeModal({
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [selectedUserId, setSelectedUserId] = useState<string>("");
-  const [confirmPopupOpen, setConfirmPopupOpen] = useState(false);
+  const [step, setStep] = useState<"form" | "confirm">("form");
   const [preview, setPreview] = useState<{ count: number; members: number } | null>(null);
   const [confirmText, setConfirmText] = useState("");
   const [checking, setChecking] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  const handleResetAndClose = () => {
+    setStep("form");
+    setPreview(null);
+    setConfirmText("");
+    onClose();
+  };
 
   const selectedStudent = students.find((s) => s.id === selectedUserId);
   const targetLabel =
@@ -803,7 +810,7 @@ function DeleteAttendanceRangeModal({
       }
       setPreview(found);
       setConfirmText("");
-      setConfirmPopupOpen(true);
+      setStep("confirm");
     } catch (err) {
       toast.error("Could not check the records", err instanceof Error ? err.message : "Please try again.");
     } finally {
@@ -821,7 +828,9 @@ function DeleteAttendanceRangeModal({
         "Attendance logs deleted",
         `Successfully deleted ${result.removed} attendance record(s) from ${formatDay(fromDate, "medium")} to ${formatDay(toDate, "medium")}.`
       );
-      setConfirmPopupOpen(false);
+      setStep("form");
+      setPreview(null);
+      setConfirmText("");
       onClose();
       onSuccess();
     } catch (err: any) {
@@ -834,16 +843,38 @@ function DeleteAttendanceRangeModal({
   if (!open) return null;
 
   return (
-    <>
-      <Modal
-        open={open && !confirmPopupOpen}
-        onClose={onClose}
-        title="Delete Missed OTP Attendance Logs"
-        description="Select from date and to date to remove attendance logs from the database."
-        size="md"
-        footer={
+    <Modal
+      open={open}
+      onClose={handleResetAndClose}
+      title={step === "confirm" ? "Confirm Deletion of Attendance Logs" : "Delete Missed OTP Attendance Logs"}
+      description={
+        step === "confirm"
+          ? "Please confirm that you want to delete these attendance records."
+          : "Select from date and to date to remove attendance logs from the database."
+      }
+      size={step === "confirm" ? "sm" : "md"}
+      footer={
+        step === "confirm" ? (
+          <div className="flex items-center justify-end gap-2 w-full">
+            <Button
+              variant="secondary"
+              onClick={() => setStep("form")}
+              disabled={deleting}
+            >
+              Back
+            </Button>
+            <Button
+              variant="danger"
+              onClick={handleDelete}
+              loading={deleting}
+              disabled={selectedUserId === "ALL" && confirmText.trim().toUpperCase() !== "DELETE"}
+            >
+              Yes, Permanently Delete
+            </Button>
+          </div>
+        ) : (
           <div className="flex items-center justify-between w-full">
-            <Button variant="secondary" onClick={onClose} disabled={deleting}>
+            <Button variant="secondary" onClick={handleResetAndClose} disabled={deleting}>
               Cancel
             </Button>
             <Button
@@ -854,8 +885,33 @@ function DeleteAttendanceRangeModal({
               Proceed to Delete…
             </Button>
           </div>
-        }
-      >
+        )
+      }
+    >
+      {step === "confirm" ? (
+        <div className="space-y-3">
+          <p className="text-[13px] text-[var(--text-strong)] leading-relaxed">
+            Delete <strong>{preview?.count ?? 0} records</strong> from{" "}
+            <strong>{preview?.members ?? 0} member(s)</strong>? This covers{" "}
+            <strong>{targetLabel}</strong> from{" "}
+            <strong>{formatDay(fromDate, "medium")}</strong> to{" "}
+            <strong>{formatDay(toDate, "medium")}</strong>.
+          </p>
+          <p className="text-[12px] text-red-500 font-semibold">
+            Students will stop seeing these hours immediately. There is no undo button in the portal.
+          </p>
+          {selectedUserId === "ALL" ? (
+            <Field label="Type DELETE to confirm" htmlFor="del-confirm" required>
+              <Input
+                id="del-confirm"
+                value={confirmText}
+                onChange={(e) => setConfirmText(e.target.value)}
+                autoComplete="off"
+              />
+            </Field>
+          ) : null}
+        </div>
+      ) : (
         <div className="flex flex-col gap-4">
           <Field label="Target Member" htmlFor="del-user">
             <Select
@@ -907,60 +963,7 @@ function DeleteAttendanceRangeModal({
             </p>
           </div>
         </div>
-      </Modal>
-
-      {/* Confirmation Popup Modal */}
-      {confirmPopupOpen && (
-        <Modal
-          open
-          onClose={() => setConfirmPopupOpen(false)}
-          title="Confirm Deletion of Attendance Logs"
-          description="Please confirm that you want to delete these attendance records."
-          size="sm"
-          footer={
-            <div className="flex items-center justify-end gap-2 w-full">
-              <Button
-                variant="secondary"
-                onClick={() => setConfirmPopupOpen(false)}
-                disabled={deleting}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="danger"
-                onClick={handleDelete}
-                loading={deleting}
-                disabled={selectedUserId === "ALL" && confirmText.trim().toUpperCase() !== "DELETE"}
-              >
-                Yes, Permanently Delete
-              </Button>
-            </div>
-          }
-        >
-          <div className="space-y-3">
-            <p className="text-[13px] text-[var(--text-strong)] leading-relaxed">
-              Delete <strong>{preview?.count ?? 0} records</strong> from{" "}
-              <strong>{preview?.members ?? 0} member(s)</strong>? This covers{" "}
-              <strong>{targetLabel}</strong> from{" "}
-              <strong>{formatDay(fromDate, "medium")}</strong> to{" "}
-              <strong>{formatDay(toDate, "medium")}</strong>.
-            </p>
-            <p className="text-[12px] text-red-500 font-semibold">
-              Students will stop seeing these hours immediately. There is no undo button in the portal.
-            </p>
-            {selectedUserId === "ALL" ? (
-              <Field label="Type DELETE to confirm" htmlFor="del-confirm" required>
-                <Input
-                  id="del-confirm"
-                  value={confirmText}
-                  onChange={(e) => setConfirmText(e.target.value)}
-                  autoComplete="off"
-                />
-              </Field>
-            ) : null}
-          </div>
-        </Modal>
       )}
-    </>
+    </Modal>
   );
 }

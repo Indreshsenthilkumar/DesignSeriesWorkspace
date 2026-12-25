@@ -66,7 +66,6 @@ export function AdminActivityCalendar({
   onOpenDetail,
   onEdit,
   onQuickOtp,
-  onCancelActivity,
   onDeleteActivity,
 }: {
   activities: CalendarActivityRow[];
@@ -76,8 +75,7 @@ export function AdminActivityCalendar({
   onOpenDetail: (activityId: string) => void;
   onEdit: (act: CalendarActivityRow) => void;
   onQuickOtp: (act: CalendarActivityRow, kind: "START" | "END") => void;
-  onCancelActivity: (activityId: string) => Promise<void>;
-  onDeleteActivity: (activityId: string) => Promise<void>;
+  onDeleteActivity: (act: CalendarActivityRow) => void;
 }) {
   const initialDate = useMemo(() => {
     const [y, m] = todayKey.split("-").map(Number);
@@ -140,23 +138,23 @@ export function AdminActivityCalendar({
   };
 
   return (
-    <div className="rounded-[16px] border border-[#dadce0] bg-white shadow-xs overflow-hidden">
-      {/* Google Calendar Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dadce0] px-4 py-3 bg-white">
+    <div className="rounded-[20px] border border-[var(--line-default)] bg-[var(--surface-raised)] shadow-card overflow-hidden">
+      {/* Calendar View Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line-default)] px-4 sm:px-5 py-3.5 bg-[var(--surface-raised)]">
         <div className="flex items-center gap-2 sm:gap-3">
           <button
             type="button"
             onClick={jumpToday}
-            className="rounded-md border border-[#dadce0] bg-white px-3 py-1.5 text-xs font-medium text-[#3c4043] hover:bg-[#f8f9fa] cursor-pointer"
+            className="rounded-full border border-[var(--line-default)] bg-[var(--surface-raised)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-strong)] hover:bg-[var(--surface-inset)] transition-colors cursor-pointer"
           >
             Today
           </button>
-          <div className="flex items-center">
+          <div className="flex items-center gap-0.5 rounded-full border border-[var(--line-default)] bg-[var(--surface-sunken)] p-0.5">
             <button
               type="button"
               aria-label="Previous month"
               onClick={() => shiftMonth(-1)}
-              className="grid h-8 w-8 place-items-center rounded-full text-[#5f6368] hover:bg-[#f1f3f4] cursor-pointer"
+              className="grid h-7 w-7 place-items-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-strong)] transition-colors cursor-pointer"
             >
               ‹
             </button>
@@ -164,37 +162,37 @@ export function AdminActivityCalendar({
               type="button"
               aria-label="Next month"
               onClick={() => shiftMonth(1)}
-              className="grid h-8 w-8 place-items-center rounded-full text-[#5f6368] hover:bg-[#f1f3f4] cursor-pointer"
+              className="grid h-7 w-7 place-items-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text-strong)] transition-colors cursor-pointer"
             >
               ›
             </button>
           </div>
-          <h3 className="text-[16px] sm:text-[18px] font-medium text-[#3c4043]">
+          <h3 className="text-[16px] sm:text-[18px] font-bold tracking-tight text-[var(--text-strong)]">
             {monthLabel}
           </h3>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#5f6368]">
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#1a73e8]" /> Active
+        <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-[var(--text-muted)]">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e8f0fe] px-2.5 py-0.5 text-[#1a73e8]">
+            <span className="h-2 w-2 rounded-full bg-[#1a73e8]" /> Active
           </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#aecbfa]" /> Scheduled
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-2.5 py-0.5 text-[var(--text-muted)]">
+            <span className="h-2 w-2 rounded-full bg-[#aecbfa]" /> Scheduled
           </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#34a853]" /> Completed
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e6f4ea] px-2.5 py-0.5 text-[#137333]">
+            <span className="h-2 w-2 rounded-full bg-[#34a853]" /> Completed
           </span>
-          <span className="hidden sm:inline text-[#80868b]">· Click any date to schedule</span>
+          <span className="hidden lg:inline text-[var(--text-faint)]">· Click any date to schedule</span>
         </div>
       </div>
 
-      {/* Desktop / Tablet 7-column Google Calendar Grid */}
+      {/* Desktop / Tablet 7-column Calendar View Grid */}
       <div className="hidden md:block">
-        <div className="grid grid-cols-7 border-b border-[#dadce0] bg-[#f8f9fa]">
+        <div className="grid grid-cols-7 border-b border-[var(--line-default)] bg-[var(--surface-sunken)]/70">
           {WEEKDAYS.map((day) => (
             <div
               key={day}
-              className="py-2 text-center text-[11px] font-medium uppercase tracking-wider text-[#70757a] border-r last:border-r-0 border-[#dadce0]"
+              className="py-2.5 text-center text-[11px] font-semibold uppercase tracking-wider text-[var(--text-faint)] border-r last:border-r-0 border-[var(--line-soft)]"
             >
               {day}
             </div>
@@ -210,25 +208,29 @@ export function AdminActivityCalendar({
               <div
                 key={cell.dateKey}
                 onClick={() => onCreateForDate(cell.dateKey)}
-                className={`min-h-[118px] p-1.5 border-r border-b border-[#dadce0] ${
+                className={`min-h-[122px] p-2 border-r border-b border-[var(--line-soft)] ${
                   (idx + 1) % 7 === 0 ? "border-r-0" : ""
                 } ${isLastRow ? "border-b-0" : ""} ${
-                  cell.inMonth ? "bg-white" : "bg-[#f8f9fa]/70"
-                } hover:bg-[#f8f9fa] transition-colors cursor-pointer group`}
+                  isToday
+                    ? "bg-[#e8f0fe]/35"
+                    : cell.inMonth
+                    ? "bg-[var(--surface-raised)]"
+                    : "bg-[var(--surface-sunken)]/45"
+                } hover:bg-[var(--surface-inset)]/70 transition-colors cursor-pointer group`}
               >
-                <div className="flex items-center justify-between px-1 mb-1">
+                <div className="flex items-center justify-between px-0.5 mb-1.5">
                   <span
-                    className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-medium ${
+                    className={`inline-flex h-6.5 w-6.5 items-center justify-center rounded-full text-[12px] font-semibold ${
                       isToday
-                        ? "bg-[#1a73e8] text-white"
+                        ? "bg-[#1a73e8] text-white shadow-xs"
                         : cell.inMonth
-                        ? "text-[#3c4043]"
-                        : "text-[#9aa0a6]"
+                        ? "text-[var(--text-strong)]"
+                        : "text-[var(--text-faint)]"
                     }`}
                   >
                     {cell.dayNum}
                   </span>
-                  <span className="opacity-0 group-hover:opacity-100 text-[11px] font-medium text-[#1a73e8] transition-opacity">
+                  <span className="opacity-0 group-hover:opacity-100 rounded-full bg-[#e8f0fe] px-2 py-0.5 text-[10.5px] font-semibold text-[#1a73e8] transition-opacity">
                     + Add
                   </span>
                 </div>
@@ -242,13 +244,13 @@ export function AdminActivityCalendar({
                         e.stopPropagation();
                         setSelectedEvent(ev);
                       }}
-                      className={`w-full truncate rounded px-1.5 py-0.5 text-left text-[11px] font-medium border cursor-pointer hover:opacity-90 ${eventPillStyle(
+                      className={`w-full truncate rounded-full px-2 py-0.5 text-left text-[11px] font-medium border cursor-pointer hover:opacity-90 transition-opacity ${eventPillStyle(
                         ev.status,
                         ev.activityType
                       )}`}
                       title={`${format12h(ev.startTime)} ${ev.title}`}
                     >
-                      <span className="mr-1 font-normal">{format12h(ev.startTime)}</span>
+                      <span className="mr-1 font-normal opacity-80">{format12h(ev.startTime)}</span>
                       {ev.title}
                     </button>
                   ))}
@@ -322,7 +324,7 @@ export function AdminActivityCalendar({
         )}
       </div>
 
-      {/* Google Calendar Event Action Modal */}
+      {/* Calendar View Event Action Modal */}
       <Modal
         open={Boolean(selectedEvent)}
         onClose={() => setSelectedEvent(null)}
@@ -422,42 +424,25 @@ export function AdminActivityCalendar({
               </Button>
               {selectedEvent.status !== "CANCELLED" &&
                 selectedEvent.status !== "COMPLETED" && (
-                  <>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        const ev = selectedEvent;
-                        setSelectedEvent(null);
-                        onEdit(ev);
-                      }}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={busyAction}
-                      onClick={async () => {
-                        setBusyAction(true);
-                        await onCancelActivity(selectedEvent.id);
-                        setBusyAction(false);
-                        setSelectedEvent(null);
-                      }}
-                    >
-                      Cancel Day
-                    </Button>
-                  </>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      const ev = selectedEvent;
+                      setSelectedEvent(null);
+                      onEdit(ev);
+                    }}
+                  >
+                    Edit
+                  </Button>
                 )}
               <Button
                 size="sm"
                 variant="danger"
-                disabled={busyAction}
-                onClick={async () => {
-                  setBusyAction(true);
-                  await onDeleteActivity(selectedEvent.id);
-                  setBusyAction(false);
+                onClick={() => {
+                  const ev = selectedEvent;
                   setSelectedEvent(null);
+                  onDeleteActivity(ev);
                 }}
               >
                 Delete
