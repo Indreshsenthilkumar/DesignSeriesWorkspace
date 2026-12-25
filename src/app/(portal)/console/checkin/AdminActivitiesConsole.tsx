@@ -214,6 +214,21 @@ export function AdminActivitiesConsole() {
   const [editNote, setEditNote] = useState("");
   const [editSaving, setEditSaving] = useState(false);
 
+  // Manage Participants Modal (Add / Edit Participants on created activity)
+  const [manageOpen, setManageOpen] = useState(false);
+  const [manageActivityId, setManageActivityId] = useState<string | null>(null);
+  const [manageActivityTitle, setManageActivityTitle] = useState("");
+  const [manageInitialIds, setManageInitialIds] = useState<string[]>([]);
+  const [manageDraftIds, setManageDraftIds] = useState<string[]>([]);
+  const [manageLockedIds, setManageLockedIds] = useState<string[]>([]);
+  const [manageSearch, setManageSearch] = useState("");
+  const [manageYear, setManageYear] = useState("ALL");
+  const [manageDept, setManageDept] = useState("ALL");
+  const [manageScholar, setManageScholar] = useState("ALL");
+  const [manageGender, setManageGender] = useState("ALL");
+  const [manageLoading, setManageLoading] = useState(false);
+  const [manageSaving, setManageSaving] = useState(false);
+
   // Create/Edit Activity Form
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -408,6 +423,121 @@ export function AdminActivitiesConsole() {
     setStartOtpGraceMinutes(15);
     setEndOtpGraceMinutes(15);
     setAllowLateStart(true);
+  };
+
+  const openManageParticipants = useCallback(
+    async (
+      activityId: string,
+      activityTitle: string,
+      existingParticipants?: ParticipantRow[]
+    ) => {
+      setManageActivityId(activityId);
+      setManageActivityTitle(activityTitle);
+      setManageSearch("");
+      setManageYear("ALL");
+      setManageDept("ALL");
+      setManageScholar("ALL");
+      setManageGender("ALL");
+      setManageOpen(true);
+
+      const applyParticipants = (rows: ParticipantRow[]) => {
+        const assigned = rows.map((p) => p.userId);
+        const locked = rows
+          .filter((p) => Boolean(p.startAt || p.endAt))
+          .map((p) => p.userId);
+        setManageInitialIds(assigned);
+        setManageDraftIds(assigned);
+        setManageLockedIds(locked);
+      };
+
+      if (existingParticipants) {
+        applyParticipants(existingParticipants);
+        return;
+      }
+
+      setManageLoading(true);
+      try {
+        const res = await fetch(`/api/console/activities/${activityId}`);
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error ?? "Failed to load participants");
+        const data = (json.data ?? json) as ActivityDetail;
+        applyParticipants(data.participants ?? []);
+      } catch (err) {
+        push({
+          kind: "error",
+          title: "Could not load participants",
+          description: err instanceof Error ? err.message : "Try again.",
+        });
+        setManageOpen(false);
+      } finally {
+        setManageLoading(false);
+      }
+    },
+    [push]
+  );
+
+  const manageFilteredStudents = useMemo(() => {
+    const q = manageSearch.trim().toLowerCase();
+    return students.filter((s) => {
+      if (manageYear !== "ALL" && s.year !== manageYear) return false;
+      if (manageDept !== "ALL" && s.department !== manageDept) return false;
+      if (manageScholar !== "ALL" && (s.scholarMode ?? "") !== manageScholar) return false;
+      if (manageGender !== "ALL" && (s.gender ?? "") !== manageGender) return false;
+      if (
+        q &&
+        !s.name.toLowerCase().includes(q) &&
+        !s.rollNo.toLowerCase().includes(q) &&
+        !s.department.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [students, manageSearch, manageYear, manageDept, manageScholar, manageGender]);
+
+  const handleSaveParticipants = async () => {
+    if (!manageActivityId) return;
+    const initialSet = new Set(manageInitialIds);
+    const draftSet = new Set(manageDraftIds);
+    const addUserIds = manageDraftIds.filter((id) => !initialSet.has(id));
+    const removeUserIds = manageInitialIds.filter(
+      (id) => !draftSet.has(id) && !manageLockedIds.includes(id)
+    );
+
+    if (addUserIds.length === 0 && removeUserIds.length === 0) {
+      setManageOpen(false);
+      return;
+    }
+
+    setManageSaving(true);
+    try {
+      const res = await fetch(`/api/console/activities/${manageActivityId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ addUserIds, removeUserIds }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Failed to update participants");
+
+      push({
+        kind: "success",
+        title: "Participants updated",
+        description: `${addUserIds.length} added · ${removeUserIds.length} removed`,
+      });
+      setManageOpen(false);
+      await loadActivities();
+      if (selectedActivityId === manageActivityId) {
+        await loadDetail(manageActivityId);
+      }
+    } catch (err) {
+      push({
+        kind: "error",
+        title: "Could not update participants",
+        description: err instanceof Error ? err.message : "Unknown error",
+      });
+    } finally {
+      setManageSaving(false);
+    }
   };
 
   const openEditForm = (act: ActivitySummaryRow) => {
@@ -1088,7 +1218,26 @@ export function AdminActivitiesConsole() {
                 ))}
               </Select>
             </Field>
-            {!editingId && (
+            {editingId ? (
+              <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dadce0] bg-[#f8f9fa] p-4">
+                <div>
+                  <h4 className="text-sm font-medium text-[#202124]">
+                    Assigned Participants
+                  </h4>
+                  <p className="text-xs text-[#5f6368]">
+                    Add or remove students assigned to this activity. Students with recorded attendance stay locked.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  icon="users"
+                  onClick={() => openManageParticipants(editingId, title)}
+                >
+                  Add / Edit Participants
+                </Button>
+              </div>
+            ) : (
               <div className="md:col-span-2 rounded-xl border border-[#dadce0] bg-[#f8f9fa] p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -1235,7 +1384,26 @@ export function AdminActivitiesConsole() {
               </label>
             </div>
 
-            {!editingId && (
+            {editingId ? (
+              <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dadce0] bg-[#f8f9fa] p-4">
+                <div>
+                  <h4 className="text-sm font-medium text-[#202124]">
+                    Assigned Participants
+                  </h4>
+                  <p className="text-xs text-[#5f6368]">
+                    Add or remove students assigned to this activity. Students with recorded attendance stay locked.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  icon="users"
+                  onClick={() => openManageParticipants(editingId, title)}
+                >
+                  Add / Edit Participants
+                </Button>
+              </div>
+            ) : (
               <div className="md:col-span-2 space-y-4 rounded-xl border border-[#dadce0] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -1724,6 +1892,22 @@ export function AdminActivitiesConsole() {
                 <CardHeader
                   title="Participants & Leave Status"
                   subtitle="Who applied leave, started, ended, total duration, and manual edit."
+                  action={
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon="users"
+                      onClick={() =>
+                        openManageParticipants(
+                          detail.activity.id,
+                          detail.activity.title,
+                          detail.participants
+                        )
+                      }
+                    >
+                      Add / Edit Participants
+                    </Button>
+                  }
                 />
                 <div className="mt-4 space-y-3">
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-6">
@@ -2015,6 +2199,196 @@ export function AdminActivitiesConsole() {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Manage Participants Modal */}
+      <Modal
+        open={manageOpen}
+        onClose={() => !manageSaving && setManageOpen(false)}
+        title="Add / Edit Activity Participants"
+        size="lg"
+      >
+        <div className="space-y-4 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="font-medium text-[#202124]">{manageActivityTitle}</div>
+              <div className="text-xs text-[#5f6368]">
+                {manageDraftIds.length} selected
+                {manageLockedIds.length > 0
+                  ? ` · ${manageLockedIds.length} with attendance (locked)`
+                  : ""}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={manageLoading || manageFilteredStudents.length === 0}
+                onClick={() => {
+                  const next = new Set(manageDraftIds);
+                  for (const s of manageFilteredStudents) next.add(s.id);
+                  setManageDraftIds(Array.from(next));
+                }}
+              >
+                Select Filtered ({manageFilteredStudents.length})
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={manageLoading || manageFilteredStudents.length === 0}
+                onClick={() => {
+                  const filteredSet = new Set(manageFilteredStudents.map((s) => s.id));
+                  const lockedSet = new Set(manageLockedIds);
+                  setManageDraftIds((prev) =>
+                    prev.filter((id) => !filteredSet.has(id) || lockedSet.has(id))
+                  );
+                }}
+              >
+                Deselect Filtered
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
+            <Input
+              className="lg:col-span-2"
+              placeholder="Search name, roll no, dept..."
+              value={manageSearch}
+              onChange={(e) => setManageSearch(e.target.value)}
+            />
+            <Select
+              value={manageYear}
+              onChange={(e) => setManageYear(e.target.value)}
+              aria-label="Filter students by year"
+            >
+              <option value="ALL">All Years</option>
+              {years.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </Select>
+            <Select
+              value={manageDept}
+              onChange={(e) => setManageDept(e.target.value)}
+              aria-label="Filter students by department"
+            >
+              <option value="ALL">All Departments</option>
+              {departments.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </Select>
+            <Select
+              value={manageScholar}
+              onChange={(e) => setManageScholar(e.target.value)}
+              aria-label="Filter students by scholar mode"
+            >
+              <option value="ALL">All Scholar Modes</option>
+              <option value="DAY SCHOLAR">Day Scholar</option>
+              <option value="HOSTELLER">Hosteller</option>
+            </Select>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-[#5f6368]">Gender:</span>
+            {["ALL", "Male", "Female", "Other"].map((g) => (
+              <button
+                key={g}
+                type="button"
+                onClick={() => setManageGender(g)}
+                className={`rounded-full border px-3 py-1 text-xs font-medium ${
+                  manageGender === g
+                    ? "border-[#1a73e8] bg-[#e8f0fe] text-[#1a73e8]"
+                    : "border-[#dadce0] bg-white text-[#5f6368]"
+                }`}
+              >
+                {g === "ALL" ? "All" : g}
+              </button>
+            ))}
+          </div>
+
+          {manageLoading ? (
+            <div className="py-10 text-center text-xs text-[#5f6368]">
+              Loading current participants...
+            </div>
+          ) : (
+            <div className="max-h-72 overflow-y-auto divide-y divide-[#f1f3f4] rounded-xl border border-[#dadce0]">
+              {manageFilteredStudents.length === 0 ? (
+                <div className="p-6 text-center text-xs text-[#5f6368]">
+                  No students match those filters.
+                </div>
+              ) : (
+                manageFilteredStudents.map((s) => {
+                  const checked = manageDraftIds.includes(s.id);
+                  const isLocked = manageLockedIds.includes(s.id);
+                  return (
+                    <label
+                      key={s.id}
+                      className={`flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs ${
+                        isLocked
+                          ? "bg-[#f8f9fa] cursor-not-allowed opacity-85"
+                          : "hover:bg-[#f8f9fa] cursor-pointer"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={isLocked}
+                          onChange={() => {
+                            if (isLocked) return;
+                            setManageDraftIds((prev) =>
+                              prev.includes(s.id)
+                                ? prev.filter((id) => id !== s.id)
+                                : [...prev, s.id]
+                            );
+                          }}
+                          className="h-4 w-4 rounded border-[#dadce0] text-[#1a73e8]"
+                        />
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-[#202124]">
+                            {s.name}{" "}
+                            <span className="font-mono text-[#5f6368]">({s.rollNo})</span>
+                          </div>
+                          <div className="truncate text-[11px] text-[#5f6368]">
+                            {s.department} · {s.year}
+                            {s.scholarMode ? ` · ${s.scholarMode}` : ""}
+                            {s.gender ? ` · ${s.gender}` : ""}
+                          </div>
+                        </div>
+                      </div>
+                      {isLocked ? (
+                        <Badge tone="green">Attended</Badge>
+                      ) : checked ? (
+                        <Badge tone="blue">Assigned</Badge>
+                      ) : null}
+                    </label>
+                  );
+                })
+              )}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              variant="secondary"
+              disabled={manageSaving}
+              onClick={() => setManageOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              loading={manageSaving}
+              disabled={manageLoading}
+              onClick={handleSaveParticipants}
+            >
+              Save Participants ({manageDraftIds.length})
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );
