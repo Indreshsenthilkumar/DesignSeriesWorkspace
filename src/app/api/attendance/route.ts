@@ -54,6 +54,8 @@ export const POST = handler(async (request: Request) => {
       where: {
         userId: user.id,
         status: { in: ["APPROVED", "Approved", "approved"] },
+        activityId: null,
+        leaveType: { not: "Activity Leave" },
       },
       select: { id: true, leaveType: true, fromDate: true, toDate: true, status: true, reason: true },
     });
@@ -155,6 +157,8 @@ export const PUT = handler(async (request: Request) => {
       where: {
         userId,
         status: { in: ["APPROVED", "Approved", "approved"] },
+        activityId: null,
+        leaveType: { not: "Activity Leave" },
       },
       select: { id: true, leaveType: true, fromDate: true, toDate: true, status: true, reason: true },
     });

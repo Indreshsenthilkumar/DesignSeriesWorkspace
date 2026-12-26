@@ -162,7 +162,7 @@ export async function getStudentComplianceDetail(
       select: { id: true, postedOn: true, reviewStatus: true },
     }),
     prisma.leaveRequest.findMany({
-      where: { userId, status: "APPROVED" },
+      where: { userId, status: "APPROVED", activityId: null, leaveType: { not: "Activity Leave" } },
       select: { id: true, leaveType: true, fromDate: true, toDate: true, status: true },
     }),
     prisma.scheduledHoliday.findMany({

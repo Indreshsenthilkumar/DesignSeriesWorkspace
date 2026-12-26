@@ -546,9 +546,11 @@ export function evaluateUserCompliance(
     isSunday(dayKey) || holidayDateSet.has(dayKey);
 
   // Precompute covered leave dates in [windowStart..windowEnd] once: O(L + coveredDays) instead of O(D * L)
+  // Activity Leaves ("Activity Leave" / activityId) must never exempt regular Check-In/Out or Worklog obligations.
   const approvedLeaveDateSet = new Set<string>();
   if (windowStart <= windowEnd) {
     for (const leave of user.leaveRequests) {
+      if (leave.leaveType === "Activity Leave" || leave.activityId) continue;
       const from = parseDateTimeBoundary(leave.fromDate, false);
       const to = parseDateTimeBoundary(leave.toDate, true);
       if (!from || !to) continue;

@@ -390,6 +390,21 @@ function parseStoredSkills(skillsJson: string): StoredSkillItem[] {
   }
 }
 
+function countLevelEntries(levels: string[]): number {
+  let count = 0;
+  for (const entry of levels) {
+    const clean = entry.trim();
+    if (!clean) continue;
+    if (clean.includes(",")) {
+      const parts = clean.split(",").map((p) => p.trim()).filter(Boolean);
+      count += Math.max(1, parts.length);
+    } else {
+      count += 1;
+    }
+  }
+  return Math.max(1, count);
+}
+
 function recountSkills(skills: StoredSkillItem[]) {
   const counts = {
     softwareCount: 0,
@@ -402,8 +417,9 @@ function recountSkills(skills: StoredSkillItem[]) {
   };
   for (const s of skills) {
     const field = CATEGORY_TO_COUNT_FIELD[s.category] ?? "otherCount";
-    counts[field]++;
-    counts.totalCount++;
+    const lvlCount = countLevelEntries(s.levels ?? []);
+    counts[field] += lvlCount;
+    counts.totalCount += lvlCount;
   }
   return counts;
 }
@@ -437,13 +453,6 @@ export const POST = handler(async (request: Request) => {
 
   const skills = existing ? parseStoredSkills(existing.skillsJson) : [];
   const nextLevels = data.levels.filter(Boolean);
-  skills.push({
-    name: data.name,
-    category: data.category,
-    levels: nextLevels,
-    rawLine: nextLevels.length > 0 ? `${data.name} – ${nextLevels.join(", ")}` : data.name,
-  });
-
   const counts = existing
     ? {
         softwareCount: existing.softwareCount,
@@ -455,9 +464,43 @@ export const POST = handler(async (request: Request) => {
         totalCount: existing.totalCount,
       }
     : recountSkills([]);
-  const field = CATEGORY_TO_COUNT_FIELD[data.category];
-  counts[field] += 1;
-  counts.totalCount += 1;
+
+  const existingSkill = skills.find(
+    (s) => s.name.trim().toLowerCase() === data.name.trim().toLowerCase()
+  );
+
+  if (existingSkill) {
+    const seen = new Set(existingSkill.levels.map((l) => l.trim().toLowerCase()));
+    const newlyAdded: string[] = [];
+    for (const lvl of nextLevels) {
+      if (!seen.has(lvl.trim().toLowerCase())) {
+        existingSkill.levels.push(lvl.trim());
+        seen.add(lvl.trim().toLowerCase());
+        newlyAdded.push(lvl.trim());
+      }
+    }
+    const addedCount = newlyAdded.length > 0 ? countLevelEntries(newlyAdded) : 0;
+    if (addedCount > 0) {
+      const targetField = CATEGORY_TO_COUNT_FIELD[existingSkill.category] ?? "otherCount";
+      counts[targetField] += addedCount;
+      counts.totalCount += addedCount;
+    }
+    existingSkill.rawLine =
+      existingSkill.levels.length > 0
+        ? `${existingSkill.name} – ${existingSkill.levels.join(", ")}`
+        : existingSkill.name;
+  } else {
+    skills.push({
+      name: data.name,
+      category: data.category,
+      levels: nextLevels,
+      rawLine: nextLevels.length > 0 ? `${data.name} – ${nextLevels.join(", ")}` : data.name,
+    });
+    const addedCount = countLevelEntries(nextLevels);
+    const field = CATEGORY_TO_COUNT_FIELD[data.category];
+    counts[field] += addedCount;
+    counts.totalCount += addedCount;
+  }
 
   const saved = await prisma.studentPSkillProfile.upsert({
     where: { userId: student.id },

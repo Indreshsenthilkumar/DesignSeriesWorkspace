@@ -20,6 +20,18 @@ export const LEAVE_TYPES = [
 
 export type LeaveType = (typeof LEAVE_TYPES)[number];
 
+export const BIP_LOGGER_REQUIRED_LEAVE_TYPES = [
+  "OnDuty - Events",
+  "OnDuty - Project Competition",
+  "OnDuty - Internship",
+  "OnDuty - Paper Presenation",
+  "OnDuty - Technical Competition",
+] as const;
+
+export function requiresBipLoggerId(type: string): boolean {
+  return (BIP_LOGGER_REQUIRED_LEAVE_TYPES as readonly string[]).includes(type);
+}
+
 export type LeaveFieldGroup = "REASON_ONLY" | "REMARKS_VENUE" | "REMARKS_COMPANY" | "REMARKS_VENUE_COMPANY";
 
 export function getLeaveFieldGroup(type: string): LeaveFieldGroup {

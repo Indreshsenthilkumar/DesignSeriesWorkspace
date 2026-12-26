@@ -357,18 +357,6 @@ export function LeaveDetailsModal({
                 </div>
               )}
 
-              {/* Cancel Action for Student */}
-              {isOwner && leave.status === "PENDING" && !canReview && (
-                <div className="mt-4 pt-4 border-t border-[var(--line-soft)]">
-                  <button
-                    disabled={loading}
-                    onClick={() => handleDecision("CANCELLED")}
-                    className="w-full rounded-md border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs font-semibold text-rose-500 hover:bg-rose-500/20 disabled:opacity-50 transition-colors"
-                  >
-                    {loading ? "Cancelling..." : "Cancel Leave Request"}
-                  </button>
-                </div>
-              )}
             </div>
           </div>
         </div>

@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { Icon } from "@/components/ui/Icon";
-import { getLeaveFieldGroup, LEAVE_TYPES, calculateDuration } from "@/lib/leaves";
+import { toDayKey } from "@/lib/dates";
+import { getLeaveFieldGroup, LEAVE_TYPES, calculateDuration, requiresBipLoggerId } from "@/lib/leaves";
 import {
   calculateAcademicLeaveBreakdown,
   isFreeAllowanceLeaveType,
@@ -45,11 +46,15 @@ export function ApplyLeaveModal({
   const [remarks, setRemarks] = useState<string>("");
   const [venueDetails, setVenueDetails] = useState<string>("");
   const [companyDetails, setCompanyDetails] = useState<string>("");
+  const [bipLoggerId, setBipLoggerId] = useState<string>("");
 
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
+  const todayIst = toDayKey();
+  const minDateTimeLocal = `${todayIst}T00:00`;
   const fieldGroup = getLeaveFieldGroup(leaveType);
+  const needsBipLoggerId = requiresBipLoggerId(leaveType);
   const isActivityLeave = leaveType === "Activity Leave";
 
   useEffect(() => {
@@ -124,6 +129,16 @@ export function ApplyLeaveModal({
       return;
     }
 
+    if (fromDate.slice(0, 10) < todayIst || toDate.slice(0, 10) < todayIst) {
+      setError("Past dates cannot be selected. Please choose today or a future date.");
+      return;
+    }
+
+    if (needsBipLoggerId && !bipLoggerId.trim()) {
+      setError("BIP Logger ID is required for this On-Duty leave type.");
+      return;
+    }
+
     setLoading(true);
     try {
       const res = await fetch("/api/leaves", {
@@ -138,6 +153,7 @@ export function ApplyLeaveModal({
           remarks,
           venueDetails,
           companyDetails,
+          ...(needsBipLoggerId ? { bipLoggerId: bipLoggerId.trim() } : {}),
         }),
       });
 
@@ -266,6 +282,7 @@ export function ApplyLeaveModal({
               <input
                 type="datetime-local"
                 value={fromDate}
+                min={minDateTimeLocal}
                 onChange={(e) => setFromDate(e.target.value)}
                 readOnly={isActivityLeave}
                 className="w-full rounded-md border border-[var(--line-default)] bg-[var(--surface-sunken)] px-3 py-2 text-xs text-[var(--text-strong)] focus:border-[var(--color-brand-blue)] focus:outline-none transition-colors"
@@ -280,6 +297,7 @@ export function ApplyLeaveModal({
               <input
                 type="datetime-local"
                 value={toDate}
+                min={fromDate && fromDate >= minDateTimeLocal ? fromDate : minDateTimeLocal}
                 onChange={(e) => setToDate(e.target.value)}
                 readOnly={isActivityLeave}
                 className="w-full rounded-md border border-[var(--line-default)] bg-[var(--surface-sunken)] px-3 py-2 text-xs text-[var(--text-strong)] focus:border-[var(--color-brand-blue)] focus:outline-none transition-colors"
@@ -385,6 +403,21 @@ export function ApplyLeaveModal({
                   required
                 />
               </div>
+              {needsBipLoggerId && (
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+                    BIP Logger ID <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={bipLoggerId}
+                    onChange={(e) => setBipLoggerId(e.target.value)}
+                    placeholder="Enter your BIP Logger ID..."
+                    className="w-full rounded-md border border-[var(--line-default)] bg-[var(--surface-sunken)] px-3.5 py-2.5 text-xs text-[var(--text-strong)] placeholder:text-[var(--text-faint)] focus:border-[var(--color-brand-blue)] focus:outline-none transition-colors"
+                    required
+                  />
+                </div>
+              )}
             </div>
           )}
 

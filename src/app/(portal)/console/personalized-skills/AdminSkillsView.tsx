@@ -7,14 +7,15 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Input, Select } from "@/components/ui/Field";
+import { Field, Input, Select } from "@/components/ui/Field";
 import { GmailSectionSearch, type SectionFilter } from "@/components/ui/GmailSectionSearch";
 import { Modal } from "@/components/ui/Modal";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { TBody, TD, TH, THead, TR, Table, TableWrap } from "@/components/ui/Table";
 import { useToast } from "@/components/ui/Toast";
 import { formatDay } from "@/lib/dates";
-import { SKILL_CATEGORIES, type SkillCategory, type StudentSkillProfile } from "@/lib/ps-skills";
+import { resolveSkillCategory, SKILL_CATEGORIES, type SkillCategory, type StudentSkillProfile } from "@/lib/ps-skills";
+import { PS_COURSES, PS_LEVEL_GROUPS } from "@/lib/ps-slot";
 import { PSkillImportModal } from "./PSkillImportModal";
 
 type AdminSkillRow = {
@@ -720,46 +721,127 @@ export function AdminSkillsView() {
               ))}
             </div>
 
-            {/* Add Skill Form */}
+            {/* Add Skill Form (Connected to Uploaded Skills & Categories) */}
             <div
-              className="rounded-[10px] border p-3 space-y-2"
+              className="rounded-[12px] border p-4 space-y-3"
               style={{ borderColor: "var(--line-soft)", background: "var(--surface-sunken)" }}
             >
-              <p className="text-[12px] font-semibold text-[var(--text-strong)]">
-                Add Skill
-              </p>
-              <div className="grid gap-2 sm:grid-cols-4">
-                <Input
-                  value={newSkillName}
-                  onChange={(e) => setNewSkillName(e.target.value)}
-                  placeholder="Skill name…"
-                  className="sm:col-span-2"
-                />
-                <Select
-                  value={newSkillCategory}
-                  onChange={(e) => setNewSkillCategory(e.target.value as SkillCategory)}
-                >
-                  {SKILL_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </Select>
-                <Input
-                  value={newSkillLevels}
-                  onChange={(e) => setNewSkillLevels(e.target.value)}
-                  placeholder="Levels (e.g. LEVEL 1,2)"
-                />
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[12.5px] font-semibold text-[var(--text-strong)]">
+                  Add Skill
+                </p>
+                <span className="text-[11px] text-[var(--text-faint)]">
+                  Auto-links category &amp; updates skill count
+                </span>
               </div>
-              <div className="flex justify-end">
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field label="Skill">
+                  <Select
+                    value={
+                      newSkillName === "__CUSTOM__"
+                        ? "__CUSTOM__"
+                        : (data?.filters.availableSkills ?? []).some((s) => s.name === newSkillName) ||
+                          PS_COURSES.some((c) => c.name === newSkillName)
+                        ? newSkillName
+                        : newSkillName
+                        ? "__CUSTOM__"
+                        : ""
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === "__CUSTOM__") {
+                        setNewSkillName("__CUSTOM__");
+                        return;
+                      }
+                      setNewSkillName(val);
+                      const fromCatalog = (data?.filters.availableSkills ?? []).find((s) => s.name === val);
+                      if (fromCatalog) {
+                        setNewSkillCategory(fromCatalog.category);
+                      } else if (val) {
+                        setNewSkillCategory(resolveSkillCategory(val));
+                      }
+                    }}
+                  >
+                    <option value="">Select skill from uploaded catalog…</option>
+                    {SKILL_CATEGORIES.map((cat) => {
+                      const merged = new Map<string, string>();
+                      for (const item of data?.filters.availableSkills ?? []) {
+                        if (item.category === cat) merged.set(item.name.toLowerCase(), item.name);
+                      }
+                      for (const c of PS_COURSES) {
+                        if (resolveSkillCategory(c.name) === cat && !merged.has(c.name.toLowerCase())) {
+                          merged.set(c.name.toLowerCase(), c.name);
+                        }
+                      }
+                      const items = Array.from(merged.values()).sort((a, b) => a.localeCompare(b));
+                      if (items.length === 0) return null;
+                      return (
+                        <optgroup key={cat} label={cat}>
+                          {items.map((name) => (
+                            <option key={`${cat}-${name}`} value={name}>
+                              {name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      );
+                    })}
+                    <option value="__CUSTOM__">+ Custom Skill Name…</option>
+                  </Select>
+                </Field>
+
+                <Field label="Category">
+                  <Select
+                    value={newSkillCategory}
+                    onChange={(e) => setNewSkillCategory(e.target.value as SkillCategory)}
+                  >
+                    {SKILL_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+
+              {newSkillName === "__CUSTOM__" ? (
+                <Field label="Custom Skill Name">
+                  <Input
+                    value=""
+                    onChange={(e) => setNewSkillName(e.target.value)}
+                    placeholder="Enter custom skill name…"
+                  />
+                </Field>
+              ) : null}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 items-end">
+                <Field label="Level" className="sm:col-span-2">
+                  <Select
+                    value={newSkillLevels}
+                    onChange={(e) => setNewSkillLevels(e.target.value)}
+                  >
+                    <option value="">Select Level (optional)…</option>
+                    {PS_LEVEL_GROUPS.map((group) => (
+                      <optgroup key={group.label} label={group.label}>
+                        {group.levels.map((lvl) => (
+                          <option key={lvl} value={lvl}>
+                            {lvl}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </Select>
+                </Field>
+
                 <Button
-                  size="sm"
+                  size="md"
                   variant="primary"
                   icon="plus"
                   loading={skillBusy}
-                  disabled={!newSkillName.trim()}
+                  disabled={!newSkillName.trim() || newSkillName === "__CUSTOM__"}
+                  className="w-full h-10 whitespace-nowrap"
                   onClick={async () => {
-                    if (!selectedStudent || !newSkillName.trim()) return;
+                    if (!selectedStudent || !newSkillName.trim() || newSkillName === "__CUSTOM__") return;
                     setSkillBusy(true);
                     try {
                       const levels = newSkillLevels.trim() ? [newSkillLevels.trim()] : [];
@@ -778,7 +860,7 @@ export function AdminSkillsView() {
                         toast.error("Could not add skill", json.error);
                         return;
                       }
-                      toast.success("Skill added");
+                      toast.success("Skill added & skill count updated");
                       setNewSkillName("");
                       setNewSkillLevels("");
                       await refreshSelectedStudent(selectedStudent.id);
