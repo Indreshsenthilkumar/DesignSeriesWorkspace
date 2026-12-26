@@ -56,7 +56,7 @@ export const POST = handler(async (request: Request) => {
   ) {
     return fail(
       hasExpiredExtension
-        ? "Your 24-hour worklog extension window from the applied time has expired. This date is now permanently locked."
+        ? "Your 12-hour worklog extension window from approval has expired. This date is now permanently locked."
         : extension?.status === "PENDING"
           ? "Worklog closed at 8:00 PM and your extension request is pending approval."
           : "Worklog submission for today closed at 8:00 PM. Raise an extension request for today to reopen it.",
@@ -67,11 +67,11 @@ export const POST = handler(async (request: Request) => {
   const daysOld = Math.round(
     (new Date(today).getTime() - new Date(data.date).getTime()) / 86_400_000
   );
-  // Lock ANY past date unless an active (<= 24h from applied time) approved extension exists or mentor flagged it for revision.
+  // Lock ANY past date unless an active (<= 12h from approval) approved extension exists or mentor flagged it for revision.
   if (daysOld > 0 && !isFlaggedRevision && !hasApprovedExtension) {
     return fail(
       hasExpiredExtension
-        ? "Your 24-hour worklog extension window from the applied time has expired. This date is now permanently locked."
+        ? "Your 12-hour worklog extension window from approval has expired. This date is now permanently locked."
         : extension?.status === "PENDING"
           ? "That date is locked and your extension request is still awaiting a decision."
           : "This date is locked. Raise an extension request and your mentor can reopen it.",

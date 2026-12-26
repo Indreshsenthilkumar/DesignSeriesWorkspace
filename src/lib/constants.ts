@@ -135,15 +135,15 @@ export const CHECKIN_REWARD_CUTOFF_MINUTES = 16 * 60 + 35;
 /** Worklogs close at 8:00 PM (20:00) IST on the same day. */
 export const WORKLOG_CUTOFF_MINUTES = 20 * 60;
 
-/** Approved worklog extension requests stay open for 24 hours from the applied time (`createdAt`). */
-export const WORKLOG_EXTENSION_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** Approved worklog extension requests stay open for 12 hours from the approval time (`reviewedAt`). */
+export const WORKLOG_EXTENSION_WINDOW_MS = 12 * 60 * 60 * 1000;
 
 export function getWorklogExtensionDeadlineMs(ext: {
   date?: string | null;
   reviewedAt?: Date | string | null;
   createdAt?: Date | string | null;
 }): number | null {
-  const anchor = ext.createdAt ?? ext.reviewedAt;
+  const anchor = ext.reviewedAt ?? ext.createdAt;
   if (anchor) {
     const d = anchor instanceof Date ? anchor : new Date(anchor);
     if (!Number.isNaN(d.getTime())) {
