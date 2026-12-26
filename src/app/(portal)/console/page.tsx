@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { ConsoleTrackingOverview } from "./ConsoleTrackingOverview";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { PersonCell } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
@@ -341,6 +342,8 @@ export default async function ConsolePage() {
           ) : null}
         </div>
       </div>
+
+      <ConsoleTrackingOverview today={today} />
     </div>
   );
 }

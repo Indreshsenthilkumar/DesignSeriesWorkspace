@@ -112,6 +112,8 @@ export const GET = handler(async (request: Request) => {
       prisma.leaveRequest.findMany({
         where: {
           status: { in: ["APPROVED", "Approved", "approved"] },
+          activityId: null,
+          leaveType: { not: "Activity Leave" },
           fromDate: { lte: monthEnd },
           toDate: { gte: monthStart },
           user: {

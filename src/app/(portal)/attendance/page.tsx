@@ -36,6 +36,8 @@ export default async function AttendancePage() {
       where: {
         userId: user.id,
         status: { in: ["APPROVED", "Approved", "approved"] },
+        activityId: null,
+        leaveType: { not: "Activity Leave" },
       },
       orderBy: [{ toDate: "desc" }, { reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
       take: 80,

@@ -4,8 +4,9 @@ import { z } from "zod";
 import { audit, fail, handler, ok } from "@/lib/api";
 import { requireApiUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { toDayKey } from "@/lib/dates";
 import { sendUserPush } from "@/lib/push";
-import { calculateDuration, getLeaveFieldGroup, matchesMentor } from "@/lib/leaves";
+import { calculateDuration, getLeaveFieldGroup, matchesMentor, requiresBipLoggerId } from "@/lib/leaves";
 import {
   calculateAcademicLeaveBreakdown,
   isFreeAllowanceLeaveType,
@@ -24,6 +25,7 @@ const createLeaveSchema = z
     remarks: z.string().default(""),
     venueDetails: z.string().default(""),
     companyDetails: z.string().default(""),
+    bipLoggerId: z.string().trim().default(""),
   })
   .superRefine((data, ctx) => {
     const from = new Date(data.fromDate);
@@ -59,6 +61,9 @@ const createLeaveSchema = z
       if (!data.companyDetails.trim()) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Company details are required.", path: ["companyDetails"] });
       }
+      if (requiresBipLoggerId(data.leaveType) && !data.bipLoggerId.trim()) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "BIP Logger ID is required for this On-Duty leave type.", path: ["bipLoggerId"] });
+      }
     } else if (group === "REMARKS_VENUE_COMPANY") {
       if (!data.remarks.trim()) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Remarks are required.", path: ["remarks"] });
@@ -68,6 +73,9 @@ const createLeaveSchema = z
       }
       if (!data.companyDetails.trim()) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Company details are required.", path: ["companyDetails"] });
+      }
+      if (requiresBipLoggerId(data.leaveType) && !data.bipLoggerId.trim()) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "BIP Logger ID is required for this On-Duty leave type.", path: ["bipLoggerId"] });
       }
     }
   });
@@ -111,6 +119,11 @@ async function computeServerLeaveDuration(params: {
 export const POST = handler(async (request: Request) => {
   const user = await requireApiUser();
   const data = createLeaveSchema.parse(await request.json());
+
+  const todayIst = toDayKey();
+  if (data.fromDate.slice(0, 10) < todayIst || data.toDate.slice(0, 10) < todayIst) {
+    return fail("Past dates are not allowed for leave requests. Please choose today or a future date.", 422);
+  }
 
   const existingDuplicate = await prisma.leaveRequest.findFirst({
     where: {
@@ -183,7 +196,10 @@ export const POST = handler(async (request: Request) => {
         reason,
         remarks,
         venueDetails: data.venueDetails.trim(),
-        companyDetails: data.companyDetails.trim(),
+        companyDetails:
+          requiresBipLoggerId(data.leaveType) && data.bipLoggerId.trim()
+            ? `${data.companyDetails.trim()} · BIP Logger ID: ${data.bipLoggerId.trim()}`
+            : data.companyDetails.trim(),
         status: "PENDING",
       },
     });
@@ -317,13 +333,13 @@ export const PATCH = handler(async (request: Request) => {
     return fail("Status is required.", 400);
   }
 
-  // Student self-cancellation (or assigned mentor / global admin cancelling on behalf)
+  // Student self-cancellation is disabled; only assigned mentor or global admin may cancel on behalf
   if (status === "CANCELLED") {
     const canCancelOthers =
       isAdminLike(user as PermissionSubject) ||
       (user.role === "MENTOR" && matchesMentor(leave.user?.mentorName, user.name));
-    if (leave.userId !== user.id && !canCancelOthers) {
-      return fail("You can only cancel your own leave requests.", 403);
+    if (!canCancelOthers) {
+      return fail("Leave cancellation is disabled for students.", 403);
     }
     if (leave.status === "CANCELLED" || leave.status === "REJECTED") {
       return fail(`This leave request has already been ${leave.status.toLowerCase()}.`, 409);

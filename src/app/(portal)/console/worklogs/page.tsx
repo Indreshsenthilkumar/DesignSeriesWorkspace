@@ -166,6 +166,8 @@ export default async function ConsoleWorklogsPage({
     prisma.leaveRequest.findMany({
       where: {
         status: { in: ["APPROVED", "Approved", "approved"] },
+        activityId: null,
+        leaveType: { not: "Activity Leave" },
         user: { role: { in: ["STUDENT", "STUDENT_ADMIN", "ADMIN"] }, systemStatus: "ACTIVE" },
       },
       select: {
