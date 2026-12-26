@@ -9,12 +9,12 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { Icon, type IconName } from "@/components/ui/Icon";
+import { ProgressBar } from "@/components/ui/Progress";
 import { GmailSectionSearch } from "@/components/ui/GmailSectionSearch";
 import { Table, TableWrap, THead, TBody, TR, TH, TD } from "@/components/ui/Table";
 import { useToast } from "@/components/ui/Toast";
 import { formatRewardPercent, roundRewardScore } from "@/lib/constants";
 import { formatDay, formatIstDateLabel, formatIstTimeLabel } from "@/lib/dates";
-import type { StudentSheetRewardResult } from "@/lib/external-reward-sheet";
 import type { RewardCategory } from "@/lib/rewards-engine";
 
 type UserSummary = {
@@ -137,26 +137,6 @@ export function RewardsClient({
     setSummary(initialSummary);
   }, [initialSummary]);
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
-  const [sheetReward, setSheetReward] = useState<StudentSheetRewardResult | null>(null);
-  const [sheetLoading, setSheetLoading] = useState(true);
-
-  useEffect(() => {
-    let active = true;
-    fetch("/api/rewards/sheet", { cache: "no-store" })
-      .then((res) => res.json())
-      .then((json) => {
-        if (active && json?.ok && json.data) {
-          setSheetReward(json.data as StudentSheetRewardResult);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setSheetLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
   const [typeFilter, setTypeFilter] = useState<"ALL" | "DEDUCTIONS" | "MANUAL">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [infoModalOpen, setInfoModalOpen] = useState(false);
@@ -285,68 +265,36 @@ export function RewardsClient({
             </p>
           </div>
 
-          {/* Right Sheet Reward Points Card (Isolated from portal compliance engine) */}
+          {/* Right Standing Gauge */}
           <div
-            className="flex min-w-[250px] flex-col justify-center rounded-2xl border p-4"
+            className="flex min-w-[230px] flex-col justify-center rounded-2xl border p-4"
             style={{
               background: "var(--surface-sunken)",
               borderColor: "var(--line-soft)",
             }}
           >
-            <div className="flex items-center justify-between gap-2 text-[11.5px] font-semibold text-[var(--text-strong)]">
-              <span>Reward Points {sheetReward?.tabName ? `(${sheetReward.tabName})` : ""}</span>
-              {sheetReward?.sheetUrl ? (
-                <a
-                  href={sheetReward.sheetUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[11px] font-semibold text-[#1a73e8] hover:underline"
-                >
-                  Sheet
-                </a>
-              ) : null}
+            <div className="flex items-center justify-between text-[12px] font-semibold text-[var(--text-strong)]">
+              <span>Compliance Standing</span>
+              <span className="tabular-nums text-[#1a73e8]">
+                {formatRewardPercent(summary.score)}
+              </span>
             </div>
-
-            {sheetLoading ? (
-              <div className="mt-2.5 text-[11.5px] text-[var(--text-faint)]">
-                Fetching sheet points…
-              </div>
-            ) : sheetReward?.status === "OK" ? (
-              <div className="mt-2.5 grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-xl bg-[var(--surface-raised)] border border-[var(--line-soft)] px-2 py-1.5">
-                  <div className="text-[9.5px] font-semibold uppercase tracking-wide text-[var(--text-faint)]">
-                    Cumulative
-                  </div>
-                  <div className="mt-0.5 text-[13.5px] font-bold text-[var(--text-strong)] tabular-nums">
-                    {sheetReward.cumulativePoints}
-                  </div>
-                </div>
-                <div className="rounded-xl bg-[var(--surface-raised)] border border-[var(--line-soft)] px-2 py-1.5">
-                  <div className="text-[9.5px] font-semibold uppercase tracking-wide text-[var(--text-faint)]">
-                    Redeemed
-                  </div>
-                  <div className="mt-0.5 text-[13.5px] font-bold text-amber-600 tabular-nums">
-                    {sheetReward.redeemedPoints}
-                  </div>
-                </div>
-                <div className="rounded-xl bg-[var(--surface-raised)] border border-[var(--line-soft)] px-2 py-1.5">
-                  <div className="text-[9.5px] font-semibold uppercase tracking-wide text-[var(--text-faint)]">
-                    Balance
-                  </div>
-                  <div className="mt-0.5 text-[13.5px] font-bold text-emerald-600 tabular-nums">
-                    {sheetReward.balancePoints}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="mt-2 text-[11.5px] text-[var(--text-muted)]">
-                {sheetReward?.status === "AUTH_REQUIRED"
-                  ? "Sheet requires @bitsathy.ac.in Google access — click Sheet above to view."
-                  : sheetReward?.status === "NOT_FOUND"
-                  ? `Roll No ${user.rollNo} not found in ${sheetReward.tabName} tab.`
-                  : "Department sheet points unavailable."}
-              </div>
-            )}
+            <div className="mt-2.5">
+              <ProgressBar
+                value={summary.percentage}
+                tone={
+                  summary.score >= 85
+                    ? "green"
+                    : summary.score >= 70
+                    ? "amber"
+                    : "red"
+                }
+              />
+            </div>
+            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[var(--text-faint)] tabular-nums">
+              <span>Deducted: -{formatRewardPercent(totalDeducted)}</span>
+              <span>Transactions: {summary.transactions.length}</span>
+            </div>
           </div>
         </div>
       </Card>
