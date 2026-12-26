@@ -718,9 +718,9 @@ export function WorklogClient({
                       {selectedLog
                         ? "Showing worklog entry for this date below."
                         : selectedExtStatus === "APPROVED"
-                          ? "Extension approved — submit within 24 hours of your applied time."
+                          ? "Extension approved — submit within 12 hours of approval."
                           : selectedExtStatus === "EXPIRED"
-                            ? "Your 24-hour worklog extension window has expired — this date is permanently locked."
+                            ? "Your 12-hour worklog extension window from approval has expired — this date is permanently locked."
                             : selectedExtStatus === "PENDING"
                               ? "Your extension request for this date is awaiting mentor approval."
                               : selectedDate === today && !todayClosed
