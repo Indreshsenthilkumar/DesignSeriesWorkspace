@@ -171,7 +171,88 @@ export function AdminRewardsClient({
     "tier",
   ]);
   const [exporting, setExporting] = useState(false);
+  const [sheetModalOpen, setSheetModalOpen] = useState(false);
+  const [sheetPasteText, setSheetPasteText] = useState("");
+  const [sheetImporting, setSheetImporting] = useState(false);
   const [syncingPending, setSyncingPending] = useState(false);
+
+  const parseSheetMatrix = (rows: unknown[][], tabName: string) => {
+    const entries: Array<{
+      rollNo: string;
+      tabName: string;
+      cumulativePoints: string;
+      redeemedPoints: string;
+      balancePoints: string;
+    }> = [];
+    let rollIdx = -1;
+    let cumIdx = -1;
+    let redIdx = -1;
+    let balIdx = -1;
+
+    for (const rawRow of rows) {
+      const cols = rawRow.map((c) => String(c ?? "").trim());
+      if (rollIdx === -1) {
+        const upper = cols.map((c) => c.toUpperCase());
+        const rIdx = upper.findIndex((c) => c.includes("ROLL NO") || c === "REG NO");
+        if (rIdx !== -1) {
+          rollIdx = rIdx;
+          cumIdx = upper.findIndex((c) => c.includes("CUMULATIVE"));
+          redIdx = upper.findIndex((c) => c.includes("REEDEMED") || c.includes("REDEEMED"));
+          balIdx = upper.findIndex((c) => c.includes("BALANCE"));
+          continue;
+        }
+      } else {
+        const roll = (cols[rollIdx] ?? "").trim().toUpperCase();
+        if (!roll || roll === "TOTAL" || roll.includes("MENTOR")) continue;
+        entries.push({
+          rollNo: roll,
+          tabName,
+          cumulativePoints: (cumIdx >= 0 ? cols[cumIdx] : "") || "0",
+          redeemedPoints: (redIdx >= 0 ? cols[redIdx] : "") || "0",
+          balancePoints: (balIdx >= 0 ? cols[balIdx] : "") || "0",
+        });
+      }
+    }
+    return entries;
+  };
+
+  const handleImportSheetEntries = async (
+    entries: Array<{
+      rollNo: string;
+      tabName: string;
+      cumulativePoints: string;
+      redeemedPoints: string;
+      balancePoints: string;
+    }>
+  ) => {
+    if (entries.length === 0) {
+      toast.warning(
+        "No rows detected",
+        "Make sure the sheet includes ROLL NO., CUMULATIVE REWARD POINTS, REEDEMED POINTS, and BALANCE POINTS columns."
+      );
+      return;
+    }
+    setSheetImporting(true);
+    try {
+      const res = await fetch("/api/admin/rewards/sheet-import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entries }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        toast.error("Sheet sync failed", json.error || "Could not save sheet points.");
+        return;
+      }
+      toast.success("Sheet Reward Points synced", `${json.data.count} student(s) updated.`);
+      setSheetPasteText("");
+      setSheetModalOpen(false);
+    } catch {
+      toast.error("Network error", "Could not upload sheet points.");
+    } finally {
+      setSheetImporting(false);
+    }
+  };
 
   const summaryColumnDefs = useMemo(
     () => [
@@ -904,6 +985,15 @@ export function AdminRewardsClient({
         description="100% baseline compliance policy — customize rule deductions, From–To date window, scheduled holidays, manual adjustments, and deduction transactions."
         actions={
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="upload"
+              onClick={() => setSheetModalOpen(true)}
+              className="rounded-full"
+            >
+              Sync Sheet Points
+            </Button>
             <Button
               variant="secondary"
               size="sm"
@@ -2210,6 +2300,79 @@ export function AdminRewardsClient({
         }))}
         onSaved={() => void refreshData()}
       />
+
+      {/* Sync External Sheet Reward Points Modal */}
+      <Modal
+        open={sheetModalOpen}
+        onClose={() => !sheetImporting && setSheetModalOpen(false)}
+        title="Sync Department Sheet Reward Points"
+        description="Upload an Excel/CSV export or paste copied rows from the Google Sheet (with ROLL NO., CUMULATIVE REWARD POINTS, REEDEMED POINTS, BALANCE POINTS)."
+        size="lg"
+      >
+        <div className="space-y-4 text-xs">
+          <Field label="Upload Excel (.xlsx / .csv) from Google Sheet">
+            <Input
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              disabled={sheetImporting}
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                try {
+                  const XLSX = await import("xlsx");
+                  const buf = await file.arrayBuffer();
+                  const wb = XLSX.read(buf, { type: "array" });
+                  const allEntries: Array<{
+                    rollNo: string;
+                    tabName: string;
+                    cumulativePoints: string;
+                    redeemedPoints: string;
+                    balancePoints: string;
+                  }> = [];
+                  for (const sheetName of wb.SheetNames) {
+                    const ws = wb.Sheets[sheetName];
+                    const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1 });
+                    allEntries.push(...parseSheetMatrix(rows, sheetName));
+                  }
+                  await handleImportSheetEntries(allEntries);
+                } catch {
+                  toast.error("Could not read file", "Ensure it is a valid .xlsx or .csv file.");
+                } finally {
+                  e.target.value = "";
+                }
+              }}
+            />
+          </Field>
+
+          <Field label="Or Paste Copied Rows Directly from Google Sheet">
+            <textarea
+              rows={6}
+              value={sheetPasteText}
+              onChange={(e) => setSheetPasteText(e.target.value)}
+              placeholder="Copy rows (including the ROLL NO. header row) from your Google Sheet tab and paste here…"
+              className="w-full rounded-xl border border-[var(--line-default)] bg-[var(--surface-raised)] p-3 text-xs text-[var(--text-strong)] focus:border-[var(--color-brand-blue)] focus:outline-none"
+            />
+          </Field>
+
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" disabled={sheetImporting} onClick={() => setSheetModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              loading={sheetImporting}
+              disabled={!sheetPasteText.trim()}
+              onClick={() => {
+                const lines = sheetPasteText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+                const matrix = lines.map((l) => l.split(l.includes("\t") ? "\t" : ","));
+                void handleImportSheetEntries(parseSheetMatrix(matrix, ""));
+              }}
+            >
+              Sync Pasted Rows
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Detailed Download Options Modal (Excel / CSV / PDF + Column Picker) */}
       <Modal
