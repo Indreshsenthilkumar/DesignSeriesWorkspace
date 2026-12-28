@@ -5,6 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { LinkedinEmbedFrame } from "@/components/features/LinkedinEmbedFrame";
+import {
+  type AdminPeerOverviewData,
+  LinkedinPeerAdminPanel,
+} from "@/components/features/LinkedinPeerAdminPanel";
 import { PersonCell } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -44,20 +48,22 @@ export function LinkedinConsole({
   filters,
   initialView,
   options,
+  peerOverview,
 }: {
   posts: FeedPostItem[];
   weeklyRoster: WeeklyStudentSummary[];
   week: WeekInfo;
   target: number;
   filters: { scope: string; status: string; domain: string; year: string };
-  initialView: "LIST" | "EMBEDDED";
+  initialView: "LIST" | "EMBEDDED" | "PEER";
   options: { domains: string[]; years: string[] };
+  peerOverview: AdminPeerOverviewData;
 }) {
   const router = useRouter();
   const toast = useToast();
 
   const [posts, setPosts] = useState<FeedPostItem[]>(initialPosts);
-  const [view, setView] = useState<"LIST" | "EMBEDDED">(initialView);
+  const [view, setView] = useState<"LIST" | "EMBEDDED" | "PEER">(initialView);
   const [rosterOpen, setRosterOpen] = useState(true);
   const [query, setQuery] = useState("");
   const [targetFilter, setTargetFilter] = useState<"ALL" | "MET" | "IN_PROGRESS" | "ZERO" | "OVERDUE">("ALL");
@@ -299,6 +305,19 @@ export function LinkedinConsole({
                 >
                   <Icon name="linkedin" className="h-3.5 w-3.5" />
                   Embedded View
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView("PEER")}
+                  className={cn(
+                    "inline-flex h-8 items-center gap-1.5 rounded-[10px] px-3 text-[12.5px] font-semibold transition-all cursor-pointer",
+                    view === "PEER"
+                      ? "bg-[var(--surface-raised)] text-[var(--color-brand-blue)] shadow-xs"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+                  )}
+                >
+                  <Icon name="users" className="h-3.5 w-3.5" />
+                  Peer Evaluation
                 </button>
               </div>
 
@@ -547,7 +566,7 @@ export function LinkedinConsole({
       </Card>
 
       {/* Expandable Weekly Target Roster Panel */}
-      {rosterOpen ? (
+      {view !== "PEER" && rosterOpen ? (
         <Card>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
             <div>
@@ -697,8 +716,10 @@ export function LinkedinConsole({
         </Card>
       ) : null}
 
-      {/* Main Content: Empty or List / Embedded View */}
-      {filteredPosts.length === 0 ? (
+      {/* Main Content: Peer Evaluation, Empty, or List / Embedded View */}
+      {view === "PEER" ? (
+        <LinkedinPeerAdminPanel initialOverview={peerOverview} options={options} />
+      ) : filteredPosts.length === 0 ? (
         <EmptyState
           tone="green"
           icon="linkedin"

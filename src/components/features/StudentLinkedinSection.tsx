@@ -18,7 +18,13 @@ import type {
 } from "@/lib/linkedin-queries";
 import { cn } from "@/lib/utils";
 
+import type {
+  StudentOwnPostPeerSummary,
+  StudentPeerAssignmentItem,
+} from "@/lib/linkedin-peer";
+
 import { LinkedinFeedPostCard } from "./LinkedinFeedPostCard";
+import { LinkedinPeerEvalTab } from "./LinkedinPeerEvalTab";
 import { SubmitLinkedinModal } from "./SubmitLinkedinModal";
 
 type WeekInfo = {
@@ -80,6 +86,7 @@ export function StudentLinkedinSection({
   initialOthersPosts,
   initialHasMoreOthers = false,
   analytics,
+  peerEvaluation,
 }: {
   viewerId: string;
   viewerIsModerator?: boolean;
@@ -91,12 +98,21 @@ export function StudentLinkedinSection({
   initialOthersPosts: FeedPostItem[];
   initialHasMoreOthers?: boolean;
   analytics: OwnerLinkedinAnalytics;
+  peerEvaluation?: {
+    enabled: boolean;
+    assignments: StudentPeerAssignmentItem[];
+    myPostSummaries: StudentOwnPostPeerSummary[];
+    pendingCount: number;
+  };
 }) {
   void _weeklyVerifiedCount;
   const router = useRouter();
   const toast = useToast();
 
-  const [tab, setTab] = useState<"FEED" | "MINE">(initialOthersPosts.length > 0 ? "FEED" : "MINE");
+  const [tab, setTab] = useState<"FEED" | "MINE" | "PEER">(
+    initialOthersPosts.length > 0 ? "FEED" : "MINE"
+  );
+  const [pendingPeerCount, setPendingPeerCount] = useState(peerEvaluation?.pendingCount ?? 0);
   const [weekOnlyFeed, setWeekOnlyFeed] = useState(false);
   const [query, setQuery] = useState("");
   const [myPosts, setMyPosts] = useState<FeedPostItem[]>(initialMyPosts);
@@ -474,9 +490,32 @@ export function StudentLinkedinSection({
               </span>
             ) : null}
           </button>
+
+          <button
+            type="button"
+            onClick={() => setTab("PEER")}
+            className={cn(
+              "inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] font-medium transition-colors cursor-pointer",
+              tab === "PEER"
+                ? "bg-[#e8f0fe] text-[#1a73e8] dark:bg-blue-950/50 dark:text-blue-300"
+                : "text-[var(--text-muted)] hover:bg-[var(--surface-inset)] hover:text-[var(--text-strong)]"
+            )}
+          >
+            Peer Evaluation
+            {pendingPeerCount > 0 ? (
+              <span className="rounded-full bg-[#f9ab00] px-1.5 py-0.2 text-[10.5px] font-bold text-white tabular-nums">
+                {pendingPeerCount} due
+              </span>
+            ) : peerEvaluation && peerEvaluation.assignments.length > 0 ? (
+              <span className="text-[11.5px] opacity-70 tabular-nums">
+                ({peerEvaluation.assignments.length})
+              </span>
+            ) : null}
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+        {tab !== "PEER" && (
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
           <div className="min-w-[180px] flex-1 sm:w-56 sm:flex-initial">
             <Input
               icon="search"
@@ -511,11 +550,18 @@ export function StudentLinkedinSection({
               Mark seen
             </button>
           ) : null}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* 3. Tab Content */}
-      {tab === "FEED" ? (
+      {tab === "PEER" ? (
+        <LinkedinPeerEvalTab
+          initialAssignments={peerEvaluation?.assignments ?? []}
+          initialMyPostSummaries={peerEvaluation?.myPostSummaries ?? []}
+          onPendingCountChange={setPendingPeerCount}
+        />
+      ) : tab === "FEED" ? (
         filteredFeed.length === 0 ? (
           <EmptyState
             tone="blue"

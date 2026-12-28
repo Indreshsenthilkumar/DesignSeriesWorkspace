@@ -5,6 +5,7 @@ import { LinkButton } from "@/components/ui/Button";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { requirePermission } from "@/lib/auth";
 import { getAdminLinkedinConsoleData } from "@/lib/linkedin-queries";
+import { getAdminPeerEvaluationOverview } from "@/lib/linkedin-peer";
 import { filterOptions } from "@/lib/queries";
 
 import { LinkedinConsole } from "./LinkedinConsole";
@@ -31,9 +32,10 @@ export default async function ConsoleLinkedinPage({
   const scope = params.scope === "ALL" ? "ALL" : "WEEK";
   const domain = params.domain ?? "ALL";
   const year = params.year ?? "ALL";
-  const initialView = params.view === "embedded" ? "EMBEDDED" : "LIST";
+  const initialView =
+    params.view === "embedded" ? "EMBEDDED" : params.view === "peer" ? "PEER" : "LIST";
 
-  const [data, options] = await Promise.all([
+  const [data, options, peerOverview] = await Promise.all([
     getAdminLinkedinConsoleData({
       viewerId: user.id,
       weekAnchor: params.week,
@@ -43,6 +45,7 @@ export default async function ConsoleLinkedinPage({
       year,
     }),
     filterOptions(),
+    getAdminPeerEvaluationOverview(),
   ]);
 
   return (
@@ -100,6 +103,7 @@ export default async function ConsoleLinkedinPage({
         filters={{ scope, status, domain, year }}
         initialView={initialView}
         options={{ domains: options.domains, years: options.years }}
+        peerOverview={peerOverview}
       />
     </div>
   );

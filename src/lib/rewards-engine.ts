@@ -55,6 +55,24 @@ export const CORE_REWARD_RULES = {
     defaultPoints: DEFAULT_REWARD_DEDUCTION,
     defaultGracePeriodDays: 0,
   },
+  LINKEDIN_PEER_LOW_SCORE: {
+    code: "LINKEDIN_PEER_LOW_SCORE",
+    name: "LinkedIn Post Low Peer Evaluation Score",
+    category: "LINKEDIN" as RewardCategory,
+    description:
+      "Deducted when a submitted LinkedIn post receives an average peer evaluation score below the configured passing threshold.",
+    defaultPoints: DEFAULT_REWARD_DEDUCTION,
+    defaultGracePeriodDays: 0,
+  },
+  LINKEDIN_PEER_EVAL_MISSED: {
+    code: "LINKEDIN_PEER_EVAL_MISSED",
+    name: "Missed LinkedIn Peer Evaluation",
+    category: "LINKEDIN" as RewardCategory,
+    description:
+      "Deducted when an assigned peer evaluator fails to complete their peer evaluations before the cycle deadline.",
+    defaultPoints: DEFAULT_REWARD_DEDUCTION,
+    defaultGracePeriodDays: 0,
+  },
   WORKLOG_MISSED: {
     code: "WORKLOG_MISSED",
     name: "Missed Daily Worklog",
@@ -116,6 +134,8 @@ export type CoreRuleCode = keyof typeof CORE_REWARD_RULES;
 const CORE_CODE_LIST: CoreRuleCode[] = [
   "CHECKIN_CHECKOUT_MISSED",
   "LINKEDIN_WEEKLY_TARGET_MISSED",
+  "LINKEDIN_PEER_LOW_SCORE",
+  "LINKEDIN_PEER_EVAL_MISSED",
   "WORKLOG_MISSED",
   "WORKLOG_EXTENSION_USED",
   "WORKLOG_EXTENSION_EXPIRED",
@@ -416,8 +436,33 @@ type EvaluationUser = {
     createdAt?: Date;
   }>;
   linkedinPosts: Array<{
+    id?: string;
     postedOn: string;
     reviewStatus: string;
+    peerAssignments?: Array<{
+      status: string;
+      scorePct: number | null;
+      cycle: {
+        id: string;
+        evalWeekSunday: string;
+        evalWeekSaturday: string;
+        deadlineAt: Date | string;
+        minPassingScorePct: number;
+        lowScorePenaltyPoints: number;
+      };
+    }>;
+  }>;
+  linkedinPeerAssignments?: Array<{
+    id: string;
+    status: string;
+    cycle: {
+      id: string;
+      sourceWeekSunday: string;
+      evalWeekSunday: string;
+      evalWeekSaturday: string;
+      deadlineAt: Date | string;
+      missedEvalPenaltyPoints: number;
+    };
   }>;
   rewardTransactions: Array<{
     ruleId: string | null;
@@ -877,6 +922,120 @@ export function evaluateUserCompliance(
       }
     }
 
+    // 4b. Evaluate LinkedIn Peer Evaluation penalties (Low-Score Author & Missed Evaluator)
+    const peerLowScoreRule = ruleMap.get("LINKEDIN_PEER_LOW_SCORE");
+    const peerEvalMissedRule = ruleMap.get("LINKEDIN_PEER_EVAL_MISSED");
+
+    if (!peerLowScoreRule || peerLowScoreRule.isEnabled) {
+      for (const post of user.linkedinPosts) {
+        if (!post.id || !post.peerAssignments || post.peerAssignments.length === 0) continue;
+        if (post.postedOn < windowStart) continue;
+        if (windowEnd && post.postedOn > windowEnd) continue;
+
+        const firstCycle = post.peerAssignments[0]?.cycle;
+        if (!firstCycle) continue;
+        const deadlineMs = new Date(firstCycle.deadlineAt).getTime();
+        if (nowMs <= deadlineMs) continue;
+
+        const completed = post.peerAssignments.filter(
+          (a) => a.status === "COMPLETED" && typeof a.scorePct === "number"
+        );
+        if (completed.length === 0) continue;
+
+        const avgPct =
+          Math.round(
+            (completed.reduce((s, a) => s + (a.scorePct ?? 0), 0) / completed.length) * 100
+          ) / 100;
+        if (avgPct < firstCycle.minPassingScorePct) {
+          const rawPts =
+            firstCycle.lowScorePenaltyPoints > 0
+              ? firstCycle.lowScorePenaltyPoints
+              : peerLowScoreRule?.points ?? DEFAULT_REWARD_DEDUCTION;
+          const pts = roundRewardScore(rawPts);
+          if (pts > 0) {
+            candidates.push({
+              ruleId: peerLowScoreRule?.id,
+              ruleCode: "LINKEDIN_PEER_LOW_SCORE",
+              category: "LINKEDIN",
+              type: "DEDUCTION",
+              points: -Math.abs(pts),
+              entityType: "LinkedinPost",
+              entityId: `linkedin_peer_low_${post.id}`,
+              reason: `LinkedIn post (${post.postedOn}) scored ${avgPct.toFixed(1)}% in peer evaluation (below ${firstCycle.minPassingScorePct}%)`,
+              meta: JSON.stringify({
+                postId: post.id,
+                postedOn: post.postedOn,
+                avgPct,
+                minPassingScorePct: firstCycle.minPassingScorePct,
+                reviewCount: completed.length,
+              }),
+              sortMs: deadlineMs,
+              createdAt: new Date(deadlineMs),
+            });
+          }
+        }
+      }
+    }
+
+    if (
+      (!peerEvalMissedRule || peerEvalMissedRule.isEnabled) &&
+      user.linkedinPeerAssignments &&
+      user.linkedinPeerAssignments.length > 0
+    ) {
+      const byCycle = new Map<
+        string,
+        {
+          cycle: NonNullable<EvaluationUser["linkedinPeerAssignments"]>[number]["cycle"];
+          pending: number;
+          total: number;
+        }
+      >();
+      for (const a of user.linkedinPeerAssignments) {
+        const entry = byCycle.get(a.cycle.id) ?? {
+          cycle: a.cycle,
+          pending: 0,
+          total: 0,
+        };
+        entry.total += 1;
+        if (a.status !== "COMPLETED") entry.pending += 1;
+        byCycle.set(a.cycle.id, entry);
+      }
+      for (const { cycle, pending, total } of byCycle.values()) {
+        if (pending <= 0) continue;
+        if (cycle.evalWeekSaturday < windowStart) continue;
+        if (windowEnd && cycle.evalWeekSunday > windowEnd) continue;
+        const deadlineMs = new Date(cycle.deadlineAt).getTime();
+        if (nowMs <= deadlineMs) continue;
+
+        const rawPts =
+          cycle.missedEvalPenaltyPoints > 0
+            ? cycle.missedEvalPenaltyPoints
+            : peerEvalMissedRule?.points ?? DEFAULT_REWARD_DEDUCTION;
+        const pts = roundRewardScore(rawPts);
+        if (pts > 0) {
+          candidates.push({
+            ruleId: peerEvalMissedRule?.id,
+            ruleCode: "LINKEDIN_PEER_EVAL_MISSED",
+            category: "LINKEDIN",
+            type: "DEDUCTION",
+            points: -Math.abs(pts),
+            entityType: "LinkedinPeerCycle",
+            entityId: `linkedin_peer_missed_${cycle.id}`,
+            reason: `Missed ${pending}/${total} assigned LinkedIn peer evaluations for ${cycle.evalWeekSunday} – ${cycle.evalWeekSaturday}`,
+            meta: JSON.stringify({
+              cycleId: cycle.id,
+              sourceWeekSunday: cycle.sourceWeekSunday,
+              evalWeekSunday: cycle.evalWeekSunday,
+              pending,
+              total,
+            }),
+            sortMs: deadlineMs,
+            createdAt: new Date(deadlineMs),
+          });
+        }
+      }
+    }
+
     // Evaluate overdue assigned tasks where no worklog was linked on or before dueDate.
     // Once the deadline passes without a linked worklog, the deduction is never reverted
     // even if a worklog is linked to the task after the deadline.
@@ -1175,7 +1334,42 @@ export async function calculateUserRewardScore(
           select: { activityId: true, status: true },
         },
         extensions: { where: { status: "APPROVED" } },
-        linkedinPosts: true,
+        linkedinPosts: {
+          include: {
+            peerAssignments: {
+              select: {
+                status: true,
+                scorePct: true,
+                cycle: {
+                  select: {
+                    id: true,
+                    evalWeekSunday: true,
+                    evalWeekSaturday: true,
+                    deadlineAt: true,
+                    minPassingScorePct: true,
+                    lowScorePenaltyPoints: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+        linkedinPeerAssignments: {
+          select: {
+            id: true,
+            status: true,
+            cycle: {
+              select: {
+                id: true,
+                sourceWeekSunday: true,
+                evalWeekSunday: true,
+                evalWeekSaturday: true,
+                deadlineAt: true,
+                missedEvalPenaltyPoints: true,
+              },
+            },
+          },
+        },
         rewardTransactions: { where: { isManual: true } },
       },
     }),
@@ -1365,7 +1559,42 @@ export async function recalculateAllRewardScores(_actorId?: string) {
           select: { activityId: true, status: true },
         },
         extensions: { where: { status: "APPROVED" } },
-        linkedinPosts: true,
+        linkedinPosts: {
+          include: {
+            peerAssignments: {
+              select: {
+                status: true,
+                scorePct: true,
+                cycle: {
+                  select: {
+                    id: true,
+                    evalWeekSunday: true,
+                    evalWeekSaturday: true,
+                    deadlineAt: true,
+                    minPassingScorePct: true,
+                    lowScorePenaltyPoints: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+        linkedinPeerAssignments: {
+          select: {
+            id: true,
+            status: true,
+            cycle: {
+              select: {
+                id: true,
+                sourceWeekSunday: true,
+                evalWeekSunday: true,
+                evalWeekSaturday: true,
+                deadlineAt: true,
+                missedEvalPenaltyPoints: true,
+              },
+            },
+          },
+        },
         rewardTransactions: { where: { isManual: true } },
       },
     }),
