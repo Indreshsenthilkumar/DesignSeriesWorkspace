@@ -68,6 +68,7 @@ model User {
   linkedinReactions    LinkedinReaction[]
   linkedinComments     LinkedinComment[]
   linkedinViews        LinkedinPostView[]
+  linkedinPeerAssignments LinkedinPeerAssignment[] @relation("LinkedinPeerEvaluator")
   notes                Note[]
   notifications        Notification[]     @relation("NotificationAuthor")
   notificationFollowUps NotificationFollowUp[] @relation("FollowUpAuthor")
@@ -314,6 +315,7 @@ model LinkedinPost {
   portalReactions LinkedinReaction[]
   portalComments  LinkedinComment[]
   views           LinkedinPostView[]
+  peerAssignments LinkedinPeerAssignment[]
 
   @@index([userId, postedOn])
   @@index([reviewStatus, postedOn])
@@ -356,6 +358,69 @@ model LinkedinPostView {
   @@unique([postId, userId])
   @@index([postId])
   @@index([userId])
+}
+
+model LinkedinPeerConfig {
+  id                      String   @id @default("default")
+  enabled                 Boolean  @default(false)
+  postsPerEvaluator       Int      @default(3)
+  eligibleRoles           String   @default("[\"STUDENT\",\"STUDENT_ADMIN\"]")
+  eligibleYears           String   @default("[]")
+  eligibleDomains         String   @default("[]")
+  excludedUserIds         String   @default("[]")
+  criteriaJson            String   @default("[{\"id\":\"content\",\"name\":\"Content & Relevance\",\"description\":\"Clarity, originality, and relevance of the post\",\"maxPoints\":4},{\"id\":\"technical\",\"name\":\"Technical / Design Depth\",\"description\":\"Depth of learning, visuals, or build-in-public insight\",\"maxPoints\":3},{\"id\":\"presentation\",\"name\":\"Formatting & Presentation\",\"description\":\"Structure, readability, and professional tone\",\"maxPoints\":3}]")
+  minPassingScorePct      Float    @default(50)
+  lowScorePenaltyPoints   Float    @default(0.5)
+  missedEvalPenaltyPoints Float    @default(0.5)
+  evalStartOffsetDays     Int      @default(1)
+  evalStartTime           String   @default("09:00")
+  evalEndOffsetDays       Int      @default(6)
+  evalEndTime             String   @default("23:59")
+  updatedAt               DateTime @updatedAt
+}
+
+model LinkedinPeerCycle {
+  id                      String                   @id @default(cuid())
+  sourceWeekSunday        String                   @unique
+  sourceWeekSaturday      String
+  evalWeekSunday          String
+  evalWeekSaturday        String
+  startsAt                DateTime
+  deadlineAt              DateTime
+  status                  String                   @default("ACTIVE")
+  criteriaSnapshotJson    String                   @default("[]")
+  minPassingScorePct      Float                    @default(50)
+  lowScorePenaltyPoints   Float                    @default(0.5)
+  missedEvalPenaltyPoints Float                    @default(0.5)
+  createdById             String?
+  createdAt               DateTime                 @default(now())
+  assignments             LinkedinPeerAssignment[]
+
+  @@index([evalWeekSunday])
+  @@index([status, deadlineAt])
+}
+
+model LinkedinPeerAssignment {
+  id          String            @id @default(cuid())
+  cycleId     String
+  postId      String
+  evaluatorId String
+  status      String            @default("PENDING") // PENDING | COMPLETED
+  scoresJson  String            @default("{}")
+  totalScore  Float?
+  maxScore    Float?
+  scorePct    Float?
+  feedback    String            @default("")
+  submittedAt DateTime?
+  createdAt   DateTime          @default(now())
+  cycle       LinkedinPeerCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  post        LinkedinPost      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  evaluator   User              @relation("LinkedinPeerEvaluator", fields: [evaluatorId], references: [id], onDelete: Cascade)
+
+  @@unique([cycleId, postId, evaluatorId])
+  @@index([evaluatorId, status])
+  @@index([postId])
+  @@index([cycleId, status])
 }
 
 model RewardEntry {
