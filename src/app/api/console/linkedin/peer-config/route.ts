@@ -20,6 +20,7 @@ const patchConfigSchema = z.object({
   eligibleYears: z.array(z.string().trim()).optional(),
   eligibleDomains: z.array(z.string().trim()).optional(),
   excludedUserIds: z.array(z.string().trim()).optional(),
+  postSourceUserIds: z.array(z.string().trim()).optional(),
   criteria: z.array(criterionSchema).min(1).max(15).optional(),
   minPassingScorePct: z.number().min(0).max(100).optional(),
   lowScorePenaltyPoints: z.number().min(0).max(50).optional(),
@@ -50,6 +51,7 @@ export const PATCH = handler(async (request: Request) => {
   if (data.eligibleYears) updateData.eligibleYears = JSON.stringify(data.eligibleYears);
   if (data.eligibleDomains) updateData.eligibleDomains = JSON.stringify(data.eligibleDomains);
   if (data.excludedUserIds) updateData.excludedUserIds = JSON.stringify(data.excludedUserIds);
+  if (data.postSourceUserIds) updateData.postSourceUserIds = JSON.stringify(data.postSourceUserIds);
   if (data.criteria) {
     const validated = parsePeerCriteria(JSON.stringify(data.criteria));
     if (validated.length === 0) return fail("At least one valid criterion is required.", 422);

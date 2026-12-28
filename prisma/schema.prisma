@@ -368,6 +368,7 @@ model LinkedinPeerConfig {
   eligibleYears           String   @default("[]")
   eligibleDomains         String   @default("[]")
   excludedUserIds         String   @default("[]")
+  postSourceUserIds       String   @default("[]")
   criteriaJson            String   @default("[{\"id\":\"content\",\"name\":\"Content & Relevance\",\"description\":\"Clarity, originality, and relevance of the post\",\"maxPoints\":4},{\"id\":\"technical\",\"name\":\"Technical / Design Depth\",\"description\":\"Depth of learning, visuals, or build-in-public insight\",\"maxPoints\":3},{\"id\":\"presentation\",\"name\":\"Formatting & Presentation\",\"description\":\"Structure, readability, and professional tone\",\"maxPoints\":3}]")
   minPassingScorePct      Float    @default(50)
   lowScorePenaltyPoints   Float    @default(0.5)

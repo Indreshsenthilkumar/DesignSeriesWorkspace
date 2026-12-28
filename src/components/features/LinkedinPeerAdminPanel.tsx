@@ -41,6 +41,13 @@ export type AdminPeerOverviewData = {
     label: string;
   };
   sourcePostCount: number;
+  availableUsers: Array<{
+    id: string;
+    name: string;
+    rollNo: string;
+    domain: string;
+    year: string;
+  }>;
   cycles: Array<{
     id: string;
     sourceWeekSunday: string;
@@ -100,6 +107,20 @@ export type AdminPeerOverviewData = {
       year: string;
       pending: number;
       completed: number;
+      reviews: Array<{
+        assignmentId: string;
+        postId: string;
+        postUrl: string;
+        postedOn: string;
+        postAuthor: { id: string; name: string; rollNo: string; domain: string; year: string };
+        status: string;
+        scores: Record<string, number>;
+        totalScore: number | null;
+        maxScore: number | null;
+        scorePct: number | null;
+        feedback: string;
+        submittedAt: string | null;
+      }>;
     }>;
   } | null;
 };
@@ -121,6 +142,8 @@ export function LinkedinPeerAdminPanel({
   const [settingsOpen, setSettingsOpen] = useState(true);
   const [resultTab, setResultTab] = useState<"POSTS" | "EVALUATORS">("POSTS");
   const [expandedPostId, setExpandedPostId] = useState<string | null>(null);
+  const [expandedEvaluatorId, setExpandedEvaluatorId] = useState<string | null>(null);
+  const [authorQuery, setAuthorQuery] = useState("");
   const [search, setSearch] = useState("");
 
   const totalCriteriaMax = useMemo(
@@ -167,6 +190,7 @@ export function LinkedinPeerAdminPanel({
           eligibleRoles: configDraft.eligibleRoles,
           eligibleYears: configDraft.eligibleYears,
           eligibleDomains: configDraft.eligibleDomains,
+          postSourceUserIds: configDraft.postSourceUserIds,
           criteria: configDraft.criteria.map((c) => ({
             id: c.id,
             name: c.name.trim(),
@@ -669,6 +693,110 @@ export function LinkedinPeerAdminPanel({
               </div>
             </div>
 
+            {/* Specific Post Authors Filter (optional) */}
+            <div className="rounded-xl border p-3.5" style={{ borderColor: "var(--line-soft)", background: "var(--surface-inset)" }}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-[12.5px] font-semibold" style={{ color: "var(--text-strong)" }}>
+                    Specific Post Authors to Evaluate{" "}
+                    <span className="font-normal text-[var(--text-muted)]">
+                      ({configDraft.postSourceUserIds.length === 0 ? "All students' posts included" : `${configDraft.postSourceUserIds.length} selected`})
+                    </span>
+                  </p>
+                  <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                    Select specific users if only their posts should be sent for peer evaluation. Leave empty to include everyone.
+                  </p>
+                </div>
+                {configDraft.postSourceUserIds.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setConfigDraft((p) => ({ ...p, postSourceUserIds: [] }))}
+                  >
+                    Clear All (Include Everyone)
+                  </Button>
+                )}
+              </div>
+
+              {configDraft.postSourceUserIds.length > 0 && (
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {configDraft.postSourceUserIds.map((uid) => {
+                    const u = overview.availableUsers.find((x) => x.id === uid);
+                    if (!u) return null;
+                    return (
+                      <button
+                        key={uid}
+                        type="button"
+                        onClick={() =>
+                          setConfigDraft((p) => ({
+                            ...p,
+                            postSourceUserIds: p.postSourceUserIds.filter((id) => id !== uid),
+                          }))
+                        }
+                        className="inline-flex items-center gap-1 rounded-full border border-[#1a73e8] bg-[#e8f0fe] px-2.5 py-0.5 text-[11.5px] font-medium text-[#1a73e8] cursor-pointer"
+                      >
+                        {u.name} ({u.rollNo})
+                        <span aria-hidden="true">×</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="mt-2.5">
+                <Input
+                  placeholder="Search student name or roll no to add/remove..."
+                  value={authorQuery}
+                  onChange={(e) => setAuthorQuery(e.target.value)}
+                />
+                {authorQuery.trim().length > 0 && (
+                  <div
+                    className="mt-1.5 max-h-44 overflow-y-auto rounded-xl border bg-white p-1.5"
+                    style={{ borderColor: "var(--line-soft)" }}
+                  >
+                    {overview.availableUsers
+                      .filter((u) => {
+                        const q = authorQuery.trim().toLowerCase();
+                        return (
+                          u.name.toLowerCase().includes(q) ||
+                          u.rollNo.toLowerCase().includes(q) ||
+                          u.domain.toLowerCase().includes(q)
+                        );
+                      })
+                      .slice(0, 25)
+                      .map((u) => {
+                        const selected = configDraft.postSourceUserIds.includes(u.id);
+                        return (
+                          <button
+                            key={u.id}
+                            type="button"
+                            onClick={() =>
+                              setConfigDraft((p) => ({
+                                ...p,
+                                postSourceUserIds: selected
+                                  ? p.postSourceUserIds.filter((id) => id !== u.id)
+                                  : [...p.postSourceUserIds, u.id],
+                              }))
+                            }
+                            className={cn(
+                              "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors cursor-pointer",
+                              selected
+                                ? "bg-[#e8f0fe] text-[#1a73e8] font-medium"
+                                : "hover:bg-[var(--surface-inset)] text-[var(--text-strong)]"
+                            )}
+                          >
+                            <span>
+                              {u.name} <span className="text-[11px] opacity-75">({u.rollNo} · {u.domain})</span>
+                            </span>
+                            <span className="text-[11px] font-semibold">{selected ? "Selected" : "+ Add"}</span>
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+            </div>
+
             {/* Criteria Builder */}
             <div>
               <div className="mb-2 flex items-center justify-between gap-2">
@@ -866,29 +994,97 @@ export function LinkedinPeerAdminPanel({
               })}
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="flex flex-col gap-2.5">
               {filteredEvaluators.map((ev) => {
                 const missed = cycle.isPastDeadline && ev.pending > 0;
+                const expanded = expandedEvaluatorId === ev.id;
                 return (
                   <div
                     key={ev.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border p-3"
+                    className="rounded-xl border p-3"
                     style={{ borderColor: "var(--line-soft)" }}
                   >
-                    <PersonCell
-                      name={ev.name}
-                      meta={`${ev.rollNo} · ${shortYear(ev.year)}`}
-                    />
-                    <div className="flex flex-col items-end gap-1">
-                      <Badge tone={ev.pending === 0 ? "green" : missed ? "red" : "amber"}>
-                        {ev.completed}/{ev.completed + ev.pending} done
-                      </Badge>
-                      {missed && (
-                        <span className="text-[10.5px] font-medium text-[#d93025]">
-                          -{cycle.missedEvalPenaltyPoints} pts penalty
-                        </span>
-                      )}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <PersonCell
+                        name={ev.name}
+                        meta={`${ev.rollNo} · ${ev.domain} · ${shortYear(ev.year)}`}
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone={ev.pending === 0 ? "green" : missed ? "red" : "amber"}>
+                          {ev.completed}/{ev.completed + ev.pending} done
+                        </Badge>
+                        {missed && (
+                          <span className="text-[11px] font-medium text-[#d93025]">
+                            -{cycle.missedEvalPenaltyPoints} pts penalty
+                          </span>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setExpandedEvaluatorId(expanded ? null : ev.id)}
+                        >
+                          {expanded ? "Hide Reviews" : `View Reviews (${ev.reviews.length})`}
+                        </Button>
+                      </div>
                     </div>
+
+                    {expanded && (
+                      <div className="mt-3 flex flex-col gap-2 border-t pt-3" style={{ borderColor: "var(--line-soft)" }}>
+                        {ev.reviews.map((r) => (
+                          <div
+                            key={r.assignmentId}
+                            className="flex flex-col gap-1.5 rounded-lg px-3 py-2.5 text-[12px]"
+                            style={{ background: "var(--surface-inset)" }}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <span className="font-semibold" style={{ color: "var(--text-strong)" }}>
+                                  Post by {r.postAuthor.name} ({r.postAuthor.rollNo})
+                                </span>
+                                <span className="ml-2 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                                  Posted {formatDay(r.postedOn, "short")}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <Badge tone={r.status === "COMPLETED" ? "blue" : "amber"}>
+                                  {r.status === "COMPLETED"
+                                    ? `${r.totalScore}/${r.maxScore} (${r.scorePct}%)`
+                                    : "Pending"}
+                                </Badge>
+                                <a
+                                  href={r.postUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[11.5px] font-medium text-[#1a73e8] hover:underline"
+                                >
+                                  Open Post
+                                </a>
+                              </div>
+                            </div>
+
+                            {r.status === "COMPLETED" && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {cycle.criteria.map((c) => (
+                                  <span
+                                    key={c.id}
+                                    className="rounded-md bg-white px-2 py-0.5 text-[11px] border"
+                                    style={{ borderColor: "var(--line-soft)", color: "var(--text-muted)" }}
+                                  >
+                                    {c.name}: <strong className="text-[var(--text-strong)]">{r.scores[c.id] ?? 0}/{c.maxPoints}</strong>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+
+                            {r.feedback && (
+                              <p className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                                &ldquo;{r.feedback}&rdquo;
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               })}

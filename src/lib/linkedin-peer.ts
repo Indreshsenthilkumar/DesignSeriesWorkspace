@@ -22,6 +22,7 @@ export type PeerConfigDTO = {
   eligibleYears: string[];
   eligibleDomains: string[];
   excludedUserIds: string[];
+  postSourceUserIds: string[];
   criteria: PeerCriterion[];
   maxScore: number;
   minPassingScorePct: number;
@@ -49,6 +50,7 @@ export async function getOrCreatePeerConfig(): Promise<PeerConfigDTO> {
     eligibleYears: parseStringArrayJson(row.eligibleYears),
     eligibleDomains: parseStringArrayJson(row.eligibleDomains),
     excludedUserIds: parseStringArrayJson(row.excludedUserIds),
+    postSourceUserIds: parseStringArrayJson(row.postSourceUserIds),
     criteria,
     maxScore: computeMaxCriteriaScore(criteria),
     minPassingScorePct: row.minPassingScorePct,
@@ -80,11 +82,14 @@ export async function generatePeerCycleForWeek(params: {
     return { cycle: existing, created: false, assignedCount: existing._count.assignments };
   }
 
-  // Fetch all non-flagged posts submitted in the source Sun–Sat week
+  // Fetch all non-flagged posts submitted in the source Sun–Sat week (optionally filtered to specific authors)
   const posts = await prisma.linkedinPost.findMany({
     where: {
       postedOn: { gte: sourceWin.sunday, lte: sourceWin.saturday },
       reviewStatus: { not: "FLAGGED" },
+      ...(config.postSourceUserIds.length > 0
+        ? { userId: { in: config.postSourceUserIds } }
+        : {}),
     },
     select: { id: true, userId: true },
   });
@@ -416,7 +421,7 @@ export async function getAdminPeerEvaluationOverview(sourceWeekSunday?: string) 
   const sourceWin = getSundayWeekWindow(targetSourceSunday);
   const evalWin = getSundayWeekWindow(sourceWin.nextSunday);
 
-  const [cycles, selectedCycle, sourcePostCount] = await Promise.all([
+  const [cycles, selectedCycle, sourcePostCount, availableUsers] = await Promise.all([
     prisma.linkedinPeerCycle.findMany({
       orderBy: { sourceWeekSunday: "desc" },
       take: 16,
@@ -451,7 +456,18 @@ export async function getAdminPeerEvaluationOverview(sourceWeekSunday?: string) 
       where: {
         postedOn: { gte: sourceWin.sunday, lte: sourceWin.saturday },
         reviewStatus: { not: "FLAGGED" },
+        ...(config.postSourceUserIds.length > 0
+          ? { userId: { in: config.postSourceUserIds } }
+          : {}),
       },
+    }),
+    prisma.user.findMany({
+      where: {
+        systemStatus: "ACTIVE",
+        role: { in: ["STUDENT", "STUDENT_ADMIN"] },
+      },
+      orderBy: [{ name: "asc" }],
+      select: { id: true, name: true, rollNo: true, domain: true, year: true },
     }),
   ]);
 
@@ -480,7 +496,29 @@ export async function getAdminPeerEvaluationOverview(sourceWeekSunday?: string) 
 
     const evaluatorPending = new Map<
       string,
-      { id: string; name: string; rollNo: string; domain: string; year: string; pending: number; completed: number }
+      {
+        id: string;
+        name: string;
+        rollNo: string;
+        domain: string;
+        year: string;
+        pending: number;
+        completed: number;
+        reviews: Array<{
+          assignmentId: string;
+          postId: string;
+          postUrl: string;
+          postedOn: string;
+          postAuthor: { id: string; name: string; rollNo: string; domain: string; year: string };
+          status: string;
+          scores: Record<string, number>;
+          totalScore: number | null;
+          maxScore: number | null;
+          scorePct: number | null;
+          feedback: string;
+          submittedAt: string | null;
+        }>;
+      }
     >();
 
     for (const a of selectedCycle.assignments) {
@@ -511,9 +549,31 @@ export async function getAdminPeerEvaluationOverview(sourceWeekSunday?: string) 
         ...a.evaluator,
         pending: 0,
         completed: 0,
+        reviews: [],
       };
       if (a.status === "COMPLETED") ev.completed += 1;
       else ev.pending += 1;
+      let parsedScores: Record<string, number> = {};
+      try {
+        const s = JSON.parse(a.scoresJson || "{}");
+        if (s && typeof s === "object") parsedScores = s;
+      } catch {
+        parsedScores = {};
+      }
+      ev.reviews.push({
+        assignmentId: a.id,
+        postId: a.post.id,
+        postUrl: a.post.url,
+        postedOn: a.post.postedOn,
+        postAuthor: a.post.user,
+        status: a.status,
+        scores: parsedScores,
+        totalScore: a.totalScore,
+        maxScore: a.maxScore,
+        scorePct: a.scorePct,
+        feedback: a.feedback,
+        submittedAt: a.submittedAt ? a.submittedAt.toISOString() : null,
+      });
       evaluatorPending.set(a.evaluatorId, ev);
     }
 
@@ -557,6 +617,7 @@ export async function getAdminPeerEvaluationOverview(sourceWeekSunday?: string) 
     sourceWin,
     evalWin,
     sourcePostCount,
+    availableUsers,
     cycles: cycles.map((c) => ({
       id: c.id,
       sourceWeekSunday: c.sourceWeekSunday,
