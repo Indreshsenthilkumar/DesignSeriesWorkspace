@@ -139,6 +139,8 @@ export function LinkedinPeerAdminPanel({
   const [generating, setGenerating] = useState(false);
   const [loadingWeek, setLoadingWeek] = useState(false);
   const [confirmRegenerateOpen, setConfirmRegenerateOpen] = useState(false);
+  const [confirmRevokeOpen, setConfirmRevokeOpen] = useState(false);
+  const [revoking, setRevoking] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(true);
   const [resultTab, setResultTab] = useState<"POSTS" | "EVALUATORS">("POSTS");
   const [expandedPostId, setExpandedPostId] = useState<string | null>(null);
@@ -271,6 +273,29 @@ export function LinkedinPeerAdminPanel({
     }
   };
 
+  const revokeCycle = async () => {
+    if (!overview.selectedCycle) return;
+    setRevoking(true);
+    try {
+      const res = await fetch(
+        `/api/console/linkedin/peer-cycles?cycleId=${encodeURIComponent(overview.selectedCycle.id)}`,
+        { method: "DELETE" }
+      );
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        toast.error("Revoke failed", json.error || "Could not revoke peer evaluations.");
+        return;
+      }
+      setOverview(json.data);
+      setConfirmRevokeOpen(false);
+      toast.success("Peer evaluations revoked", "All assignments for this week were removed.");
+    } catch {
+      toast.error("Network error", "Could not revoke peer evaluations.");
+    } finally {
+      setRevoking(false);
+    }
+  };
+
   const toggleArrayValue = (key: "eligibleRoles" | "eligibleYears" | "eligibleDomains", val: string) => {
     setConfigDraft((prev) => {
       const cur = prev[key];
@@ -395,6 +420,15 @@ export function LinkedinPeerAdminPanel({
                 </Button>
                 <Button size="sm" variant="secondary" onClick={toggleCycleStatus}>
                   {cycle.status === "ACTIVE" ? "Close Cycle" : "Reopen Cycle"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  icon="trash"
+                  loading={revoking}
+                  onClick={() => setConfirmRevokeOpen(true)}
+                >
+                  Revoke Assignments
                 </Button>
               </>
             ) : (
@@ -1102,6 +1136,17 @@ export function LinkedinPeerAdminPanel({
         loading={generating}
         onClose={() => setConfirmRegenerateOpen(false)}
         onConfirm={() => triggerAssignment(true)}
+      />
+
+      <ConfirmDialog
+        open={confirmRevokeOpen}
+        title="Revoke All Peer Evaluation Assignments?"
+        message="This will permanently delete all assigned peer reviews and submitted scores for this week, and clear any pending peer evaluation requirements or penalties."
+        confirmLabel="Revoke Assignments"
+        destructive
+        loading={revoking}
+        onClose={() => setConfirmRevokeOpen(false)}
+        onConfirm={revokeCycle}
       />
     </div>
   );

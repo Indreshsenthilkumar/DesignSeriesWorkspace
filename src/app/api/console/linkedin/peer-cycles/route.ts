@@ -96,3 +96,42 @@ export const PATCH = handler(async (request: Request) => {
   const overview = await getAdminPeerEvaluationOverview(cycle.sourceWeekSunday);
   return ok(overview);
 });
+
+export const DELETE = handler(async (request: Request) => {
+  const actor = await requireApiPermission("permLinkedinTracker");
+  const { searchParams } = new URL(request.url);
+  const cycleId = searchParams.get("cycleId")?.trim();
+  if (!cycleId) return fail("cycleId is required.", 400);
+
+  const cycle = await prisma.linkedinPeerCycle.findUnique({
+    where: { id: cycleId },
+    select: {
+      id: true,
+      sourceWeekSunday: true,
+      assignments: { select: { evaluatorId: true, post: { select: { userId: true } } } },
+    },
+  });
+  if (!cycle) return fail("Peer evaluation cycle not found.", 404);
+
+  const affectedIds = Array.from(
+    new Set([
+      ...cycle.assignments.map((a) => a.evaluatorId),
+      ...cycle.assignments.map((a) => a.post.userId),
+    ])
+  );
+
+  await prisma.$transaction([
+    prisma.linkedinPeerCycle.delete({ where: { id: cycle.id } }),
+    ...(affectedIds.length > 0
+      ? [prisma.user.updateMany({ where: { id: { in: affectedIds } }, data: { rewardDirty: true } })]
+      : []),
+  ]);
+
+  await audit(actor.id, "LINKEDIN_PEER_CYCLE_REVOKE", "LinkedinPeerCycle", cycle.id, {
+    sourceWeekSunday: cycle.sourceWeekSunday,
+    revokedAssignments: cycle.assignments.length,
+  });
+
+  const overview = await getAdminPeerEvaluationOverview(cycle.sourceWeekSunday);
+  return ok(overview);
+});
