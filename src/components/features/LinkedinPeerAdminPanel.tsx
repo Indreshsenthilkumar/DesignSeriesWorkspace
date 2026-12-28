@@ -616,7 +616,7 @@ export function LinkedinPeerAdminPanel({
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <div>
                 <p className="mb-1.5 text-[12px] font-medium" style={{ color: "var(--text-muted)" }}>
-                  Eligible Roles
+                  Target Cohort Roles (Evaluators &amp; Posts)
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {["STUDENT", "STUDENT_ADMIN", "ADMIN"].map((role) => {

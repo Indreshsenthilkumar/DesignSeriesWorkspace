@@ -136,6 +136,16 @@ describe("LinkedIn Peer Evaluation: Assignment, Anonymity & Scoring", () => {
     assert.doesNotMatch(studentFn, /email/);
   });
 
+  it("scopes both posts and evaluators to the target cohort so untargeted users stay exempt", () => {
+    const src = fs.readFileSync(
+      path.join(process.cwd(), "src/lib/linkedin-peer.ts"),
+      "utf8"
+    );
+    assert.match(src, /function buildTargetCohortWhere/);
+    assert.match(src, /user:\s*targetCohortWhere/);
+    assert.match(src, /where:\s*targetCohortWhere/);
+  });
+
   it("summarizes post peer scores accurately", () => {
     const summary = summarizePostPeerScores([
       { status: "COMPLETED", totalScore: 6, maxScore: 10, scorePct: 60 },

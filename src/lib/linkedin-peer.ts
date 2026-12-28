@@ -64,6 +64,18 @@ export async function getOrCreatePeerConfig(): Promise<PeerConfigDTO> {
   };
 }
 
+function buildTargetCohortWhere(config: PeerConfigDTO) {
+  const roles =
+    config.eligibleRoles.length > 0 ? config.eligibleRoles : ["STUDENT", "STUDENT_ADMIN"];
+  return {
+    systemStatus: "ACTIVE" as const,
+    role: { in: roles },
+    ...(config.eligibleYears.length > 0 ? { year: { in: config.eligibleYears } } : {}),
+    ...(config.eligibleDomains.length > 0 ? { domain: { in: config.eligibleDomains } } : {}),
+    ...(config.excludedUserIds.length > 0 ? { id: { notIn: config.excludedUserIds } } : {}),
+  };
+}
+
 export async function generatePeerCycleForWeek(params: {
   sourceWeekSunday: string;
   actorId?: string | null;
@@ -82,11 +94,14 @@ export async function generatePeerCycleForWeek(params: {
     return { cycle: existing, created: false, assignedCount: existing._count.assignments };
   }
 
-  // Fetch all non-flagged posts submitted in the source Sun–Sat week (optionally filtered to specific authors)
+  const targetCohortWhere = buildTargetCohortWhere(config);
+
+  // Fetch non-flagged posts authored ONLY by target cohort users (and optionally specific selected authors)
   const posts = await prisma.linkedinPost.findMany({
     where: {
       postedOn: { gte: sourceWin.sunday, lte: sourceWin.saturday },
       reviewStatus: { not: "FLAGGED" },
+      user: targetCohortWhere,
       ...(config.postSourceUserIds.length > 0
         ? { userId: { in: config.postSourceUserIds } }
         : {}),
@@ -94,15 +109,8 @@ export async function generatePeerCycleForWeek(params: {
     select: { id: true, userId: true },
   });
 
-  const roles = config.eligibleRoles.length > 0 ? config.eligibleRoles : ["STUDENT", "STUDENT_ADMIN"];
   const evaluators = await prisma.user.findMany({
-    where: {
-      systemStatus: "ACTIVE",
-      role: { in: roles },
-      ...(config.eligibleYears.length > 0 ? { year: { in: config.eligibleYears } } : {}),
-      ...(config.eligibleDomains.length > 0 ? { domain: { in: config.eligibleDomains } } : {}),
-      ...(config.excludedUserIds.length > 0 ? { id: { notIn: config.excludedUserIds } } : {}),
-    },
+    where: targetCohortWhere,
     select: { id: true },
   });
 
@@ -456,6 +464,7 @@ export async function getAdminPeerEvaluationOverview(sourceWeekSunday?: string) 
       where: {
         postedOn: { gte: sourceWin.sunday, lte: sourceWin.saturday },
         reviewStatus: { not: "FLAGGED" },
+        user: buildTargetCohortWhere(config),
         ...(config.postSourceUserIds.length > 0
           ? { userId: { in: config.postSourceUserIds } }
           : {}),
