@@ -37,17 +37,10 @@ export const STUDENT_NAV: NavItem[] = [
   },
   {
     href: "/worklog",
-    label: "Worklog",
+    label: "Tasks & Worklog",
     icon: "clipboard",
     primary: true,
-    description: "Log what you worked on in each slot and track mentor remarks.",
-  },
-  {
-    href: "/tasks",
-    label: "Tasks",
-    icon: "target",
-    primary: true,
-    description: "Sprint deliverables assigned to you by your mentor.",
+    description: "View assigned tasks, date-wise history, and log your daily worklog.",
   },
   {
     href: "/rewards",
@@ -78,12 +71,6 @@ export const STUDENT_NAV: NavItem[] = [
     label: "LinkedIn Tracker",
     icon: "linkedin",
     description: "Submit build-in-public posts and track verification points.",
-  },
-  {
-    href: "/leaderboard",
-    label: "Leaderboard",
-    icon: "trophy",
-    description: "Reward points across the cohort.",
   },
   {
     href: "/notes",

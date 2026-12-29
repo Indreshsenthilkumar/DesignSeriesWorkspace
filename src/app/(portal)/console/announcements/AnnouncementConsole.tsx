@@ -4,7 +4,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AttachmentGallery } from "@/components/features/AnnouncementAttachments";
+import { AnnouncementResponsesModal } from "@/components/features/AnnouncementResponsesModal";
 import { AnnouncementRichEditor } from "@/components/features/AnnouncementRichEditor";
+import type {
+  AnnouncementFieldType,
+  AnnouncementFormField,
+} from "@/lib/announcement-form";
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -58,6 +63,9 @@ export type PublishedRow = {
   createdAt: string;
   authorName: string;
   readCount: number;
+  responseCount?: number;
+  formFields?: AnnouncementFormField[];
+  allowResponseEdit?: boolean;
   targetCount: number;
   attachments?: NotificationAttachmentMeta[];
   followUps?: Array<{
@@ -126,6 +134,7 @@ export function AnnouncementConsole({
   const [editing, setEditing] = useState<PublishedRow | null>(null);
   const [followUpTarget, setFollowUpTarget] = useState<PublishedRow | null>(null);
   const [infoItem, setInfoItem] = useState<PublishedRow | null>(null);
+  const [responsesTarget, setResponsesTarget] = useState<PublishedRow | null>(null);
   const [deleting, setDeleting] = useState<PublishedRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
@@ -241,7 +250,17 @@ export function AnnouncementConsole({
                       </div>
 
                       {/* Top-Right 3-Dot Action Menu */}
-                      <div className="relative shrink-0" data-notif-menu={item.id}>
+                      <div className="relative flex items-center gap-2 shrink-0" data-notif-menu={item.id}>
+                        {item.formFields && item.formFields.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setResponsesTarget(item)}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#1a73e8]/30 bg-[#e8f0fe]/70 px-3 text-[12px] font-semibold text-[#1a73e8] hover:bg-[#e8f0fe] transition-colors cursor-pointer"
+                          >
+                            <Icon name="clipboard" className="h-3.5 w-3.5" />
+                            <span>Responses ({item.responseCount ?? 0})</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setMenuOpenId(isMenuOpen ? null : item.id)}
@@ -482,6 +501,12 @@ export function AnnouncementConsole({
         />
       ) : null}
 
+      <AnnouncementResponsesModal
+        notificationId={responsesTarget?.id ?? null}
+        title={responsesTarget?.title}
+        onClose={() => setResponsesTarget(null)}
+      />
+
       <ConfirmDialog
         open={Boolean(deleting)}
         onClose={() => setDeleting(null)}
@@ -719,6 +744,15 @@ function AnnouncementEditorDialog({
   const [body, setBody] = useState(initial?.body ?? "");
   const [category, setCategory] = useState(initial?.category ?? "GENERAL");
   const [link, setLink] = useState(initial?.link ?? "");
+  const [formFields, setFormFields] = useState<AnnouncementFormField[]>(
+    () => initial?.formFields ?? []
+  );
+  const [allowResponseEdit, setAllowResponseEdit] = useState<boolean>(
+    () => initial?.allowResponseEdit ?? false
+  );
+  const [formBuilderOpen, setFormBuilderOpen] = useState(
+    () => (initial?.formFields?.length ?? 0) > 0
+  );
 
   const isEveryStudentTarget =
     !initialTargets.all &&
@@ -880,6 +914,8 @@ function AnnouncementEditorDialog({
           pinned: false,
           link: link.trim(),
           audienceTargets: currentTargets,
+          allowResponseEdit,
+          formFields: formFields.filter((f) => f.label.trim()),
         }),
       });
       const payload = await response.json();
@@ -1138,6 +1174,243 @@ function AnnouncementEditorDialog({
               })}
             </ul>
           ) : null}
+        </div>
+
+        {/* Poll / Custom Response Form Builder */}
+        <div
+          className="rounded-2xl border p-3.5 sm:p-4 flex flex-col gap-3"
+          style={{ borderColor: "var(--line-default)", background: "var(--surface-inset)" }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[13px] font-bold text-[var(--text-strong)]">
+                Poll / Response Form {formFields.length > 0 ? `(${formFields.length})` : ""}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {formBuilderOpen && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  icon="plus"
+                  onClick={() =>
+                    setFormFields((prev) => [
+                      ...prev,
+                      {
+                        id: `q_${Date.now().toString(36)}`,
+                        label: "",
+                        type: "POLL",
+                        required: true,
+                        options: ["Yes", "No"],
+                        placeholder: "",
+                      },
+                    ])
+                  }
+                >
+                  Add Question
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  const next = !formBuilderOpen;
+                  setFormBuilderOpen(next);
+                  if (next && formFields.length === 0) {
+                    setFormFields([
+                      {
+                        id: `q_${Date.now().toString(36)}`,
+                        label: "",
+                        type: "POLL",
+                        required: true,
+                        options: ["Yes", "No"],
+                        placeholder: "",
+                      },
+                    ]);
+                  }
+                }}
+              >
+                {formBuilderOpen ? "Hide" : "+ Attach Poll / Form"}
+              </Button>
+            </div>
+          </div>
+
+          {formBuilderOpen && (
+            <div className="flex flex-col gap-3">
+              <label className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--surface-raised)] px-3.5 py-2.5 cursor-pointer">
+                <div>
+                  <p className="text-[12.5px] font-semibold text-[var(--text-strong)]">
+                    Allow students to edit response
+                  </p>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    When off, responses are locked after submission.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={allowResponseEdit}
+                  onChange={(e) => setAllowResponseEdit(e.target.checked)}
+                  className="h-4 w-4 accent-[#1a73e8] cursor-pointer"
+                />
+              </label>
+
+              {formFields.map((field, idx) => {
+                const isChoice =
+                  field.type === "POLL" ||
+                  field.type === "SINGLE_CHOICE" ||
+                  field.type === "MULTI_CHOICE";
+
+                return (
+                  <div
+                    key={field.id}
+                    className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-raised)] p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
+                        Question {idx + 1}
+                      </span>
+                      <div className="flex items-center gap-3">
+                        <label className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--text-muted)] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={field.required}
+                            onChange={(e) =>
+                              setFormFields((prev) =>
+                                prev.map((f, i) =>
+                                  i === idx ? { ...f, required: e.target.checked } : f
+                                )
+                              )
+                            }
+                            className="h-3.5 w-3.5 accent-[#1a73e8]"
+                          />
+                          Required
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormFields((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="grid h-7 w-7 place-items-center rounded-full text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                          aria-label="Remove question"
+                        >
+                          <Icon name="trash" className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-2 sm:grid-cols-12 sm:items-center">
+                      <div className="sm:col-span-7">
+                        <Input
+                          placeholder="Enter question or poll prompt..."
+                          value={field.label}
+                          onChange={(e) =>
+                            setFormFields((prev) =>
+                              prev.map((f, i) =>
+                                i === idx ? { ...f, label: e.target.value } : f
+                              )
+                            )
+                          }
+                        />
+                      </div>
+                      <div className="sm:col-span-5">
+                        <Select
+                          value={field.type}
+                          onChange={(e) =>
+                            setFormFields((prev) =>
+                              prev.map((f, i) =>
+                                i === idx
+                                  ? {
+                                      ...f,
+                                      type: e.target.value as AnnouncementFieldType,
+                                      options:
+                                        f.options.length >= 2 ? f.options : ["Option 1", "Option 2"],
+                                    }
+                                  : f
+                              )
+                            )
+                          }
+                        >
+                          <option value="POLL">Poll (Live Votes)</option>
+                          <option value="SINGLE_CHOICE">Multiple Choice (Single)</option>
+                          <option value="MULTI_CHOICE">Checkboxes (Multi)</option>
+                          <option value="TEXT">Short Input</option>
+                          <option value="TEXTAREA">Paragraph</option>
+                          <option value="NUMBER">Number</option>
+                        </Select>
+                      </div>
+                    </div>
+
+                    {isChoice ? (
+                      <div className="space-y-1.5 pt-1">
+                        {field.options.map((opt, optIdx) => (
+                          <div key={optIdx} className="flex items-center gap-2">
+                            <span className="w-4 text-center text-[11px] font-semibold text-[var(--text-faint)] tabular-nums">
+                              {optIdx + 1}.
+                            </span>
+                            <Input
+                              placeholder={`Option ${optIdx + 1}`}
+                              value={opt}
+                              onChange={(e) =>
+                                setFormFields((prev) =>
+                                  prev.map((f, i) =>
+                                    i === idx
+                                      ? {
+                                          ...f,
+                                          options: f.options.map((o, oi) =>
+                                            oi === optIdx ? e.target.value : o
+                                          ),
+                                        }
+                                      : f
+                                  )
+                                )
+                              }
+                            />
+                            {field.options.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setFormFields((prev) =>
+                                    prev.map((f, i) =>
+                                      i === idx
+                                        ? {
+                                            ...f,
+                                            options: f.options.filter((_, oi) => oi !== optIdx),
+                                          }
+                                        : f
+                                    )
+                                  )
+                                }
+                                className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[var(--text-faint)] hover:bg-[var(--surface-inset)] hover:text-rose-500 cursor-pointer"
+                              >
+                                <Icon name="close" className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormFields((prev) =>
+                              prev.map((f, i) =>
+                                i === idx
+                                  ? { ...f, options: [...f.options, `Option ${f.options.length + 1}`] }
+                                  : f
+                              )
+                            )
+                          }
+                          className="ml-6 text-[11.5px] font-semibold text-[#1a73e8] hover:underline cursor-pointer"
+                        >
+                          + Add option
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Multi-Category & Specific Student Target Audience Picker */}

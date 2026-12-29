@@ -4,6 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { WorklogEditor, type WorklogDraft } from "@/components/features/WorklogEditor";
+import {
+  WorklogTasksCard,
+  type WorklogAssignedTask,
+} from "@/components/features/WorklogTasksCard";
 import { Field, Textarea } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
@@ -73,6 +77,7 @@ function shiftMonth(monthKey: string, delta: number): string {
 export function WorklogClient({
   logs,
   tasks,
+  assignedTasks = [],
   todayLog,
   extensions,
   extensionRequests = [],
@@ -81,6 +86,7 @@ export function WorklogClient({
 }: {
   logs: WorklogRow[];
   tasks: Array<{ id: string; title: string }>;
+  assignedTasks?: WorklogAssignedTask[];
   todayLog: WorklogRow | null;
   /** date -> extension status, for the locked-row affordance. */
   extensions: Record<string, string>;
@@ -101,11 +107,9 @@ export function WorklogClient({
   const minExtDate = useMemo(() => addDays(today, -30), [today]);
   const consumedInitialRef = useRef(false);
 
-  // ── Search + Filter + Calendar state ──────────────────────────────────
+  // ── Search + Calendar state ───────────────────────────────────────────
   const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("ALL");
-  const [monthFilter, setMonthFilter] = useState("ALL");
-  const [showCalendar, setShowCalendar] = useState(true);
+  const [showCalendar, setShowCalendar] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(() => today.slice(0, 7));
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
@@ -141,11 +145,19 @@ export function WorklogClient({
   const todayExtStatus = extensions[today];
   const canWriteToday = !todayClosed || todayExtStatus === "APPROVED" || todayLog?.status === "FLAGGED";
 
-  const openFor = (log: WorklogRow | null, date = today) => {
+  const openFor = (log: WorklogRow | null, date = today, prefillTaskId?: string | null) => {
     setDraft(
       log
-        ? { date: log.date, s1: log.s1, s2: log.s2, s3: log.s3, s4: log.s4, s5: log.s5, taskId: log.taskId }
-        : { date }
+        ? {
+            date: log.date,
+            s1: log.s1,
+            s2: log.s2,
+            s3: log.s3,
+            s4: log.s4,
+            s5: log.s5,
+            taskId: prefillTaskId ?? log.taskId,
+          }
+        : { date, taskId: prefillTaskId ?? undefined }
     );
     setEditingMeta({
       isRevision: log?.status === "FLAGGED",
@@ -154,8 +166,6 @@ export function WorklogClient({
     setEditorOpen(true);
   };
 
-  // Unique months from logs for the month dropdown (YYYY-MM)
-  const months = Array.from(new Set(logs.map((l) => l.date.slice(0, 7)))).sort().reverse();
   const { label: calendarLabel, cells: calendarCells } = useMemo(
     () => buildMonthGrid(calendarMonth),
     [calendarMonth]
@@ -213,8 +223,6 @@ export function WorklogClient({
 
   const filteredLogs = logs.filter((log) => {
     if (selectedDate && log.date !== selectedDate) return false;
-    if (statusFilter !== "ALL" && log.status !== statusFilter) return false;
-    if (monthFilter !== "ALL" && !log.date.startsWith(monthFilter)) return false;
     if (query.trim()) {
       const q = query.trim().toLowerCase();
       const haystack = [log.date, log.s1, log.s2, log.s3, log.s4, log.s5, log.task?.title ?? ""]
@@ -291,6 +299,11 @@ export function WorklogClient({
           </div>
         </div>
       ) : null}
+
+      <WorklogTasksCard
+        tasks={assignedTasks}
+        onLogTask={(taskId) => openFor(todayLog, today, taskId)}
+      />
 
       {unsentDates.length > 0 ? (
         <div className="mb-4 sm:mb-5 flex flex-col gap-2.5">
@@ -420,16 +433,14 @@ export function WorklogClient({
               </div>
               <p className="mt-0.5 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
                 {todayLog
-                  ? todayClosed && todayExtStatus !== "APPROVED" && todayLog.status !== "FLAGGED"
-                    ? `Submitted for ${formatDay(today, "long")}. Same-day edits closed at 8:00 PM.`
-                    : `Submitted for ${formatDay(today, "long")}. You can edit it until 8:00 PM today.`
+                  ? `Submitted for ${formatDay(today, "medium")}.`
                   : todayClosed && todayExtStatus === "APPROVED"
-                    ? "Your extension for today was approved — submit your worklog now."
+                    ? "Extension approved — submit your worklog now."
                     : todayClosed && todayExtStatus === "PENDING"
-                      ? "You raised an extension request for today. You can log once a mentor approves it."
+                      ? "Extension pending mentor approval."
                       : todayClosed
-                        ? "Worklogs must be logged by 8:00 PM. Raise an extension request below to reopen today."
-                        : "Four required slots, plus an optional extra. Must be submitted by 8:00 PM today."}
+                        ? "Closed at 8:00 PM — request an extension if needed."
+                        : "Submit your daily slots by 8:00 PM."}
               </p>
             </div>
           </div>
@@ -458,15 +469,15 @@ export function WorklogClient({
       <Card>
         <CardHeader
           icon="clipboard"
-          title="Your worklog history"
-          subtitle={`${filteredLogs.length} of ${logs.length} ${logs.length === 1 ? "entry" : "entries"} — newest first. Tap a row to read it back.`}
+          title="Worklog history"
+          subtitle={`${filteredLogs.length} of ${logs.length} entries`}
         />
 
         {/* Search + filter bar + interactive workflow calendar */}
         <div className="mb-4 space-y-3">
-          <div className="grid gap-2 sm:grid-cols-4">
+          <div className="flex items-center gap-2">
             {/* Search */}
-            <div className="relative sm:col-span-2">
+            <div className="relative min-w-0 flex-1">
               <span
                 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
                 style={{ color: "var(--text-faint)" }}
@@ -488,71 +499,21 @@ export function WorklogClient({
               />
             </div>
 
-            {/* Status filter */}
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-9 w-full rounded-[8px] border px-3 text-[12.5px] focus:outline-none focus:ring-2"
-              style={{
-                borderColor: "var(--line-default)",
-                background: "var(--surface-raised)",
-                color: "var(--text-default)",
-              }}
-              aria-label="Filter by status"
+            <button
+              type="button"
+              onClick={() => setShowCalendar((v) => !v)}
+              className={cn(
+                "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[8px] border px-3 text-[12px] font-medium transition-colors cursor-pointer",
+                showCalendar
+                  ? "border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] text-[var(--accent)]"
+                  : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-default)]"
+              )}
+              aria-expanded={showCalendar}
+              aria-label="Toggle workflow calendar"
             >
-              <option value="ALL">All statuses</option>
-              <option value="SUBMITTED">Logged (Submitted)</option>
-              <option value="REVIEWED">Reviewed</option>
-              <option value="FLAGGED">Flagged for revision</option>
-            </select>
-
-            {/* Calendar toggle & month filter */}
-            <div className="flex items-center gap-1.5">
-              <select
-                value={monthFilter}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setMonthFilter(val);
-                  if (val !== "ALL") setCalendarMonth(val);
-                }}
-                className="h-9 min-w-0 flex-1 rounded-[8px] border px-2.5 text-[12.5px] focus:outline-none focus:ring-2"
-                style={{
-                  borderColor: "var(--line-default)",
-                  background: "var(--surface-raised)",
-                  color: "var(--text-default)",
-                }}
-                aria-label="Filter by month"
-              >
-                <option value="ALL">All months</option>
-                {months.map((m) => {
-                  const [y, mo] = m.split("-");
-                  const label = new Date(Number(y), Number(mo) - 1, 1).toLocaleString("default", {
-                    month: "short",
-                    year: "numeric",
-                  });
-                  return (
-                    <option key={m} value={m}>
-                      {label}
-                    </option>
-                  );
-                })}
-              </select>
-              <button
-                type="button"
-                onClick={() => setShowCalendar((v) => !v)}
-                className={cn(
-                  "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[8px] border px-2.5 text-[12px] font-medium transition-colors cursor-pointer",
-                  showCalendar
-                    ? "border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] text-[var(--accent)]"
-                    : "border-[var(--line-default)] bg-[var(--surface-raised)] text-[var(--text-default)]"
-                )}
-                aria-expanded={showCalendar}
-                aria-label="Toggle workflow calendar"
-              >
-                <Icon name="calendar" className="h-3.5 w-3.5" />
-                <span>Calendar</span>
-              </button>
-            </div>
+              <Icon name="calendar" className="h-3.5 w-3.5" />
+              <span>Calendar</span>
+            </button>
           </div>
 
           {showCalendar ? (
@@ -787,8 +748,6 @@ export function WorklogClient({
                   variant="secondary"
                   onClick={() => {
                     setQuery("");
-                    setStatusFilter("ALL");
-                    setMonthFilter("ALL");
                     setSelectedDate(null);
                   }}
                 >

@@ -33,24 +33,35 @@ export function Modal({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const pushedHistoryRef = useRef(false);
+  const backTimerRef = useRef<number | null>(null);
 
   // Mobile hardware / browser back button closes an open dismissible modal instead of navigating away.
   useEffect(() => {
     if (!open || !dismissible) return;
+    if (backTimerRef.current !== null) {
+      window.clearTimeout(backTimerRef.current);
+      backTimerRef.current = null;
+    } else {
+      window.history.pushState({ dsModal: true }, "");
+      pushedHistoryRef.current = true;
+    }
     const onPopState = () => {
       pushedHistoryRef.current = false;
       onCloseRef.current();
     };
-    window.history.pushState({ dsModal: true }, "");
-    pushedHistoryRef.current = true;
     window.addEventListener("popstate", onPopState);
     return () => {
       window.removeEventListener("popstate", onPopState);
       if (pushedHistoryRef.current) {
-        pushedHistoryRef.current = false;
-        if ((window.history.state as { dsModal?: boolean } | null)?.dsModal) {
-          window.history.back();
-        }
+        backTimerRef.current = window.setTimeout(() => {
+          backTimerRef.current = null;
+          if (pushedHistoryRef.current) {
+            pushedHistoryRef.current = false;
+            if ((window.history.state as { dsModal?: boolean } | null)?.dsModal) {
+              window.history.back();
+            }
+          }
+        }, 50);
       }
     };
   }, [open, dismissible]);

@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 
 import { AttachmentChipStrip, AttachmentGallery } from "@/components/features/AnnouncementAttachments";
+import { AnnouncementFormCard } from "@/components/features/AnnouncementFormCard";
+import type { AnnouncementFormField } from "@/lib/announcement-form";
 import { FormattedAnnouncementText, stripAnnouncementFormatting } from "@/lib/announcement-format";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -20,6 +22,8 @@ export type AnnouncementRow = {
   category: string;
   pinned: boolean;
   link: string;
+  formFields?: AnnouncementFormField[];
+  allowResponseEdit?: boolean;
   createdAt: string;
   read: boolean;
   attachments?: NotificationAttachmentMeta[];
@@ -276,6 +280,11 @@ export function AnnouncementsClient({
                           >
                             {catLabel}
                           </span>
+                          {item.formFields && item.formFields.length > 0 ? (
+                            <span className="inline-flex items-center gap-1 rounded bg-[#e8f0fe] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#1a73e8] leading-none">
+                              Poll / Form
+                            </span>
+                          ) : null}
                           {item.followUps && item.followUps.length > 0 ? (
                             <span className="inline-flex items-center gap-1 rounded bg-blue-500/10 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#1a73e8] dark:text-blue-300 leading-none">
                               {item.followUps.length}{" "}
@@ -345,6 +354,14 @@ export function AnnouncementsClient({
 
                       {item.attachments && item.attachments.length > 0 ? (
                         <AttachmentGallery attachments={item.attachments} />
+                      ) : null}
+
+                      {item.formFields && item.formFields.length > 0 ? (
+                        <AnnouncementFormCard
+                          notificationId={item.id}
+                          fields={item.formFields}
+                          allowResponseEdit={item.allowResponseEdit}
+                        />
                       ) : null}
 
                       {item.link ? (

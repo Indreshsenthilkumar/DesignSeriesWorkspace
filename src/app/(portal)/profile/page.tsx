@@ -167,7 +167,7 @@ export default async function ProfilePage() {
 
             {(() => {
               const showRewards = isPortalModuleEnabled(user.portalNavDisabled, "/rewards");
-              const showLeaderboard = isPortalModuleEnabled(user.portalNavDisabled, "/leaderboard");
+              const showLeaderboard = showRewards;
               const showNotes = isPortalModuleEnabled(user.portalNavDisabled, "/notes");
               const visibleCount = [showRewards, showLeaderboard, showNotes].filter(Boolean).length;
               if (visibleCount === 0) return null;
@@ -203,7 +203,7 @@ export default async function ProfilePage() {
 
                   {showLeaderboard ? (
                     <Link
-                      href="/leaderboard"
+                      href="/rewards?leaderboard=1"
                       prefetch={false}
                       className="group flex flex-col justify-between rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-2.5 transition-all hover:border-[var(--color-brand-blue)] hover:shadow-xs active:scale-95"
                       title="View cohort rankings"

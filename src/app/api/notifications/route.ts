@@ -12,6 +12,7 @@ import {
   summarizeAudienceTargets,
   type NotificationAudienceTargets,
 } from "@/lib/notifications";
+import { parseAnnouncementFormSchema } from "@/lib/announcement-form";
 import { prisma } from "@/lib/prisma";
 import {
   recoverPendingAnnouncementPushes,
@@ -39,6 +40,20 @@ const basePayloadSchema = z.object({
   audienceTargets: targetsSchema,
   pinned: z.boolean().default(false),
   link: z.string().trim().max(400).default(""),
+  allowResponseEdit: z.boolean().default(false),
+  formFields: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1).max(40),
+        label: z.string().trim().min(1).max(200),
+        type: z.enum(["POLL", "SINGLE_CHOICE", "MULTI_CHOICE", "TEXT", "TEXTAREA", "NUMBER"]),
+        required: z.boolean().default(false),
+        options: z.array(z.string().trim()).default([]),
+        placeholder: z.string().trim().max(120).default(""),
+      })
+    )
+    .max(20)
+    .optional(),
 });
 
 function resolveTargetsFromPayload(data: z.infer<typeof basePayloadSchema>): NotificationAudienceTargets {
@@ -182,6 +197,11 @@ export const POST = handler(async (request: Request) => {
 
   const { audience, audienceValue, summary } = summarizeAudienceTargets(targets);
 
+  const parsedFields = data.formFields
+    ? parseAnnouncementFormSchema(JSON.stringify(data.formFields))
+    : [];
+  const formSchemaJson = parsedFields.length > 0 ? JSON.stringify(parsedFields) : "";
+
   const notification = await prisma.notification.create({
     data: {
       title: data.title,
@@ -192,6 +212,8 @@ export const POST = handler(async (request: Request) => {
       audienceTargets: JSON.stringify(targets),
       pinned: false,
       link: data.link,
+      formSchemaJson,
+      allowResponseEdit: data.allowResponseEdit,
       authorId: author.id,
     },
     select: { id: true, title: true },
@@ -242,6 +264,16 @@ export const PUT = handler(async (request: Request) => {
   const targets = resolveTargetsFromPayload(data);
   const { audience, audienceValue, summary } = summarizeAudienceTargets(targets);
 
+  const parsedFields = data.formFields
+    ? parseAnnouncementFormSchema(JSON.stringify(data.formFields))
+    : undefined;
+  const formSchemaJson =
+    parsedFields !== undefined
+      ? parsedFields.length > 0
+        ? JSON.stringify(parsedFields)
+        : ""
+      : undefined;
+
   const updated = await prisma.notification.update({
     where: { id: data.id },
     data: {
@@ -253,6 +285,8 @@ export const PUT = handler(async (request: Request) => {
       audienceTargets: JSON.stringify(targets),
       pinned: false,
       link: data.link,
+      ...(formSchemaJson !== undefined ? { formSchemaJson } : {}),
+      allowResponseEdit: data.allowResponseEdit,
     },
     select: { id: true, title: true },
   });

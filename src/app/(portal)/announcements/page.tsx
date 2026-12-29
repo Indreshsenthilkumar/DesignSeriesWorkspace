@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { requirePortalModule } from "@/lib/auth";
 import { markSectionViewed } from "@/lib/badge-tracking";
+import { parseAnnouncementFormSchema } from "@/lib/announcement-form";
 import { visibleNotifications } from "@/lib/queries";
 
 import { AnnouncementsClient, type AnnouncementRow } from "./AnnouncementsClient";
@@ -30,6 +31,8 @@ export default async function AnnouncementsPage({
     category: item.category,
     pinned: item.pinned,
     link: item.link,
+    formFields: parseAnnouncementFormSchema(item.formSchemaJson),
+    allowResponseEdit: item.allowResponseEdit,
     createdAt: item.createdAt.toISOString(),
     read: item.read,
     attachments: item.attachments,

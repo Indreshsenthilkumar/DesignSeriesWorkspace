@@ -29,6 +29,8 @@ const NOTIFICATION_SELECT = {
   audienceTargets: true,
   pinned: true,
   link: true,
+  formSchemaJson: true,
+  allowResponseEdit: true,
   createdAt: true,
   author: { select: { name: true, role: true } },
   attachments: {

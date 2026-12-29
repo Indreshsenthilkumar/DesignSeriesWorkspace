@@ -122,9 +122,8 @@ export default async function PortalLayout({ children }: { children: React.React
 
   const badges: Record<string, number> = {
     "/announcements": unreadAnnouncements,
-    "/tasks": unreadTasks,
     "/leaves": unreadMyLeaves,
-    "/worklog": flaggedWorklogs,
+    "/worklog": flaggedWorklogs + unreadTasks,
     "/personalized-skill": unreadMyPasses,
     "/linkedin": flaggedLinkedinPosts,
     "/support": unreadSupportMessages,

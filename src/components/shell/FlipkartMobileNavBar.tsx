@@ -50,7 +50,7 @@ function iconForHref(href: string): typeof Home {
   return LayoutGrid;
 }
 
-const PREFERRED_PRIMARY_ORDER = ["/dashboard", "/worklog", "/checkin", "/tasks"];
+const PREFERRED_PRIMARY_ORDER = ["/dashboard", "/worklog", "/checkin", "/attendance"];
 
 export function FlipkartMobileNavBar({
   studentNav = [],

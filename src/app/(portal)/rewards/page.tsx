@@ -8,8 +8,13 @@ import { RewardsClient } from "./RewardsClient";
 export const metadata: Metadata = { title: "Reward Points" };
 export const dynamic = "force-dynamic";
 
-export default async function RewardsPage() {
+export default async function RewardsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ leaderboard?: string }>;
+}) {
   const user = await requirePortalModule("/rewards");
+  const params = await searchParams;
 
   // Check if disabled via portalNavDisabled
   const disabledList = (user.portalNavDisabled || "")
@@ -38,5 +43,11 @@ export default async function RewardsPage() {
     initialSummary = await getUserRewardSummary(user.id, user);
   }
 
-  return <RewardsClient user={user} initialSummary={initialSummary} />;
+  return (
+    <RewardsClient
+      user={user}
+      initialSummary={initialSummary}
+      openLeaderboardInitially={params.leaderboard === "1"}
+    />
+  );
 }
