@@ -1,4 +1,4 @@
-import { revalidateTag } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { z } from "zod";
 import { audit, fail, handler, ok } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
@@ -52,6 +52,7 @@ export const PATCH = handler(async (request: Request) => {
   });
 
   revalidateTag("reward-policy", { expire: 0 });
+  revalidatePath("/rewards");
   const recalc = await recalculateAllRewardScores(admin.id);
 
   await audit(admin.id, "REWARD_POLICY_UPDATE", "RewardPolicy", id, {

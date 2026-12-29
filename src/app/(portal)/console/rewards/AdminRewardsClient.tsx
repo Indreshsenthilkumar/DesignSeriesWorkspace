@@ -332,6 +332,15 @@ export function AdminRewardsClient({
   // Transactions filters
   const [txSearch, setTxSearch] = useState("");
   const [txCategory, setTxCategory] = useState<string>("ALL");
+  const [txYearFilter, setTxYearFilter] = useState<string>("ALL");
+  const [txDeptFilter, setTxDeptFilter] = useState<string>("ALL");
+  const [txDomainFilter, setTxDomainFilter] = useState<string>("ALL");
+  const [txTypeFilter, setTxTypeFilter] = useState<"ALL" | "AUTO" | "MANUAL">("ALL");
+  const [txFromDate, setTxFromDate] = useState<string>("");
+  const [txToDate, setTxToDate] = useState<string>("");
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetTargetYear, setResetTargetYear] = useState<string>("ALL");
+  const [resetting, setResetting] = useState(false);
 
   // Policy scope ("GLOBAL" or exact batch year string)
   const [selectedYearScope, setSelectedYearScope] = useState<string>("GLOBAL");
@@ -814,11 +823,27 @@ export function AdminRewardsClient({
     });
   }, [data.users, deptFilter, tierFilter, studentSearch]);
 
+  const userById = useMemo(
+    () => new Map(data.users.map((u) => [u.id, u])),
+    [data.users]
+  );
+
   const filteredTransactions = useMemo(() => {
+    const q = txSearch.trim().toLowerCase();
     return data.recentTransactions.filter((t) => {
       if (txCategory !== "ALL" && t.category !== txCategory) return false;
-      if (txSearch.trim()) {
-        const q = txSearch.toLowerCase();
+      if (txTypeFilter === "AUTO" && t.isManual) return false;
+      if (txTypeFilter === "MANUAL" && !t.isManual) return false;
+      const u = userById.get(t.userId);
+      if (txYearFilter !== "ALL" && (u?.year ?? "") !== txYearFilter) return false;
+      if (txDeptFilter !== "ALL" && (u?.department ?? "") !== txDeptFilter) return false;
+      if (txDomainFilter !== "ALL" && (u?.domain ?? "") !== txDomainFilter) return false;
+      if (txFromDate || txToDate) {
+        const day = new Date(t.createdAt).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+        if (txFromDate && day < txFromDate) return false;
+        if (txToDate && day > txToDate) return false;
+      }
+      if (q) {
         const hitStudent =
           t.user.name.toLowerCase().includes(q) ||
           t.user.rollNo.toLowerCase().includes(q);
@@ -827,7 +852,43 @@ export function AdminRewardsClient({
       }
       return true;
     });
-  }, [data.recentTransactions, txCategory, txSearch]);
+  }, [
+    data.recentTransactions,
+    userById,
+    txCategory,
+    txTypeFilter,
+    txYearFilter,
+    txDeptFilter,
+    txDomainFilter,
+    txFromDate,
+    txToDate,
+    txSearch,
+  ]);
+
+  const handleResetYearPoints = async () => {
+    setResetting(true);
+    try {
+      const res = await fetch("/api/admin/rewards/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ year: resetTargetYear }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || "Failed to reset points");
+      }
+      toast.success(
+        "Reward Points Reset",
+        `Reset ${json.data.resetUsersCount} students to ${json.data.baseline}% and revoked ${json.data.deletedTransactionsCount} transactions.`
+      );
+      setResetModalOpen(false);
+      await refreshData();
+    } catch (err: unknown) {
+      toast.error("Reset failed", err instanceof Error ? err.message : "Error");
+    } finally {
+      setResetting(false);
+    }
+  };
 
   const txCountByUser = useMemo(() => {
     const map = new Map<
@@ -912,6 +973,18 @@ export function AdminRewardsClient({
               className="rounded-full"
             >
               Download Report
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              icon="trash"
+              onClick={() => {
+                setResetTargetYear(years[0] ?? "ALL");
+                setResetModalOpen(true);
+              }}
+              className="rounded-full"
+            >
+              Reset Year Points
             </Button>
             <Button
               variant="primary"
@@ -1124,19 +1197,19 @@ export function AdminRewardsClient({
                             ? "amber"
                             : "red";
                         return (
-                          <TR key={u.id} interactive>
+                          <TR
+                            key={u.id}
+                            interactive
+                            onClick={() => setDetailUserId(u.id)}
+                          >
                             <TD className="px-3">
-                              <button
-                                type="button"
-                                onClick={() => setDetailUserId(u.id)}
-                                className="text-left hover:underline focus:outline-none"
-                              >
+                              <span className="text-left font-medium hover:underline">
                                 <PersonCell
                                   name={u.name}
                                   seed={u.id}
                                   meta={`${u.rollNo} · ${shortYear(u.year)}`}
                                 />
-                              </button>
+                              </span>
                               {u.domain ? (
                                 <div className="mt-0.5 pl-[42px] text-[10.5px] text-[var(--text-faint)] truncate max-w-[230px]">
                                   {u.domain}
@@ -1158,7 +1231,8 @@ export function AdminRewardsClient({
                                 {(txCountByUser.get(u.id)?.count ?? 0) > 0 ? (
                                   <button
                                     type="button"
-                                    onClick={() => {
+                                    onClick={(e) => {
+                                      e.stopPropagation();
                                       setTxSearch(u.rollNo || u.name);
                                       setTxCategory("ALL");
                                       setActiveTab("transactions");
@@ -1180,7 +1254,8 @@ export function AdminRewardsClient({
                                 size="sm"
                                 variant="secondary"
                                 icon="edit"
-                                onClick={() => {
+                                onClick={(e) => {
+                                  e.stopPropagation();
                                   setAdjustTargetUser(u);
                                   setAdjustPointsInput("-0.15");
                                   setAdjustReason("");
@@ -1810,6 +1885,102 @@ export function AdminRewardsClient({
               </div>
             </div>
 
+            {/* Multi-Faceted Google-Themed Filters: Year, Department, Domain, Type, Date Range */}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+              <Select
+                value={txYearFilter}
+                onChange={(e) => setTxYearFilter(e.target.value)}
+                aria-label="Filter transactions by year"
+              >
+                <option value="ALL">All Years</option>
+                {years.map((yr) => (
+                  <option key={yr} value={yr}>
+                    {shortYear(yr)}
+                  </option>
+                ))}
+              </Select>
+
+              <Select
+                value={txDeptFilter}
+                onChange={(e) => setTxDeptFilter(e.target.value)}
+                aria-label="Filter transactions by department"
+              >
+                <option value="ALL">All Departments</option>
+                {departments.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </Select>
+
+              <Select
+                value={txDomainFilter}
+                onChange={(e) => setTxDomainFilter(e.target.value)}
+                aria-label="Filter transactions by domain"
+              >
+                <option value="ALL">All Domains</option>
+                {domains.map((dom) => (
+                  <option key={dom} value={dom}>
+                    {dom}
+                  </option>
+                ))}
+              </Select>
+
+              <Select
+                value={txTypeFilter}
+                onChange={(e) => setTxTypeFilter(e.target.value as "ALL" | "AUTO" | "MANUAL")}
+                aria-label="Filter transactions by entry type"
+              >
+                <option value="ALL">All Types</option>
+                <option value="AUTO">Auto Deductions</option>
+                <option value="MANUAL">Manual Entries</option>
+              </Select>
+
+              <Input
+                type="date"
+                value={txFromDate}
+                onChange={(e) => setTxFromDate(e.target.value)}
+                aria-label="From date"
+                title="From date"
+              />
+
+              <Input
+                type="date"
+                value={txToDate}
+                onChange={(e) => setTxToDate(e.target.value)}
+                aria-label="To date"
+                title="To date"
+              />
+            </div>
+
+            {(txYearFilter !== "ALL" ||
+              txDeptFilter !== "ALL" ||
+              txDomainFilter !== "ALL" ||
+              txTypeFilter !== "ALL" ||
+              txFromDate ||
+              txToDate ||
+              txCategory !== "ALL" ||
+              txSearch.trim()) && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTxSearch("");
+                    setTxCategory("ALL");
+                    setTxYearFilter("ALL");
+                    setTxDeptFilter("ALL");
+                    setTxDomainFilter("ALL");
+                    setTxTypeFilter("ALL");
+                    setTxFromDate("");
+                    setTxToDate("");
+                  }}
+                  className="text-[11.5px] font-semibold text-[#1a73e8] hover:underline cursor-pointer"
+                >
+                  Clear all filters
+                </button>
+              </div>
+            )}
+
             {/* Per-User Transaction Count Breakdown */}
             <div className="flex flex-col gap-2 border-t pt-3" style={{ borderColor: "var(--line-soft)" }}>
               <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
@@ -2346,6 +2517,55 @@ export function AdminRewardsClient({
             onAdjusted={() => void refreshData()}
           />
         ) : null}
+      </Modal>
+
+      {/* Reset Year Points Confirmation Modal */}
+      <Modal
+        open={resetModalOpen}
+        onClose={() => !resetting && setResetModalOpen(false)}
+        title="Reset Reward Points by Year"
+        description="Revoke all deductions and manual adjustments for a specific year and restore everyone in that year back to the baseline score (100%)."
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              disabled={resetting}
+              onClick={() => setResetModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              icon="trash"
+              loading={resetting}
+              onClick={handleResetYearPoints}
+            >
+              Confirm &amp; Reset
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Field label="Select Target Year">
+            <Select
+              value={resetTargetYear}
+              onChange={(e) => setResetTargetYear(e.target.value)}
+            >
+              {years.map((yr) => (
+                <option key={yr} value={yr}>
+                  {shortYear(yr)} ({data.users.filter((u) => u.year === yr).length} students)
+                </option>
+              ))}
+              <option value="ALL">All Years ({data.users.length} students)</option>
+            </Select>
+          </Field>
+          <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-[12px] text-rose-900">
+            All existing deducted and manual reward transactions for{" "}
+            <strong>{resetTargetYear === "ALL" ? "All Years" : shortYear(resetTargetYear)}</strong>{" "}
+            will be permanently revoked, and their calculation start date will reset to today so past deductions do not return.
+          </div>
+        </div>
       </Modal>
     </div>
   );

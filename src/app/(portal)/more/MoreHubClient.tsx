@@ -66,7 +66,6 @@ const TONE_FOR_HREF: Record<string, keyof typeof TONES> = {
   "/personalized-skill": "indigo",
   "/leaves": "green",
   "/rewards": "amber",
-  "/leaderboard": "blue",
   "/linkedin": "blue",
   "/announcements": "teal",
   "/notes": "slate",
@@ -181,12 +180,12 @@ export function MoreHubClient({
       {
         id: "daily",
         title: "Attendance & Daily Work",
-        items: pick(["/dashboard", "/checkin", "/attendance", "/worklog", "/tasks"]),
+        items: pick(["/dashboard", "/checkin", "/attendance", "/worklog"]),
       },
       {
         id: "growth",
         title: "Skills, Leaves & Rewards",
-        items: pick(["/personalized-skill", "/leaves", "/rewards", "/leaderboard", "/linkedin"]),
+        items: pick(["/personalized-skill", "/leaves", "/rewards", "/linkedin"]),
       },
       {
         id: "personal",

@@ -62,16 +62,20 @@ export function TR({
   children,
   className,
   interactive = false,
+  onClick,
 }: {
   children: ReactNode;
   className?: string;
   interactive?: boolean;
+  onClick?: () => void;
 }) {
   return (
     <tr
+      onClick={onClick}
       className={cn(
         "border-b last:border-0 transition-colors",
         interactive && "hover:bg-[var(--surface-inset)]",
+        onClick && "cursor-pointer",
         className
       )}
       style={{ borderColor: "var(--line-default)" }}

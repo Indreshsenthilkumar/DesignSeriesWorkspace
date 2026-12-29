@@ -73,6 +73,7 @@ model User {
   notifications        Notification[]     @relation("NotificationAuthor")
   notificationFollowUps NotificationFollowUp[] @relation("FollowUpAuthor")
   notificationReads    NotificationRead[]
+  notificationResponses NotificationFormResponse[]
   rewardEntries        RewardEntry[]
   rewardTransactions   RewardTransaction[] @relation("UserRewardTransactions")
   actedRewardTransactions RewardTransaction[] @relation("RewardActor")
@@ -232,14 +233,17 @@ model Notification {
   audienceValue   String                   @default("")
   audienceTargets String                   @default("")
   pinned          Boolean                  @default(false)
-  link            String                   @default("")
+  link            String                     @default("")
+  formSchemaJson  String                     @default("")
+  allowResponseEdit Boolean                  @default(false)
   authorId        String
-  createdAt       DateTime                 @default(now())
-  author          User                     @relation("NotificationAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  createdAt       DateTime                   @default(now())
+  author          User                       @relation("NotificationAuthor", fields: [authorId], references: [id], onDelete: Cascade)
   reads           NotificationRead[]
   attachments     NotificationAttachment[]
   followUps       NotificationFollowUp[]
   pushDeliveries  AnnouncementPushDelivery[]
+  responses       NotificationFormResponse[]
 
   @@index([createdAt])
 }
@@ -279,6 +283,20 @@ model NotificationRead {
 
   @@unique([notificationId, userId])
   @@index([userId])
+}
+
+model NotificationFormResponse {
+  id             String       @id @default(cuid())
+  notificationId String
+  userId         String
+  answersJson    String       @default("{}")
+  submittedAt    DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([notificationId, userId])
+  @@index([notificationId, submittedAt])
 }
 
 model Note {

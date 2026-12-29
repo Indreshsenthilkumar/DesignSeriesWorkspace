@@ -10,8 +10,9 @@ import { minutesSinceMidnight, startOfMonth, startOfWeek, toDayKey } from "@/lib
 import { markSectionViewed } from "@/lib/badge-tracking";
 
 import { WorklogClient, type WorklogRow } from "./WorklogClient";
+import type { WorklogAssignedTask } from "@/components/features/WorklogTasksCard";
 
-export const metadata: Metadata = { title: "Worklog" };
+export const metadata: Metadata = { title: "Tasks & Worklog" };
 export const dynamic = "force-dynamic";
 
 export default async function WorklogPage({
@@ -21,7 +22,10 @@ export default async function WorklogPage({
 }) {
   const user = await requirePortalModule("/worklog");
   after(async () => {
-    await markSectionViewed(user.id, "worklog");
+    await Promise.all([
+      markSectionViewed(user.id, "worklog"),
+      markSectionViewed(user.id, "tasks"),
+    ]);
   });
   const today = toDayKey();
   const weekStart = startOfWeek(today);
@@ -37,11 +41,35 @@ export default async function WorklogPage({
         }
       : undefined;
 
-  const [openTasks, reviewed, flaggedCount, extensionRows, allRecentLogs] = await Promise.all([
+  const [openTasks, allAssignedTasks, reviewed, flaggedCount, extensionRows, allRecentLogs] = await Promise.all([
     prisma.task.findMany({
       where: { assigneeId: user.id, status: { notIn: ["DONE"] } },
       select: { id: true, title: true },
       orderBy: { createdAt: "desc" },
+    }),
+    prisma.task.findMany({
+      where: { assigneeId: user.id },
+      orderBy: [{ dueDate: "desc" }, { createdAt: "desc" }],
+      take: 100,
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        status: true,
+        priority: true,
+        dueDate: true,
+        points: true,
+        createdAt: true,
+        author: { select: { name: true } },
+        attachments: {
+          orderBy: { createdAt: "asc" },
+          select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
+        },
+        worklogs: {
+          orderBy: { date: "desc" },
+          select: { date: true },
+        },
+      },
     }),
     prisma.worklog.count({ where: { userId: user.id, status: "REVIEWED" } }),
     prisma.worklog.count({ where: { userId: user.id, status: "FLAGGED" } }),
@@ -95,6 +123,20 @@ export default async function WorklogPage({
     task: log.task,
   }));
 
+  const assignedTasks: WorklogAssignedTask[] = allAssignedTasks.map((t) => ({
+    id: t.id,
+    title: t.title,
+    description: t.description,
+    status: t.status,
+    priority: t.priority,
+    dueDate: t.dueDate,
+    points: t.points,
+    createdAt: t.createdAt.toISOString(),
+    authorName: t.author.name,
+    attachments: t.attachments,
+    linkedWorklogDates: t.worklogs.map((w) => w.date),
+  }));
+
   const todayLog = logs.find((log) => log.date === today) ?? null;
 
   // Six working days a week (Mon–Sat), so that is the weekly target.
@@ -102,10 +144,7 @@ export default async function WorklogPage({
 
   return (
     <div>
-      <PageHeader
-        title="Worklog"
-        description="A short, honest write-up of each slot. This is the record your mentor reads before a review, and the thing you will be glad to have when you write your portfolio."
-      />
+      <PageHeader title="Tasks & Worklog" />
 
       {/* Desktop StatGrid */}
       <div className="hidden md:block">
@@ -169,6 +208,7 @@ export default async function WorklogPage({
       <WorklogClient
         logs={logs}
         tasks={openTasks}
+        assignedTasks={assignedTasks}
         todayLog={todayLog}
         extensions={extensions}
         extensionRequests={normalizedExtensionRows}

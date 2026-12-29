@@ -85,7 +85,7 @@ const QUICK_SHORTCUTS = [
   { label: "Missed OTP Attendance", href: "/attendance", icon: "clock" as IconName, tag: "Attendance" },
   { label: "Apply for Leave", href: "/leaves", icon: "calendar" as IconName, tag: "Leaves" },
   { label: "Daily Worklog", href: "/worklog", icon: "layers" as IconName, tag: "Worklog" },
-  { label: "Sprint Tasks", href: "/tasks", icon: "clipboard" as IconName, tag: "Tasks" },
+  { label: "Tasks & Worklog", href: "/worklog", icon: "clipboard" as IconName, tag: "Tasks" },
   { label: "Personalized Skill", href: "/personalized-skill", icon: "skill-head" as IconName, tag: "Skills" },
   { label: "Reward Points Ledger", href: "/rewards", icon: "trophy" as IconName, tag: "Rewards" },
   { label: "Help & Support Tickets", href: "/support", icon: "sparkle" as IconName, tag: "Support" },
@@ -430,7 +430,7 @@ export function GmailMobileSearch({
                         {results.tasks.map((t) => (
                           <div
                             key={t.id}
-                            onClick={() => handleSelectHit("/tasks")}
+                            onClick={() => handleSelectHit("/worklog")}
                             className="flex items-start gap-3 p-3 cursor-pointer hover:bg-[var(--surface-inset)] active:bg-[var(--surface-inset)]"
                           >
                             <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-blue-500/10 text-blue-600">

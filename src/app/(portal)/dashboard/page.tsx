@@ -995,14 +995,13 @@ async function StudentDashboard({
   const showAttendance = isPortalModuleEnabled(user.portalNavDisabled, "/attendance");
   const showWorklog = isPortalModuleEnabled(user.portalNavDisabled, "/worklog");
   const showRewards = isPortalModuleEnabled(user.portalNavDisabled, "/rewards");
-  const showLeaderboard = isPortalModuleEnabled(user.portalNavDisabled, "/leaderboard");
-  const showTasks = isPortalModuleEnabled(user.portalNavDisabled, "/tasks");
+  const showTasks = showWorklog;
   const showLeaves = isPortalModuleEnabled(user.portalNavDisabled, "/leaves");
   const showAnnouncements = isPortalModuleEnabled(user.portalNavDisabled, "/announcements");
   const showPasses = isPortalModuleEnabled(user.portalNavDisabled, "/personalized-skill");
   const showLinkedin = isPortalModuleEnabled(user.portalNavDisabled, "/linkedin");
   const showSupport = isPortalModuleEnabled(user.portalNavDisabled, "/support");
-  const rewardsStatHref = showRewards ? "/rewards" : showLeaderboard ? "/leaderboard" : undefined;
+  const rewardsStatHref = showRewards ? "/rewards" : undefined;
 
   const isCheckedInActive =
     todayCheckIn?.status === "CHECKED_IN" ||
@@ -1206,7 +1205,7 @@ async function StudentDashboard({
             : `Assigned by mentor · Priority: ${firstTask.priority}`
           : `Latest: ${firstTask.title}${firstTask.dueDate ? ` (Due ${formatDay(firstTask.dueDate, "short")})` : ""}`,
       ctaLabel: "Open Tasks",
-      href: "/tasks",
+      href: "/worklog",
       tone: firstTask.priority === "CRITICAL" ? "red" : "blue",
       icon: "target",
       badgeText: data.openTaskCount > 1 ? `${data.openTaskCount} open` : undefined,
@@ -1422,7 +1421,7 @@ async function StudentDashboard({
                 icon="target"
                 tone={data.openTaskCount === 0 ? "green" : data.openTaskCount > 3 ? "red" : "blue"}
                 caption={data.openTaskCount === 0 ? "Nothing pending" : "Assigned by your mentor"}
-                href="/tasks"
+                href="/worklog"
               />
             ) : null}
           </StatGrid>
@@ -1459,7 +1458,7 @@ async function StudentDashboard({
             </Link>
           ) : null}
           {showTasks ? (
-            <Link href="/tasks" prefetch={false} className="flex flex-col items-center justify-center text-center border-l first:border-l-0 border-[var(--line-soft)]">
+            <Link href="/worklog" prefetch={false} className="flex flex-col items-center justify-center text-center border-l first:border-l-0 border-[var(--line-soft)]">
               <span className="text-[10px] font-bold uppercase tracking-wider text-rose-500 truncate w-full">Tasks</span>
               <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{data.openTaskCount}</span>
               <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">Pending</span>
@@ -1541,7 +1540,7 @@ async function StudentDashboard({
                 title="What's on your plate"
                 subtitle="Sprint deliverables assigned by your mentor."
                 action={
-                  <LinkButton href="/tasks" size="sm" variant="ghost" iconRight="chevron-right">
+                  <LinkButton href="/worklog" size="sm" variant="ghost" iconRight="chevron-right">
                     All tasks
                   </LinkButton>
                 }
@@ -1559,7 +1558,7 @@ async function StudentDashboard({
                   {data.tasks.map((task) => (
                     <li key={task.id}>
                       <Link
-                        href="/tasks"
+                        href="/worklog"
                         prefetch={false}
                         className="inset-panel flex items-center gap-3 p-3 transition-colors hover:border-[var(--accent)]"
                       >
@@ -1751,8 +1750,8 @@ function StudentQuickLinks({
     { href: "/linkedin", icon: "linkedin" as const, label: "Submit LinkedIn post", tone: "green" as const },
     isStaff
       ? { href: "/console", icon: "chart" as const, label: "Admin console", tone: "red" as const }
-      : isPortalModuleEnabled(portalNavDisabled, "/leaderboard")
-        ? { href: "/leaderboard", icon: "trophy" as const, label: "Leaderboard", tone: "red" as const }
+      : isPortalModuleEnabled(portalNavDisabled, "/rewards")
+        ? { href: "/rewards?leaderboard=1", icon: "trophy" as const, label: "Leaderboard", tone: "red" as const }
         : null,
   ].filter((x): x is NonNullable<typeof x> => Boolean(x));
 

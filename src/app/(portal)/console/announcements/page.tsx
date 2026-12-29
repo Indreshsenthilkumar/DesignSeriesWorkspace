@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { requirePermission } from "@/lib/auth";
 import { doesUserMatchTargets, parseAudienceTargets, summarizeAudienceTargets } from "@/lib/notifications";
+import { parseAnnouncementFormSchema } from "@/lib/announcement-form";
 import { prisma } from "@/lib/prisma";
 import { filterOptions } from "@/lib/queries";
 
@@ -29,9 +30,11 @@ export default async function ConsoleAnnouncementsPage() {
         audienceTargets: true,
         pinned: true,
         link: true,
+        formSchemaJson: true,
+        allowResponseEdit: true,
         createdAt: true,
         author: { select: { name: true } },
-        _count: { select: { reads: true } },
+        _count: { select: { reads: true, responses: true } },
         attachments: {
           orderBy: { createdAt: "asc" },
           select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
@@ -110,6 +113,9 @@ export default async function ConsoleAnnouncementsPage() {
         createdAt: item.createdAt.toISOString(),
         authorName: item.author.name,
         readCount: item._count.reads,
+        responseCount: item._count.responses,
+        formFields: parseAnnouncementFormSchema(item.formSchemaJson),
+        allowResponseEdit: item.allowResponseEdit,
         targetCount: Math.max(targetedCount, item._count.reads),
         attachments: item.attachments,
         followUps: threadFollowUps,
