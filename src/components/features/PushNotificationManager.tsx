@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { usePathname } from "next/navigation";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -65,7 +64,10 @@ async function subscribeBrowserToPush(
   const reg = await navigator.serviceWorker.register("/sw.js", {
     updateViaCache: "none",
   });
-  await navigator.serviceWorker.ready;
+  await Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise((resolve) => window.setTimeout(resolve, 4000)),
+  ]);
   const existing = await reg.pushManager.getSubscription();
   const sub =
     existing ??
@@ -111,12 +113,10 @@ async function subscribeBrowserToPush(
  *   on every opening until the user enables push on this device.
  */
 export function PushNotificationManager({ userId }: { userId: string }) {
-  const pathname = usePathname();
   const toast = useToast();
-  const isHomePage = pathname === "/dashboard";
 
   const [promptOpen, setPromptOpen] = useState(false);
-  const [dismissedForVisit, setDismissedForVisit] = useState(false);
+  const [iosDismissed, setIosDismissed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [promptState, setPromptState] = useState<{
     mode: "allow" | "denied" | "ios";
@@ -173,11 +173,6 @@ export function PushNotificationManager({ userId }: { userId: string }) {
       }
     }
 
-    if (!isHomePage || dismissedForVisit) {
-      setPromptOpen(false);
-      return;
-    }
-
     // Already allowed & subscribed on this device -> never show popup
     if (supported && Notification.permission === "granted" && hasDeviceSub) {
       setPromptOpen(false);
@@ -185,6 +180,10 @@ export function PushNotificationManager({ userId }: { userId: string }) {
     }
 
     if (isIosNonStandalone) {
+      if (iosDismissed) {
+        setPromptOpen(false);
+        return;
+      }
       setPromptState({ mode: "ios", vapidPublicKey: null });
       setPromptOpen(true);
       return;
@@ -212,15 +211,17 @@ export function PushNotificationManager({ userId }: { userId: string }) {
     } catch {
       // ignore network error
     }
-  }, [isHomePage, dismissedForVisit]);
+  }, [iosDismissed]);
 
   useEffect(() => {
     void evaluateHomePrompt();
   }, [userId, evaluateHomePrompt]);
 
   const handleClose = () => {
-    setDismissedForVisit(true);
-    setPromptOpen(false);
+    if (promptState.mode === "ios") {
+      setIosDismissed(true);
+      setPromptOpen(false);
+    }
   };
 
   const handleAllow = async () => {
@@ -251,6 +252,7 @@ export function PushNotificationManager({ userId }: { userId: string }) {
     <Modal
       open={promptOpen}
       onClose={handleClose}
+      dismissible={promptState.mode === "ios"}
       size="sm"
       title={
         promptState.mode === "ios"
@@ -261,23 +263,13 @@ export function PushNotificationManager({ userId }: { userId: string }) {
       }
       footer={
         promptState.mode === "allow" ? (
-          <>
-            <Button variant="ghost" onClick={handleClose} disabled={busy}>
-              Not now
-            </Button>
-            <Button variant="primary" icon="bell" loading={busy} onClick={handleAllow}>
-              Allow Notifications
-            </Button>
-          </>
+          <Button variant="primary" icon="bell" loading={busy} onClick={handleAllow} className="w-full sm:w-auto">
+            Allow Notifications
+          </Button>
         ) : promptState.mode === "denied" ? (
-          <>
-            <Button variant="ghost" onClick={handleClose}>
-              Not now
-            </Button>
-            <Button variant="primary" onClick={() => void evaluateHomePrompt()}>
-              Check again
-            </Button>
-          </>
+          <Button variant="primary" onClick={() => void evaluateHomePrompt()} className="w-full sm:w-auto">
+            Check again
+          </Button>
         ) : (
           <Button variant="primary" onClick={handleClose}>
             Got it

@@ -33,6 +33,7 @@ export function Modal({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const pushedHistoryRef = useRef(false);
+  const pushedUrlRef = useRef("");
   const backTimerRef = useRef<number | null>(null);
 
   // Mobile hardware / browser back button closes an open dismissible modal instead of navigating away.
@@ -42,6 +43,7 @@ export function Modal({
       window.clearTimeout(backTimerRef.current);
       backTimerRef.current = null;
     } else {
+      pushedUrlRef.current = window.location.href;
       window.history.pushState({ dsModal: true }, "");
       pushedHistoryRef.current = true;
     }
@@ -53,11 +55,17 @@ export function Modal({
     return () => {
       window.removeEventListener("popstate", onPopState);
       if (pushedHistoryRef.current) {
+        const expectedUrl = pushedUrlRef.current;
         backTimerRef.current = window.setTimeout(() => {
           backTimerRef.current = null;
           if (pushedHistoryRef.current) {
             pushedHistoryRef.current = false;
-            if ((window.history.state as { dsModal?: boolean } | null)?.dsModal) {
+            // Only pop the modal history entry if we are still on the same URL;
+            // never call history.back() if the user navigated to a new page/section!
+            if (
+              window.location.href === expectedUrl &&
+              (window.history.state as { dsModal?: boolean } | null)?.dsModal
+            ) {
               window.history.back();
             }
           }
@@ -100,8 +108,10 @@ export function Modal({
 
     document.addEventListener("keydown", onKeyDown, true);
 
-    const { overflow } = document.body.style;
-    document.body.style.overflow = "hidden";
+    const prevOverflow = document.body.style.overflow;
+    if (prevOverflow !== "hidden") {
+      document.body.style.overflow = "hidden";
+    }
 
     // Focus the first text control once the panel is mounted — skip date/time pickers
     // and never override if focus is already inside the dialog.
@@ -115,7 +125,7 @@ export function Modal({
 
     return () => {
       document.removeEventListener("keydown", onKeyDown, true);
-      document.body.style.overflow = overflow;
+      document.body.style.overflow = prevOverflow === "hidden" ? "" : prevOverflow;
       window.clearTimeout(focusTimer);
       previouslyFocused?.focus?.();
     };

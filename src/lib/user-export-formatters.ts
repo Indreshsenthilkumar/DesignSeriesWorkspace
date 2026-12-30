@@ -446,21 +446,6 @@ function buildZipEntries(pkg: ExportPackage): ZipEntryInput[] {
     );
   }
 
-  if (cats.notes) {
-    const n = cats.notes as { notes: Array<Record<string, unknown>>; changeHistory: Array<Record<string, unknown>> };
-    pushJson("09_notes/notes_full.json", n);
-    pushCsv(
-      "09_notes/notes.csv",
-      ["ID", "Title", "Body", "Color", "Pinned", "CreatedAt", "UpdatedAt"],
-      n.notes.map((r) => [r.id, r.title, r.body, r.color, r.pinned, r.createdAt, r.updatedAt])
-    );
-    pushCsv(
-      "09_notes/notes_history.csv",
-      ["AuditID", "Timestamp", "Action", "NoteID", "Details"],
-      n.changeHistory.map((h) => [h.auditId, h.timestamp, h.action, h.noteId, h.details])
-    );
-  }
-
   if (cats.support) {
     const s = cats.support as { tickets: Array<Record<string, unknown>> };
     pushJson("10_help_and_support/support_tickets_full.json", s);

@@ -211,7 +211,6 @@ export function TaskConsole({
                   <TH className="px-2.5">Assignee</TH>
                   <TH className="px-2.5">Priority</TH>
                   <TH className="px-2.5">Dates</TH>
-                  <TH className="px-2.5">Status</TH>
                   <TH className="px-2.5" />
                 </TR>
               </THead>
@@ -274,18 +273,13 @@ export function TaskConsole({
                           </span>
                           <span style={{ color: overdue ? "var(--color-brand-red)" : "var(--text-muted)", fontWeight: overdue ? 600 : 400 }}>
                             {task.dueDate ? `Due ${formatDay(task.dueDate, "short")}` : "No due date"}
-                            {overdue ? " · late" : ""}
                           </span>
+                          {overdue ? (
+                            <span className="mt-0.5">
+                              <StatusBadge status="OVERDUE" />
+                            </span>
+                          ) : null}
                         </div>
-                      </TD>
-                      <TD className="px-2.5">
-                        {overdue ? (
-                          <StatusBadge status="OVERDUE" />
-                        ) : (
-                          <span className="text-[12px]" style={{ color: "var(--text-faint)" }}>
-                            —
-                          </span>
-                        )}
                       </TD>
                       <TD className="px-2.5" onClick={(e) => e.stopPropagation()}>
                         <span className="flex justify-end gap-1">

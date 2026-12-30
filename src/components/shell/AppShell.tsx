@@ -310,17 +310,6 @@ function TopBar({
           </div>
 
           <div className="ml-auto flex items-center gap-1.5 shrink-0">
-            {isPortalModuleEnabled(user.portalNavDisabled, "/notes") ? (
-              <Link
-                href="/notes"
-                prefetch={false}
-                title="My Notes"
-                className="grid h-10 w-10 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-inset)]"
-              >
-                <Icon name="note" className="h-[18px] w-[18px]" />
-              </Link>
-            ) : null}
-
             {isPortalModuleEnabled(user.portalNavDisabled, "/announcements") ? (
               <Link
                 href="/announcements"
@@ -434,9 +423,6 @@ function UserMenu({ user }: { user: ShellUser }) {
                 <MenuLink href="/profile" icon="user" label="My profile" />
                 <MenuLink href="/profile#security" icon="lock" label="Password & security" />
               </>
-            ) : null}
-            {isPortalModuleEnabled(user.portalNavDisabled, "/notes") ? (
-              <MenuLink href="/notes" icon="note" label="My notes" />
             ) : null}
             <button
               role="menuitem"

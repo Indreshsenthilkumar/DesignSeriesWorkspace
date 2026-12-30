@@ -7,6 +7,7 @@ import { CHECKIN_OPEN_MINUTES, CHECKOUT_CUTOFF_MINUTES } from "@/lib/constants";
 import { addDays, isSundayDayKey, toDayKey } from "@/lib/dates";
 import { doesHolidayApplyToUser } from "@/lib/holidays";
 import { prisma } from "@/lib/prisma";
+import { resolvePolicyForYear } from "@/lib/rewards-engine";
 
 import { CheckInClient, type CheckInRow } from "./CheckInClient";
 import { CheckInTabs } from "./CheckInTabs";
@@ -43,7 +44,7 @@ export default async function CheckInPage({
   const initialQr = typeof sp.qr === "string" && sp.qr.trim() ? sp.qr.trim() : null;
   const openScannerInitially = sp.scan === "1" && !initialQr;
 
-  const [records, scheduledHolidays, checkinDeductions] = await Promise.all([
+  const [records, scheduledHolidays, checkinDeductions, activePolicy] = await Promise.all([
     prisma.checkInRecord.findMany({
       where: { userId: user.id },
       orderBy: { date: "desc" },
@@ -105,6 +106,11 @@ export default async function CheckInPage({
         reason: true,
       },
     }),
+    prisma.rewardPolicy.findFirst({
+      where: { isActive: true },
+      orderBy: { updatedAt: "desc" },
+      include: { rules: true, yearConfigs: true },
+    }),
   ]);
 
   const deductionByDate = new Map<string, { points: number; reason: string }>();
@@ -165,10 +171,13 @@ export default async function CheckInPage({
       .map((h) => h.date)
   );
 
-  const earliestDate =
+  const effectivePolicy = activePolicy ? resolvePolicyForYear(activePolicy, user.year) : null;
+  const earliestRecordDate =
     serializedRows.length > 0 ? serializedRows[serializedRows.length - 1].date : today;
+  const calcStartDate = effectivePolicy?.startDate || earliestRecordDate;
+
   let workingDays = 0;
-  let cursor = earliestDate;
+  let cursor = calcStartDate;
   let safety = 0;
   while (cursor <= today && safety < 400) {
     safety += 1;
@@ -180,13 +189,41 @@ export default async function CheckInPage({
 
   const expectedMinutes = workingDays * DAILY_EXPECTED_MINUTES;
   const presentMinutes = records.reduce(
-    (sum, r) => sum + (typeof r.totalMinutes === "number" && r.totalMinutes > 0 ? r.totalMinutes : 0),
+    (sum, r) =>
+      r.date >= calcStartDate && r.date <= today && typeof r.totalMinutes === "number" && r.totalMinutes > 0
+        ? sum + r.totalMinutes
+        : sum,
     0
   );
   const percentage =
     expectedMinutes > 0
       ? Math.min(100, Math.round((presentMinutes / expectedMinutes) * 1000) / 10)
       : 100;
+
+  if (openScannerInitially) {
+    return (
+      <div>
+        <PageHeader
+          title="QR Scanner"
+          description="Scan Check-In / Check-Out or Activity QR, or enter 6-digit OTP."
+        />
+        <CheckInClient
+          today={today}
+          serverNow={Date.now()}
+          initialRecords={serializedRows}
+          initialQrToken={initialQr}
+          openScannerInitially
+          scannerOnly
+          attendanceSummary={{
+            percentage,
+            presentMinutes,
+            expectedMinutes,
+            workingDays,
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div>

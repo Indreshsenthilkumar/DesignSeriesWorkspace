@@ -1,22 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Field, Input, Select } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
-import { MobileFAB } from "@/components/ui/MobileFAB";
-import { ConfirmDialog, Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
-import { addDays, formatDay, toDayKey } from "@/lib/dates";
+import { formatDay } from "@/lib/dates";
 import { buildStudentSkillProfile, type ImportedPSkillRecord } from "@/lib/ps-skills";
 import {
   getPsSlotDisplayState,
-  PS_COURSES,
-  PS_LEVEL_GROUPS,
   splitCourseAndLevel,
   type PsSlotDisplayState,
 } from "@/lib/ps-slot";
@@ -61,9 +56,6 @@ export function PassesClient({
   const toast = useToast();
 
   const [activeTab, setActiveTab] = useState<"slots" | "skills">("slots");
-  const [requestOpen, setRequestOpen] = useState(false);
-  const [removing, setRemoving] = useState<PassRow | null>(null);
-  const [busy, setBusy] = useState(false);
   const [now, setNow] = useState<Date>(() => new Date());
   const [statusFilter, setStatusFilter] = useState<"ALL" | PsSlotDisplayState>("ALL");
 
@@ -71,45 +63,6 @@ export function PassesClient({
     const id = setInterval(() => setNow(new Date()), 30_000);
     return () => clearInterval(id);
   }, []);
-
-  const today = toDayKey();
-  const tomorrow = addDays(today, 1);
-
-  const [courseQuery, setCourseQuery] = useState("");
-  const [courseDropdownOpen, setCourseDropdownOpen] = useState(false);
-  const [customCourse, setCustomCourse] = useState("");
-  const courseContainerRef = useRef<HTMLDivElement>(null);
-  const [form, setForm] = useState({
-    courseName: "",
-    level: "Level 1",
-    date: tomorrow,
-    fromTime: "09:00",
-    toTime: "11:00",
-  });
-  const [errors, setErrors] = useState<Record<string, string>>({});
-
-  useEffect(() => {
-    const handleOutside = (e: MouseEvent) => {
-      if (courseContainerRef.current && !courseContainerRef.current.contains(e.target as Node)) {
-        setCourseDropdownOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
-  }, []);
-
-  const matchingCourses = useMemo(() => {
-    const q = courseQuery.trim().toLowerCase();
-    if (!q) return PS_COURSES;
-    return PS_COURSES.filter(
-      (c) => c.name.toLowerCase().includes(q) || c.category.toLowerCase().includes(q)
-    );
-  }, [courseQuery]);
-
-  const effectiveCourseName =
-    form.courseName === "OTHERS" && customCourse.trim().length >= 2
-      ? customCourse.trim()
-      : form.courseName.trim();
 
   const skillProfile = useMemo(
     () => buildStudentSkillProfile(passes, now, importedProfile),
@@ -120,81 +73,6 @@ export function PassesClient({
     if (statusFilter === "ALL") return passes;
     return passes.filter((p) => getPsSlotDisplayState(p.status, p.date, p.toTime, now) === statusFilter);
   }, [passes, statusFilter, now]);
-
-  const submit = async () => {
-    const next: Record<string, string> = {};
-    if (effectiveCourseName.length < 2) next.courseName = "Select a course";
-    if (!form.level.trim()) next.level = "Required";
-    if (!form.date) next.date = "Required";
-    if (form.toTime <= form.fromTime) next.toTime = "Must be after From time";
-    setErrors(next);
-    if (Object.keys(next).length > 0) return;
-
-    setBusy(true);
-    try {
-      const response = await fetch("/api/passes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          courseName: effectiveCourseName,
-          level: form.level.trim(),
-          date: form.date,
-          fromTime: form.fromTime,
-          toTime: form.toTime,
-          reason: "",
-          category: "PS_SLOT",
-        }),
-      });
-      const payload = await response.json();
-
-      if (!payload.ok) {
-        toast.error("Could not save slot", payload.error);
-        return;
-      }
-
-      toast.success("PS slot saved");
-      setRequestOpen(false);
-      setCourseQuery("");
-      setCourseDropdownOpen(false);
-      setCustomCourse("");
-      setForm({
-        courseName: "",
-        level: "Level 1",
-        date: tomorrow,
-        fromTime: "09:00",
-        toTime: "11:00",
-      });
-      router.refresh();
-    } catch {
-      toast.error("Network error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const removePass = async () => {
-    if (!removing) return;
-    setBusy(true);
-    try {
-      const response = await fetch("/api/passes", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: removing.id }),
-      });
-      const payload = await response.json();
-      if (!payload.ok) {
-        toast.error("Could not remove", payload.error);
-        return;
-      }
-      toast.success("PS slot removed");
-      setRemoving(null);
-      router.refresh();
-    } catch {
-      toast.error("Network error");
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <div className="space-y-4">
@@ -265,19 +143,31 @@ export function PassesClient({
               ))}
             </div>
 
-            <Button icon="plus" onClick={() => setRequestOpen(true)} className="hidden sm:inline-flex rounded-full">
-              Book Personalized Skill
+            <Button
+              icon="calendar"
+              onClick={() => router.push("/checkin?tab=activities")}
+              className="rounded-full"
+            >
+              Book in Activity Schedule
             </Button>
           </div>
 
           {filteredPasses.length === 0 ? (
             <EmptyState
               title={passes.length === 0 ? "No PS slots" : "No matching slots"}
-              description={passes.length === 0 ? "Book a PS slot with course name, level, date, and timing." : "Switch filter tab."}
+              description={
+                passes.length === 0
+                  ? "Book Personalized Skill slots from the Activity Schedule page."
+                  : "Switch filter tab."
+              }
               action={
                 passes.length === 0 ? (
-                  <Button icon="plus" onClick={() => setRequestOpen(true)} className="rounded-full">
-                    Book Personalized Skill
+                  <Button
+                    icon="calendar"
+                    onClick={() => router.push("/checkin?tab=activities")}
+                    className="rounded-full"
+                  >
+                    Book in Activity Schedule
                   </Button>
                 ) : undefined
               }
@@ -289,7 +179,6 @@ export function PassesClient({
                   key={pass.id}
                   pass={pass}
                   now={now}
-                  onRemove={setRemoving}
                   onUpdated={() => router.refresh()}
                 />
               ))}
@@ -297,191 +186,6 @@ export function PassesClient({
           )}
         </>
       )}
-
-      {/* Book PS Slot Modal */}
-      <Modal
-        open={requestOpen}
-        onClose={() => setRequestOpen(false)}
-        title="Book Personalized Skill"
-        footer={
-          <div className="flex w-full items-center justify-end gap-2">
-            <Button variant="secondary" onClick={() => setRequestOpen(false)} disabled={busy} className="flex-1 sm:flex-initial">
-              Cancel
-            </Button>
-            <Button type="submit" form="ps-slot-form" loading={busy} icon={busy ? undefined : "check"} className="flex-1 sm:flex-initial">
-              Save Personalized Skill
-            </Button>
-          </div>
-        }
-      >
-        <form
-          id="ps-slot-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submit();
-          }}
-          className="flex flex-col gap-4"
-        >
-          <Field label="Course Name" htmlFor="ps-course" required error={errors.courseName}>
-            <div ref={courseContainerRef} className="relative space-y-2">
-              <div className="relative">
-                <Input
-                  id="ps-course"
-                  value={courseQuery}
-                  onFocus={() => setCourseDropdownOpen(true)}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setCourseQuery(val);
-                    setCourseDropdownOpen(true);
-                    const exact = PS_COURSES.find(
-                      (c) => c.name.toLowerCase() === val.trim().toLowerCase()
-                    );
-                    setForm((prev) => ({
-                      ...prev,
-                      courseName: exact ? exact.name : "",
-                    }));
-                    if (!exact) setCustomCourse("");
-                  }}
-                  placeholder="Search and select course…"
-                  autoComplete="off"
-                  invalid={Boolean(errors.courseName)}
-                  className={courseQuery ? "pr-8" : undefined}
-                />
-                {courseQuery ? (
-                  <button
-                    type="button"
-                    aria-label="Clear course search"
-                    onClick={() => {
-                      setCourseQuery("");
-                      setCustomCourse("");
-                      setForm((prev) => ({ ...prev, courseName: "" }));
-                      setCourseDropdownOpen(true);
-                    }}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--text-faint)] hover:text-[var(--text-strong)]"
-                  >
-                    <Icon name="close" className="h-3.5 w-3.5" />
-                  </button>
-                ) : null}
-              </div>
-
-              {courseDropdownOpen ? (
-                <div
-                  className="absolute left-0 right-0 z-30 mt-1 max-h-56 overflow-y-auto rounded-[10px] border shadow-lg"
-                  style={{
-                    background: "var(--surface-raised)",
-                    borderColor: "var(--line-default)",
-                  }}
-                >
-                  {matchingCourses.length === 0 ? (
-                    <div className="px-3 py-2.5 text-[12.5px] text-[var(--text-faint)]">
-                      No matching courses found.
-                    </div>
-                  ) : (
-                    matchingCourses.map((course) => {
-                      const isSelected = form.courseName === course.name;
-                      return (
-                        <button
-                          key={`${course.category}-${course.name}`}
-                          type="button"
-                          onClick={() => {
-                            setForm((prev) => ({ ...prev, courseName: course.name }));
-                            setCourseQuery(course.name);
-                            setCourseDropdownOpen(false);
-                            if (course.name !== "OTHERS") setCustomCourse("");
-                          }}
-                          className={cn(
-                            "flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12.8px] transition-colors cursor-pointer",
-                            isSelected
-                              ? "bg-[var(--color-brand-blue-050)] text-[var(--color-brand-blue)] dark:bg-blue-950/40"
-                              : "text-[var(--text-strong)] hover:bg-[var(--surface-sunken)]"
-                          )}
-                        >
-                          <span className="truncate">{course.name}</span>
-                          <span className="shrink-0 rounded-full border border-[var(--line-soft)] px-2 py-0.5 text-[10.5px] text-[var(--text-muted)]">
-                            {course.category}
-                          </span>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              ) : null}
-
-              {form.courseName === "OTHERS" ? (
-                <Input
-                  id="ps-course-custom"
-                  value={customCourse}
-                  onChange={(e) => setCustomCourse(e.target.value)}
-                  placeholder="Optional: specify custom course name"
-                />
-              ) : null}
-            </div>
-          </Field>
-
-          <Field label="Level" htmlFor="ps-level" required error={errors.level}>
-            <Select
-              id="ps-level"
-              value={form.level}
-              onChange={(e) => setForm((prev) => ({ ...prev, level: e.target.value }))}
-              invalid={Boolean(errors.level)}
-            >
-              {PS_LEVEL_GROUPS.map((group) => (
-                <optgroup key={group.label} label={group.label}>
-                  {group.levels.map((lvl) => (
-                    <option key={lvl} value={lvl}>
-                      {lvl}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </Select>
-          </Field>
-
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Slot Date" htmlFor="ps-date" required error={errors.date}>
-              <Input
-                id="ps-date"
-                type="date"
-                value={form.date}
-                onChange={(e) => setForm((prev) => ({ ...prev, date: e.target.value }))}
-                invalid={Boolean(errors.date)}
-              />
-            </Field>
-            <Field label="From" htmlFor="ps-from" required>
-              <Input
-                id="ps-from"
-                type="time"
-                value={form.fromTime}
-                onChange={(e) => setForm((prev) => ({ ...prev, fromTime: e.target.value }))}
-              />
-            </Field>
-            <Field label="To" htmlFor="ps-to" required error={errors.toTime}>
-              <Input
-                id="ps-to"
-                type="time"
-                value={form.toTime}
-                onChange={(e) => setForm((prev) => ({ ...prev, toTime: e.target.value }))}
-                invalid={Boolean(errors.toTime)}
-              />
-            </Field>
-          </div>
-        </form>
-      </Modal>
-
-      <ConfirmDialog
-        open={Boolean(removing)}
-        onClose={() => setRemoving(null)}
-        onConfirm={removePass}
-        loading={busy}
-        destructive
-        title="Remove PS slot?"
-        message="This PS slot booking will be deleted."
-        confirmLabel="Remove"
-      />
-
-      {activeTab === "slots" ? (
-        <MobileFAB onClick={() => setRequestOpen(true)} label="Book Personalized Skill" />
-      ) : null}
     </div>
   );
 }
@@ -491,12 +195,10 @@ export function PassesClient({
 function PsSlotCard({
   pass,
   now,
-  onRemove,
   onUpdated,
 }: {
   pass: PassRow;
   now: Date;
-  onRemove: (pass: PassRow) => void;
   onUpdated: () => void;
 }) {
   const toast = useToast();
@@ -642,9 +344,7 @@ function PsSlotCard({
         <span className="font-mono" style={{ color: "var(--text-faint)" }}>
           {pass.passCode}
         </span>
-        <Button size="sm" variant="ghost" icon="trash" onClick={() => onRemove(pass)}>
-          Remove
-        </Button>
+        <span style={{ color: "var(--text-faint)" }}>Admin delete only</span>
       </div>
     </li>
   );

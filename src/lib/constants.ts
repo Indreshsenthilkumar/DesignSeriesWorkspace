@@ -92,7 +92,6 @@ export const PORTAL_MODULES = [
   { key: "leaves", href: "/leaves", label: "My Leave", hint: "Apply for leaves or OnDuty requests and track mentor approvals." },
   { key: "passes", href: "/personalized-skill", label: "Personalized Skill", hint: "Book Personalized Skill slots with level & timing and track your skill profile." },
   { key: "announcements", href: "/announcements", label: "Announcements", hint: "Programme-wide notices from the DesignSeries team." },
-  { key: "notes", href: "/notes", label: "Notes", hint: "Your private scratchpad. Never visible to anyone else." },
   { key: "profile", href: "/profile", label: "Profile", hint: "Your record, links and account security." },
 ] as const;
 

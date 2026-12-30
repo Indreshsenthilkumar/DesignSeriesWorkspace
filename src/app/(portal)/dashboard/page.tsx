@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { CheckInPanel } from "@/components/features/CheckInPanel";
+import {
+  DashboardActivitiesCard,
+  type DashboardActivityItem,
+} from "@/components/features/DashboardActivitiesCard";
 import { GreetingText } from "@/components/features/GreetingText";
 import { SmartActionCenter, type SmartActionItem } from "@/components/features/SmartActionCenter";
 import { Badge, StatusBadge } from "@/components/ui/Badge";
@@ -1022,6 +1025,84 @@ async function StudentDashboard({
         ? "Unlocked"
         : "Open Check-In";
 
+  const [dashboardAssignments, dashboardBookings] = await Promise.all([
+    "activityAssignment" in prisma && (prisma as { activityAssignment?: unknown }).activityAssignment
+      ? prisma.activityAssignment.findMany({
+          where: {
+            userId: user.id,
+            activity: { status: { in: ["SCHEDULED", "ACTIVE", "COMPLETED"] } },
+          },
+          orderBy: [{ activity: { date: "desc" } }, { activity: { startTime: "asc" } }],
+          take: 60,
+          select: {
+            activity: {
+              select: {
+                id: true,
+                title: true,
+                activityType: true,
+                date: true,
+                startTime: true,
+                endTime: true,
+                mode: true,
+                location: true,
+                status: true,
+              },
+            },
+          },
+        })
+      : Promise.resolve([]),
+    prisma.studentActivityBooking.findMany({
+      where: { userId: user.id, status: "ACTIVE" },
+      orderBy: [{ date: "desc" }, { fromTime: "asc" }],
+      take: 60,
+      select: {
+        id: true,
+        date: true,
+        fromTime: true,
+        toTime: true,
+        category: true,
+        title: true,
+        remarks: true,
+        course: true,
+        level: true,
+      },
+    }),
+  ]);
+
+  const dashboardActivityItems: DashboardActivityItem[] = [
+    ...dashboardAssignments.map(({ activity: a }) => ({
+      id: `act-${a.id}`,
+      source: "admin" as const,
+      date: a.date,
+      startTime: a.startTime,
+      endTime: a.endTime,
+      title: a.title,
+      subtitle: a.location || a.mode,
+      statusLabel: a.status,
+      tone:
+        a.status === "COMPLETED"
+          ? ("green" as const)
+          : a.status === "ACTIVE"
+            ? ("blue" as const)
+            : ("amber" as const),
+    })),
+    ...dashboardBookings.map((b) => ({
+      id: `bk-${b.id}`,
+      source: "booking" as const,
+      date: b.date,
+      startTime: b.fromTime,
+      endTime: b.toTime,
+      title: b.course
+        ? b.level
+          ? `${b.course} · ${b.level}`
+          : b.course
+        : b.remarks || b.title,
+      subtitle: b.title,
+      statusLabel: "BOOKED",
+      tone: "blue" as const,
+    })),
+  ];
+
   // ── Smart Action Center reminders & status updates ────────────────────────
   const smartActionItems: SmartActionItem[] = [];
 
@@ -1470,229 +1551,38 @@ async function StudentDashboard({
       {/* ------------------------------------------------------------------ */}
       {/* Main grid                                                           */}
       {/* ------------------------------------------------------------------ */}
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] sm:gap-5">
-        <div className="flex min-w-0 flex-col gap-4 sm:gap-5">
-          {/* Check-in */}
-          {showAttendance ? (
-            <>
-              <Card className="animate-rise">
-                <CardHeader
-                  icon="check-circle"
-                  title="Missed OTP attendance"
-                  subtitle={
-                    attendanceDone
-                      ? "All seven hours are in for today."
-                      : "Tap each hour you were present for, then add one line about the work."
-                  }
-                  action={
-                    <LinkButton href="/attendance" size="sm" variant="ghost" iconRight="chevron-right">
-                      History
-                    </LinkButton>
-                  }
-                />
-                <CheckInPanel
-                  date={today}
-                  loggedHours={data.attendance.todayHours}
-                  loggedReason={data.attendance.todayReason}
-                  closed={closed}
-                  compact
-                  activeLeave={todayActiveLeave}
-                  activeLeaves={userApprovedLeaves}
-                />
-              </Card>
+      <div className="space-y-4 sm:space-y-5">
+        <DashboardActivitiesCard today={today} items={dashboardActivityItems} />
 
-              {/* Attendance trend */}
-              <Card className="animate-rise">
-                <CardHeader
-                  icon="chart"
-                  title="Last 30 days"
-                  subtitle={`${data.attendance.daysPresent} days present · ${data.attendance.fullDays} full days · ${data.attendance.streak}-day streak`}
+        {showAttendance ? (
+          <Card className="animate-rise">
+            <CardHeader
+              icon="chart"
+              title="Last 30 days"
+              subtitle={`${data.attendance.daysPresent} days present · ${data.attendance.fullDays} full days · ${data.attendance.streak}-day streak`}
+            />
+            <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-5">
+              <div className="shrink-0 flex items-center justify-center">
+                <ProgressRing
+                  value={data.attendance.rate}
+                  size={104}
+                  tone={data.attendance.rate >= 85 ? "green" : data.attendance.rate >= 70 ? "amber" : "red"}
+                  sublabel="attended"
                 />
-                <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-5">
-                  <div className="shrink-0 flex items-center justify-center">
-                    <ProgressRing
-                      value={data.attendance.rate}
-                      size={104}
-                      tone={data.attendance.rate >= 85 ? "green" : data.attendance.rate >= 70 ? "amber" : "red"}
-                      sublabel="attended"
-                    />
-                  </div>
-                  <div className="min-w-0 w-full flex-1">
-                    <AnalyticsChart
-                      data={data.attendance.byDay}
-                      tone="blue"
-                      height={150}
-                      unit=" hrs"
-                      target={ATTENDANCE_HOURS.length}
-                      denominator={ATTENDANCE_HOURS.length}
-                    />
-                  </div>
-                </div>
-              </Card>
-            </>
-          ) : null}
-
-          {/* Tasks */}
-          {showTasks ? (
-            <Card className="animate-rise">
-              <CardHeader
-                icon="target"
-                title="What's on your plate"
-                subtitle="Sprint deliverables assigned by your mentor."
-                action={
-                  <LinkButton href="/worklog" size="sm" variant="ghost" iconRight="chevron-right">
-                    All tasks
-                  </LinkButton>
-                }
-              />
-              {data.tasks.length === 0 ? (
-                <EmptyState
-                  compact
-                  icon="check-circle"
-                  tone="green"
-                  title="Nothing outstanding"
-                  description="Every task assigned to you is done. Your mentor will add more as the sprint moves."
+              </div>
+              <div className="min-w-0 w-full flex-1">
+                <AnalyticsChart
+                  data={data.attendance.byDay}
+                  tone="blue"
+                  height={150}
+                  unit=" hrs"
+                  target={ATTENDANCE_HOURS.length}
+                  denominator={ATTENDANCE_HOURS.length}
                 />
-              ) : (
-                <ul className="flex flex-col gap-2">
-                  {data.tasks.map((task) => (
-                    <li key={task.id}>
-                      <Link
-                        href="/worklog"
-                        prefetch={false}
-                        className="inset-panel flex items-center gap-3 p-3 transition-colors hover:border-[var(--accent)]"
-                      >
-                        <span
-                          data-accent={
-                            task.priority === "CRITICAL" ? "red" : task.priority === "HIGH" ? "amber" : "blue"
-                          }
-                          className="h-8 w-[3px] shrink-0 rounded-full"
-                          style={{ background: "var(--tone)" }}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13px] font-semibold" style={{ color: "var(--text-strong)" }}>
-                            {task.title}
-                          </span>
-                          <span className="block text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-                            {task.dueDate ? `Due ${formatDay(task.dueDate, "medium")}` : "No due date"}
-                          </span>
-                        </span>
-                        <StatusBadge status={task.status} />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          ) : null}
-        </div>
-
-        {/* ---------------------------------------------------------------- */}
-        {/* Side column                                                       */}
-        {/* ---------------------------------------------------------------- */}
-        <div className="flex min-w-0 flex-col gap-4 sm:gap-5">
-          {showAnnouncements ? (
-            <Card className="animate-rise">
-              <CardHeader
-                icon="bell"
-                title="Announcements"
-                subtitle={data.unread > 0 ? `${data.unread} unread` : "You are up to date."}
-                action={
-                  <LinkButton href="/announcements" size="sm" variant="ghost" iconRight="chevron-right">
-                    All
-                  </LinkButton>
-                }
-              />
-              {data.notifications.length === 0 ? (
-                <EmptyState compact icon="bell" title="No announcements yet" />
-              ) : (
-                <ul className="flex flex-col gap-2.5">
-                  {data.notifications.map((item) => (
-                    <li key={item.id}>
-                      <Link href="/announcements" prefetch={false} className="block rounded-[10px] p-2 -m-2 transition-colors hover:bg-[var(--surface-inset)]">
-                        <span className="flex items-center gap-2">
-                          {!item.read ? (
-                            <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: "var(--color-brand-blue)" }} />
-                          ) : null}
-                          <span
-                            className="truncate text-[13px] font-semibold"
-                            style={{ color: "var(--text-strong)", opacity: item.read ? 0.75 : 1 }}
-                          >
-                            {item.title}
-                          </span>
-                        </span>
-                        <span className="mt-1 block text-[12px] leading-snug" style={{ color: "var(--text-muted)" }}>
-                          {truncate(item.body, 96)}
-                        </span>
-                        <span className="mt-1.5 block text-[10.5px] font-medium" style={{ color: "var(--text-faint)" }}>
-                          {relativeTime(item.createdAt)} · {item.read ? "Read" : "Unread"}
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          ) : null}
-
-          {showPasses ? (
-            <Card className="animate-rise">
-              <CardHeader
-                icon="skill-head"
-                title="Personalized Skill"
-                subtitle="Recent PS course slots."
-                action={
-                  <LinkButton href="/personalized-skill" size="sm" variant="ghost" iconRight="chevron-right">
-                    All
-                  </LinkButton>
-                }
-              />
-              {data.passes.length === 0 ? (
-                <EmptyState
-                  compact
-                  icon="ticket"
-                  title="No PS slots booked yet"
-                  description="Book a PS course slot with level and From–To timing."
-                  action={
-                    <LinkButton href="/personalized-skill" size="sm" variant="secondary" icon="plus">
-                      Book Personalized Skill
-                    </LinkButton>
-                  }
-                />
-              ) : (
-                <ul className="flex flex-col gap-2">
-                  {data.passes.map((pass) => (
-                    <li key={pass.id} className="inset-panel p-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="truncate text-[13px] font-semibold" style={{ color: "var(--text-strong)" }}>
-                            {pass.destination}
-                          </p>
-                          <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-                            {formatDay(pass.date, "medium")} · {pass.fromTime}–{pass.toTime}
-                          </p>
-                        </div>
-                        <Badge tone={pass.status === "COMPLETED" ? "green" : pass.status === "NOT_COMPLETED" ? "red" : "blue"}>
-                          {pass.status === "COMPLETED" ? "Completed" : pass.status === "NOT_COMPLETED" ? "Not Completed" : "Scheduled"}
-                        </Badge>
-                      </div>
-                      {pass.remark ? (
-                        <p className="mt-1.5 text-[11px] truncate" style={{ color: "var(--text-muted)" }}>
-                          {pass.remark}
-                        </p>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          ) : null}
-
-          <StudentQuickLinks
-            isStaff={canOpenConsole(user as PermissionSubject)}
-            portalNavDisabled={user.portalNavDisabled}
-          />
-        </div>
+              </div>
+            </div>
+          </Card>
+        ) : null}
       </div>
     </div>
   );

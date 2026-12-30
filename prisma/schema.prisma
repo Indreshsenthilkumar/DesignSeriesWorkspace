@@ -69,7 +69,6 @@ model User {
   linkedinComments     LinkedinComment[]
   linkedinViews        LinkedinPostView[]
   linkedinPeerAssignments LinkedinPeerAssignment[] @relation("LinkedinPeerEvaluator")
-  notes                Note[]
   notifications        Notification[]     @relation("NotificationAuthor")
   notificationFollowUps NotificationFollowUp[] @relation("FollowUpAuthor")
   notificationReads    NotificationRead[]
@@ -99,6 +98,8 @@ model User {
   activityLeaves          ActivityLeave[]    @relation("ActivityLeaveUser")
   reviewedActivityLeaves  ActivityLeave[]    @relation("ActivityLeaveReviewer")
   activityRewardTxns      ActivityRewardTransaction[] @relation("ActivityRewardUser")
+  studentActivityBookings StudentActivityBooking[]    @relation("ActivityBookingOwner")
+  cancelledBookings       StudentActivityBooking[]    @relation("ActivityBookingCanceller")
 
   @@index([role])
   @@index([year])
@@ -297,20 +298,6 @@ model NotificationFormResponse {
 
   @@unique([notificationId, userId])
   @@index([notificationId, submittedAt])
-}
-
-model Note {
-  id        String   @id @default(cuid())
-  userId    String
-  title     String   @default("Untitled note")
-  body      String   @default("")
-  color     String   @default("blue")
-  pinned    Boolean  @default(false)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, updatedAt])
 }
 
 model LinkedinPost {
@@ -1074,5 +1061,30 @@ model ActivityRewardTransaction {
   @@unique([activityId, userId, ruleCode])
   @@index([userId])
   @@index([activityId, status])
+}
+
+model StudentActivityBooking {
+  id            String    @id @default(cuid())
+  userId        String
+  date          String
+  fromTime      String
+  toTime        String
+  category      String    // ACADEMICS | PERSONALIZED_SKILLS | CLUB_ACTIVITY | EVENTS | OTHERS
+  title         String    @default("")
+  remarks       String    @default("")
+  course        String    @default("")
+  level         String    @default("")
+  status        String    @default("ACTIVE") // ACTIVE | CANCELLED (admin-only cancel)
+  cancelledById String?
+  cancelledAt   DateTime?
+  cancelReason  String    @default("")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  user          User      @relation("ActivityBookingOwner", fields: [userId], references: [id], onDelete: Cascade)
+  cancelledBy   User?     @relation("ActivityBookingCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
+
+  @@index([userId, date, status])
+  @@index([date, status])
+  @@index([category, date])
 }
 
