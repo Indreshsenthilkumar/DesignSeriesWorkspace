@@ -68,7 +68,6 @@ const TONE_FOR_HREF: Record<string, keyof typeof TONES> = {
   "/rewards": "amber",
   "/linkedin": "blue",
   "/announcements": "teal",
-  "/notes": "slate",
   "/profile": "slate",
   "/console": "blue",
   "/console/checkin": "teal",
@@ -190,7 +189,7 @@ export function MoreHubClient({
       {
         id: "personal",
         title: "Updates & Account",
-        items: pick(["/announcements", "/notes", "/profile"]),
+        items: pick(["/announcements", "/profile"]),
       },
       {
         id: "console-ops",

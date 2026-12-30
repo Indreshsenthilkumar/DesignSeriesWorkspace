@@ -12,6 +12,7 @@ import {
 } from "@/lib/activities";
 import { requireApiPermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { sendUserPush } from "@/lib/push";
 
 const createActivitySchema = z.object({
   title: z.string().trim().min(2).max(160),
@@ -405,6 +406,21 @@ export const POST = handler(async (req: NextRequest) => {
       targetType: data.targetType,
     }
   );
+
+  if (created.status !== "DRAFT" && assignedSet.size > 0) {
+    const recipientIds = Array.from(assignedSet);
+    await Promise.allSettled(
+      recipientIds.map((uid) =>
+        sendUserPush({
+          userId: uid,
+          title: `New Activity: ${created.title}`,
+          body: `${created.date} · ${created.startTime}–${created.endTime} IST${created.location ? ` · ${created.location}` : ""}`,
+          url: "/checkin?tab=activities",
+          tag: `activity-assign-${created.id}`,
+        })
+      )
+    );
+  }
 
   return ok(
     {

@@ -19,6 +19,7 @@ import {
   type ActivityType,
 } from "@/lib/activities";
 import { AdminActivityCalendar, type CalendarActivityRow } from "./AdminActivityCalendar";
+import { AdminBookingsPanel } from "./AdminBookingsPanel";
 
 type Overview = {
   totalActivities: number;
@@ -166,7 +167,7 @@ function toIstTimeInput(iso: string | null): string {
 export function AdminActivitiesConsole() {
   const { push } = useToast();
   const [view, setView] = useState<"history" | "create" | "detail">("history");
-  const [historyMode, setHistoryMode] = useState<"list" | "calendar">("list");
+  const [historyMode, setHistoryMode] = useState<"list" | "calendar" | "bookings">("list");
   const [loading, setLoading] = useState(true);
   const [migrationPending, setMigrationPending] = useState(false);
 
@@ -972,6 +973,17 @@ export function AdminActivitiesConsole() {
               >
                 Calendar View
               </button>
+              <button
+                type="button"
+                onClick={() => setHistoryMode("bookings")}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                  historyMode === "bookings"
+                    ? "bg-[#e8f0fe] text-[#1a73e8]"
+                    : "text-[#5f6368] hover:text-[#202124]"
+                }`}
+              >
+                Student Bookings
+              </button>
             </div>
             <Button
               variant="primary"
@@ -996,7 +1008,9 @@ export function AdminActivitiesConsole() {
             <StatTile label="Completed" value={overview.completedActivities} tone="green" />
           </StatGrid>
 
-          {historyMode === "calendar" ? (
+          {historyMode === "bookings" ? (
+            <AdminBookingsPanel />
+          ) : historyMode === "calendar" ? (
             <AdminActivityCalendar
               activities={filteredActivities}
               todayKey={getTodayDateString()}

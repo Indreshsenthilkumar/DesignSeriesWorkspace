@@ -101,18 +101,27 @@ export const GET = handler(async (request: Request) => {
     return fail("Forbidden", 403);
   }
 
-  const [myResp, allRaw] = await Promise.all([
-    prisma.notificationFormResponse.findUnique({
-      where: { notificationId_userId: { notificationId, userId: user.id } },
-      select: { answersJson: true, submittedAt: true, updatedAt: true },
-    }),
-    prisma.notificationFormResponse.findMany({
+  const myResp = await prisma.notificationFormResponse.findUnique({
+    where: { notificationId_userId: { notificationId, userId: user.id } },
+    select: { answersJson: true, submittedAt: true, updatedAt: true },
+  });
+
+  if (isAdminViewer) {
+    const allRaw = await prisma.notificationFormResponse.findMany({
       where: { notificationId },
       select: { answersJson: true },
-    }),
-  ]);
-
-  const pollTallies = computePollTallies(fields, allRaw);
+    });
+    const pollTallies = computePollTallies(fields, allRaw);
+    return ok({
+      notificationId: notification.id,
+      fields,
+      allowResponseEdit: notification.allowResponseEdit,
+      myAnswers: myResp ? parseFormAnswersJson(myResp.answersJson) : null,
+      mySubmittedAt: myResp ? myResp.updatedAt.toISOString() : null,
+      totalResponses: allRaw.length,
+      pollTallies,
+    });
+  }
 
   return ok({
     notificationId: notification.id,
@@ -120,8 +129,6 @@ export const GET = handler(async (request: Request) => {
     allowResponseEdit: notification.allowResponseEdit,
     myAnswers: myResp ? parseFormAnswersJson(myResp.answersJson) : null,
     mySubmittedAt: myResp ? myResp.updatedAt.toISOString() : null,
-    totalResponses: allRaw.length,
-    pollTallies,
   });
 });
 
@@ -203,20 +210,25 @@ export const POST = handler(async (request: Request) => {
     return resp;
   });
 
-  const allRaw = await prisma.notificationFormResponse.findMany({
-    where: { notificationId: notification.id },
-    select: { answersJson: true },
-  });
-  const pollTallies = computePollTallies(fields, allRaw);
-
   await audit(user.id, "NOTIFICATION_FORM_SUBMIT", "NotificationFormResponse", saved.id, {
     notificationId: notification.id,
   });
 
+  if (isAdminViewer) {
+    const allRaw = await prisma.notificationFormResponse.findMany({
+      where: { notificationId: notification.id },
+      select: { answersJson: true },
+    });
+    return ok({
+      myAnswers: validated.answers,
+      mySubmittedAt: saved.updatedAt.toISOString(),
+      totalResponses: allRaw.length,
+      pollTallies: computePollTallies(fields, allRaw),
+    });
+  }
+
   return ok({
     myAnswers: validated.answers,
     mySubmittedAt: saved.updatedAt.toISOString(),
-    totalResponses: allRaw.length,
-    pollTallies,
   });
 });

@@ -212,6 +212,7 @@ export function GmailMobileSearch({
       pushedHistoryRef.current = false;
       setActive(false);
     };
+    const expectedUrl = window.location.href;
     window.history.pushState({ dsSearch: true }, "");
     pushedHistoryRef.current = true;
     window.addEventListener("popstate", onPopState);
@@ -219,7 +220,12 @@ export function GmailMobileSearch({
       window.removeEventListener("popstate", onPopState);
       if (pushedHistoryRef.current) {
         pushedHistoryRef.current = false;
-        window.history.back();
+        if (
+          window.location.href === expectedUrl &&
+          (window.history.state as { dsSearch?: boolean } | null)?.dsSearch
+        ) {
+          window.history.back();
+        }
       }
     };
   }, [active]);

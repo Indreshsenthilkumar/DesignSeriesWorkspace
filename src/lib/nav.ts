@@ -73,12 +73,6 @@ export const STUDENT_NAV: NavItem[] = [
     description: "Submit build-in-public posts and track verification points.",
   },
   {
-    href: "/notes",
-    label: "Notes",
-    icon: "note",
-    description: "Your private scratchpad. Never visible to anyone else.",
-  },
-  {
     href: "/profile",
     label: "Profile",
     icon: "user",

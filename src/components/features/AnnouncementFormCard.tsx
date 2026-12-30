@@ -7,10 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Input, Textarea } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { useToast } from "@/components/ui/Toast";
-import type {
-  AnnouncementFormField,
-  PollFieldTally,
-} from "@/lib/announcement-form";
+import type { AnnouncementFormField } from "@/lib/announcement-form";
 import { cn } from "@/lib/utils";
 
 export function AnnouncementFormCard({
@@ -27,8 +24,6 @@ export function AnnouncementFormCard({
   const [allowEdit, setAllowEdit] = useState(initialAllowEdit);
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
   const [submittedAt, setSubmittedAt] = useState<string | null>(null);
-  const [tallies, setTallies] = useState<Record<string, PollFieldTally>>({});
-  const [totalResponses, setTotalResponses] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [editing, setEditing] = useState(false);
 
@@ -44,8 +39,6 @@ export function AnnouncementFormCard({
         if (json.ok && json.data) {
           setAnswers(json.data.myAnswers ?? {});
           setSubmittedAt(json.data.mySubmittedAt ?? null);
-          setTallies(json.data.pollTallies ?? {});
-          setTotalResponses(json.data.totalResponses ?? 0);
           if (typeof json.data.allowResponseEdit === "boolean") {
             setAllowEdit(json.data.allowResponseEdit);
           }
@@ -77,8 +70,6 @@ export function AnnouncementFormCard({
       }
       setAnswers(json.data.myAnswers ?? {});
       setSubmittedAt(json.data.mySubmittedAt ?? null);
-      setTallies(json.data.pollTallies ?? {});
-      setTotalResponses(json.data.totalResponses ?? 0);
       setEditing(false);
       toast.success("Response submitted");
     } catch {
@@ -120,9 +111,6 @@ export function AnnouncementFormCard({
           )}
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-[11px] text-[var(--text-faint)] tabular-nums">
-            {totalResponses} {totalResponses === 1 ? "response" : "responses"}
-          </span>
           {submittedAt && !editing && allowEdit && (
             <Button size="sm" variant="ghost" type="button" onClick={() => setEditing(true)}>
               Edit Response
@@ -133,9 +121,6 @@ export function AnnouncementFormCard({
 
       <div className="space-y-3">
         {fields.map((f, idx) => {
-          const tally = tallies[f.id];
-          const showPollResults = Boolean(submittedAt) && !editing && f.type === "POLL";
-
           return (
             <div
               key={f.id}
@@ -151,11 +136,6 @@ export function AnnouncementFormCard({
                 <div className="space-y-1.5">
                   {f.options.map((opt) => {
                     const selected = answers[f.id] === opt;
-                    const count = tally?.counts[opt] ?? 0;
-                    const pct =
-                      tally && tally.totalVotes > 0
-                        ? Math.round((count / tally.totalVotes) * 100)
-                        : 0;
 
                     return (
                       <button
@@ -171,12 +151,6 @@ export function AnnouncementFormCard({
                             : "border-[var(--line-soft)] bg-[var(--surface-sunken)]/40 text-[var(--text-strong)]"
                         )}
                       >
-                        {showPollResults && (
-                          <span
-                            className="pointer-events-none absolute inset-y-0 left-0 bg-[#1a73e8]/10 transition-all"
-                            style={{ width: `${pct}%` }}
-                          />
-                        )}
                         <span className="relative flex items-center gap-2">
                           <span
                             className={cn(
@@ -188,11 +162,6 @@ export function AnnouncementFormCard({
                           </span>
                           <span>{opt}</span>
                         </span>
-                        {showPollResults && (
-                          <span className="relative text-[11px] font-semibold tabular-nums text-[var(--text-muted)]">
-                            {pct}% ({count})
-                          </span>
-                        )}
                       </button>
                     );
                   })}

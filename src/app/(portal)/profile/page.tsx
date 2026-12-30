@@ -168,8 +168,7 @@ export default async function ProfilePage() {
             {(() => {
               const showRewards = isPortalModuleEnabled(user.portalNavDisabled, "/rewards");
               const showLeaderboard = showRewards;
-              const showNotes = isPortalModuleEnabled(user.portalNavDisabled, "/notes");
-              const visibleCount = [showRewards, showLeaderboard, showNotes].filter(Boolean).length;
+              const visibleCount = [showRewards, showLeaderboard].filter(Boolean).length;
               if (visibleCount === 0) return null;
               return (
                 <div
@@ -216,25 +215,6 @@ export default async function ProfilePage() {
                       </div>
                       <p className="mt-1 text-[16px] font-bold text-[var(--text-strong)] tabular-nums leading-none">
                         {rank ? `#${rank.position}` : "—"}
-                      </p>
-                    </Link>
-                  ) : null}
-
-                  {showNotes ? (
-                    <Link
-                      href="/notes"
-                      prefetch={false}
-                      className="group flex flex-col justify-between rounded-xl border border-[var(--line-soft)] bg-[var(--surface-inset)] p-2.5 transition-all hover:border-[var(--color-brand-blue)] hover:shadow-xs active:scale-95"
-                      title="Open private scratchpad"
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--color-brand-blue)]">
-                          Notes
-                        </span>
-                        <Icon name="arrow-up-right" className="h-3 w-3 text-[var(--text-faint)] group-hover:text-[var(--color-brand-blue)] transition-colors" />
-                      </div>
-                      <p className="mt-1 text-[13.5px] font-bold text-[var(--text-strong)] leading-none">
-                        Scratchpad
                       </p>
                     </Link>
                   ) : null}

@@ -173,22 +173,25 @@ export const PATCH = handler(async (request: Request) => {
 
 // ---------------------------------------------------------------------------
 
-/** Owner or authorized staff can remove a slot entry. */
+/** Only authorized admins/staff can remove a booked slot entry. */
 export const DELETE = handler(async (request: Request) => {
   const actor = await requireApiUser();
+  const subject = actor as PermissionSubject;
+  const isStaffManager =
+    can(subject, "permActivityApproval") ||
+    actor.role === "SUPER_ADMIN" ||
+    actor.role === "ADMIN";
+  if (!isStaffManager) {
+    return fail("Only admins can delete a booked PS slot.", 403);
+  }
+
   const { id } = z.object({ id: z.string().min(1) }).parse(await request.json());
 
   const pass = await prisma.activityPass.findUnique({
     where: { id },
-    select: { id: true, userId: true },
+    select: { id: true },
   });
   if (!pass) return fail("Slot entry not found.", 404);
-
-  const subject = actor as PermissionSubject;
-  const isStaffManager = can(subject, "permActivityApproval") || actor.role === "SUPER_ADMIN" || actor.role === "ADMIN";
-  if (pass.userId !== actor.id && !isStaffManager) {
-    return fail("That slot entry is not yours.", 403);
-  }
 
   await prisma.activityPass.delete({ where: { id } });
   await audit(actor.id, "PS_SLOT_DELETE", "ActivityPass", id);

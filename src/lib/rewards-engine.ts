@@ -2,6 +2,7 @@ import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getLeaveMinutesOnDay, parseDateTimeBoundary } from "@/lib/attendance-leave";
 import { resolveActivityParticipationStatus } from "@/lib/activities";
+import { isFullDayCoveredByBookings } from "@/lib/activity-booking";
 import {
   CHECKIN_REWARD_CUTOFF_MINUTES,
   DEFAULT_EXCESS_LEAVE_DEDUCTION,
@@ -429,6 +430,12 @@ type EvaluationUser = {
     activityId: string;
     status: string;
   }>;
+  studentActivityBookings?: Array<{
+    date: string;
+    fromTime: string;
+    toTime: string;
+    status: string;
+  }>;
   extensions: Array<{
     date: string;
     type: string;
@@ -620,9 +627,16 @@ export function evaluateUserCompliance(
   // Considers ALL approved leave types (Leave, Sick Leave, Emergency Leave, OD, GP, etc.)
   const hasApprovedLeaveOnDate = (dayKey: string) => approvedLeaveDateSet.has(dayKey);
 
-  // Index check-ins, worklogs, and approved extensions by type
+  // Index check-ins, worklogs, active self-bookings, and approved extensions by type
   const checkInByDate = new Map(user.checkInRecords.map((c) => [c.date, c]));
   const worklogByDate = new Map(user.worklogs.map((w) => [w.date, w]));
+  const bookingsByDate = new Map<string, Array<{ fromTime: string; toTime: string }>>();
+  for (const b of user.studentActivityBookings ?? []) {
+    if (b.status !== "ACTIVE") continue;
+    const list = bookingsByDate.get(b.date) ?? [];
+    list.push({ fromTime: b.fromTime, toTime: b.toTime });
+    bookingsByDate.set(b.date, list);
+  }
   const approvedWorklogExtDates = new Set(
     user.extensions
       .filter((e) => (e.type || "WORKLOG") === "WORKLOG")
@@ -691,7 +705,15 @@ export function evaluateUserCompliance(
             rec && !rec.checkInAt && rec.checkOutAt && rec.status !== "CHECKED_OUT"
           );
 
-          if (!hasCompletedBoth && (shouldEvaluateCheckIn || checkedOutWithoutCheckIn)) {
+          const isExemptByFullDayBooking = isFullDayCoveredByBookings(
+            bookingsByDate.get(cursor) ?? []
+          );
+
+          if (
+            !hasCompletedBoth &&
+            !isExemptByFullDayBooking &&
+            (shouldEvaluateCheckIn || checkedOutWithoutCheckIn)
+          ) {
             const pts = roundRewardScore(checkinRule.points);
             let reason = `Missed both Check-In and Check-Out on ${cursor} (no active approved leave)`;
             if (checkedOutWithoutCheckIn) {
@@ -1333,6 +1355,10 @@ export async function calculateUserRewardScore(
           where: { status: "APPROVED" },
           select: { activityId: true, status: true },
         },
+        studentActivityBookings: {
+          where: { status: "ACTIVE" },
+          select: { date: true, fromTime: true, toTime: true, status: true },
+        },
         extensions: { where: { status: "APPROVED" } },
         linkedinPosts: {
           include: {
@@ -1557,6 +1583,10 @@ export async function recalculateAllRewardScores(_actorId?: string) {
         activityLeaves: {
           where: { status: "APPROVED" },
           select: { activityId: true, status: true },
+        },
+        studentActivityBookings: {
+          where: { status: "ACTIVE" },
+          select: { date: true, fromTime: true, toTime: true, status: true },
         },
         extensions: { where: { status: "APPROVED" } },
         linkedinPosts: {

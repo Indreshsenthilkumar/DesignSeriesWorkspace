@@ -80,7 +80,6 @@ export const BULK_PORTAL_COLUMNS: Array<{
   { key: "leaves", href: "/leaves", header: "Portal: My Leave", aliases: ["portalmyleave", "portalleaves", "myleave", "leaves"] },
   { key: "passes", href: "/personalized-skill", header: "Portal: Personalized Skill", aliases: ["portalpersonalizedskill", "portalpsslot", "portalactivitypasses", "portalpasses", "personalizedskill", "psslot", "activitypasses", "passes"] },
   { key: "announcements", href: "/announcements", header: "Portal: Announcements", aliases: ["portalannouncements", "announcements"] },
-  { key: "notes", href: "/notes", header: "Portal: Notes", aliases: ["portalnotes", "notes"] },
   { key: "profile", href: "/profile", header: "Portal: Profile", aliases: ["portalprofile", "profile"] },
 ];
 

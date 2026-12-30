@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
   Home,
@@ -50,7 +50,7 @@ function iconForHref(href: string): typeof Home {
   return LayoutGrid;
 }
 
-const PREFERRED_PRIMARY_ORDER = ["/dashboard", "/worklog", "/checkin", "/attendance"];
+const PREFERRED_PRIMARY_ORDER = ["/dashboard", "/worklog", "/checkin"];
 
 export function FlipkartMobileNavBar({
   studentNav = [],
@@ -64,11 +64,13 @@ export function FlipkartMobileNavBar({
   badges?: NavBadges;
 }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const queryStr = searchParams.toString();
   const [pendingHref, setPendingHref] = useState<string | null>(null);
 
   useEffect(() => {
     setPendingHref(null);
-  }, [pathname]);
+  }, [pathname, queryStr]);
 
   // Build user-specific tabs strictly from allowed studentNav / consoleNav items
   const tabs = useMemo<NavTabItem[]>(() => {
@@ -102,11 +104,22 @@ export function FlipkartMobileNavBar({
       });
     }
 
+    // Put Activity in the 4th slot (replacing Missed OTP /attendance) when /checkin is enabled
+    if (byHref.has("/checkin") && picked.length < 4) {
+      picked.push({
+        id: "activity-schedule",
+        label: "Activity",
+        href: "/checkin?tab=activities",
+        baseHref: "/checkin?tab=activities",
+        icon: Calendar,
+      });
+    }
+
     // 2. Backfill up to 4 allowed tabs from remaining studentNav or consoleNav (e.g., for Admins/Mentors)
     for (const item of [...allowedStudent, ...consoleNav]) {
       if (picked.length >= 4) break;
       if (usedHrefs.has(item.href)) continue;
-      if (["/profile", "/notes"].includes(item.href)) continue;
+      if (["/profile", "/attendance"].includes(item.href)) continue;
       usedHrefs.add(item.href);
       picked.push({
         id: item.href,
@@ -129,14 +142,19 @@ export function FlipkartMobileNavBar({
   }, [studentNav, consoleNav, portalNavDisabled]);
 
   const activeIndex = useMemo(() => {
-    const activePath = pendingHref ?? pathname;
-    const matchIdx = tabs.findIndex(
-      (t) =>
-        t.baseHref &&
-        (activePath === t.baseHref || activePath.startsWith(`${t.baseHref}/`))
-    );
+    const activePath = pendingHref ?? (queryStr ? `${pathname}?${queryStr}` : pathname);
+    const matchIdx = tabs.findIndex((t) => {
+      if (!t.baseHref) return false;
+      if (t.baseHref === "/checkin?tab=activities") {
+        return activePath.startsWith("/checkin") && !activePath.includes("scan=1");
+      }
+      if (t.baseHref === "/checkin") {
+        return activePath.startsWith("/checkin?scan=1");
+      }
+      return activePath === t.baseHref || activePath.startsWith(`${t.baseHref}/`) || activePath.startsWith(`${t.baseHref}?`);
+    });
     return matchIdx >= 0 ? matchIdx : tabs.length - 1;
-  }, [pathname, pendingHref, tabs]);
+  }, [pathname, queryStr, pendingHref, tabs]);
 
   return (
     <div className="mobile-hide-on-type pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3.5 pb-[max(10px,env(safe-area-inset-bottom))] transition-all duration-150 md:hidden">

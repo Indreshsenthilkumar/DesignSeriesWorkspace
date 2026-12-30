@@ -63,12 +63,6 @@ export const EXPORT_CATEGORIES = [
     folder: "08_announcements",
   },
   {
-    key: "notes",
-    label: "Notes History",
-    description: "Personal notes, content, pin status, and note creation/edit/deletion logs.",
-    folder: "09_notes",
-  },
-  {
     key: "support",
     label: "Help & Support History",
     description: "Support tickets, replies, status transitions, SLA dates, and feedback ratings.",
@@ -259,7 +253,6 @@ export async function getExportSummary(
         (SELECT COUNT(*)::int FROM "RewardEntry" WHERE "userId" = ${userId}) AS reward_entry_count,
         (SELECT COUNT(*)::int FROM "LeaveRequest" WHERE "userId" = ${userId}) AS leave_count,
         (SELECT COUNT(*)::int FROM "PersonalizedSkill" WHERE "userId" = ${userId}) AS pass_count,
-        (SELECT COUNT(*)::int FROM "Note" WHERE "userId" = ${userId}) AS note_count,
         (SELECT COUNT(*)::int FROM "SupportTicket" WHERE "userId" = ${userId}) AS ticket_count,
         (SELECT COUNT(*)::int FROM "LinkedinPost" WHERE "userId" = ${userId}) AS linkedin_count,
         (SELECT COUNT(*)::int FROM "DataExportJob" WHERE "userId" = ${userId}) AS export_job_count,
@@ -280,7 +273,6 @@ export async function getExportSummary(
   const rewardEntryCount = Number(c?.reward_entry_count ?? 0);
   const leaveCount = Number(c?.leave_count ?? 0);
   const passCount = Number(c?.pass_count ?? 0);
-  const noteCount = Number(c?.note_count ?? 0);
   const ticketCount = Number(c?.ticket_count ?? 0);
   const linkedinCount = Number(c?.linkedin_count ?? 0);
   const exportJobCount = Number(c?.export_job_count ?? 0);
@@ -296,7 +288,6 @@ export async function getExportSummary(
     leaves: leaveCount,
     passes: passCount,
     announcements: notifList.length,
-    notes: noteCount,
     support: ticketCount,
     sessions: directAuditCount + sectionViewCount,
     other: linkedinCount + exportJobCount,
@@ -313,7 +304,6 @@ export async function getExportSummary(
     leaves: 420,
     passes: 360,
     announcements: 520,
-    notes: 550,
     support: 1200,
     sessions: 280,
     other: 360,
@@ -403,7 +393,6 @@ export async function buildUserDataExport(
     passRows,
     visibleNotifs,
     notifReads,
-    noteRows,
     ticketRows,
     linkedinRows,
     sectionViews,
@@ -452,7 +441,6 @@ export async function buildUserDataExport(
     }),
     visibleNotifications(user as unknown as Parameters<typeof visibleNotifications>[0]),
     prisma.notificationRead.findMany({ where: { userId }, select: { notificationId: true, readAt: true } }),
-    prisma.note.findMany({ where: { userId }, orderBy: { updatedAt: "desc" } }),
     prisma.supportTicket.findMany({
       where: { userId },
       orderBy: { createdAt: "desc" },
@@ -517,7 +505,6 @@ export async function buildUserDataExport(
     ...leaveRows.map((l) => l.id),
     ...passRows.map((p) => p.id),
     ...extensionRows.map((e) => e.id),
-    ...noteRows.map((n) => n.id),
     ...linkedinRows.map((p) => p.id),
   ];
 
@@ -560,7 +547,6 @@ export async function buildUserDataExport(
   const filteredLeaves = leaveRows.filter((r) => inDateRangeDay(r.fromDate, dateFrom, dateTo) || inDateRangeTs(r.createdAt, dateFrom, dateTo));
   const filteredPasses = passRows.filter((r) => inDateRangeDay(r.date, dateFrom, dateTo));
   const filteredNotifs = visibleNotifs.filter((n) => inDateRangeTs(n.createdAt, dateFrom, dateTo));
-  const filteredNotes = noteRows.filter((n) => inDateRangeTs(n.createdAt, dateFrom, dateTo) || inDateRangeTs(n.updatedAt, dateFrom, dateTo));
   const filteredTickets = ticketRows.filter((t) => inDateRangeTs(t.createdAt, dateFrom, dateTo));
   const filteredLinkedin = linkedinRows.filter((l) => inDateRangeDay(l.postedOn, dateFrom, dateTo));
   const filteredExports = pastExports.filter((e) => inDateRangeTs(e.createdAt, dateFrom, dateTo));
@@ -1194,57 +1180,6 @@ export async function buildUserDataExport(
       interactionNote: "Read receipts and readAt timestamps are recorded; outbound link clicks are not tracked by the portal.",
     };
     summaryCounts.announcements = records.length;
-  }
-
-  // J. Notes History
-  if (selected.has("notes")) {
-    const noteAudits = filteredAudits.filter((a) =>
-      ["NOTE_CREATE", "NOTE_UPDATE", "NOTE_DELETE"].includes(a.action)
-    );
-
-    const notes = filteredNotes.map((n) => ({
-      id: n.id,
-      title: n.title,
-      body: n.body,
-      color: n.color,
-      pinned: n.pinned,
-      createdAt: n.createdAt.toISOString(),
-      updatedAt: n.updatedAt.toISOString(),
-    }));
-
-    const history = noteAudits.map((a) => {
-      const meta = parseJsonSafe(a.meta);
-      pushTimeline({
-        timestamp: a.createdAt.toISOString(),
-        module: "Notes",
-        categoryKey: "notes",
-        action: a.action,
-        actionType: inferActionType(a.action),
-        entity: "Note",
-        recordId: a.entityId,
-        actorName: user.name,
-        actorRole: user.role,
-        actorCategory: "USER",
-        previousValue: meta.previousValues ? JSON.stringify(meta.previousValues) : "",
-        newValue: meta.newValues ? JSON.stringify(meta.newValues) : meta.deletedTitle ? `Deleted "${meta.deletedTitle}"` : JSON.stringify(meta),
-        summary: `${a.action} (${meta.title ?? meta.deletedTitle ?? a.entityId})`,
-        remarks: "",
-      });
-
-      return {
-        auditId: a.id,
-        timestamp: a.createdAt.toISOString(),
-        action: a.action,
-        noteId: a.entityId,
-        details: meta,
-      };
-    });
-
-    categories.notes = {
-      notes,
-      changeHistory: history,
-    };
-    summaryCounts.notes = notes.length + history.length;
   }
 
   // K. Help & Support History
