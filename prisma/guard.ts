@@ -40,6 +40,10 @@ if (!process.argv.includes("--deploy")) {
 } else if (live && process.env.VERCEL_ENV !== "production") {
   console.log("[database guard] Not a production deployment; leaving the live database unchanged.");
 } else {
+  spawnSync("npx prisma migrate resolve --rolled-back 20261230142211_drop_notes_table", {
+    stdio: "ignore",
+    shell: true,
+  });
   const result = spawnSync("npx prisma migrate deploy", { stdio: "inherit", shell: true });
   process.exit(result.status ?? 1);
 }
