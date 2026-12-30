@@ -492,6 +492,7 @@ export async function studentDashboard(user: {
     prisma.task.findMany({
       where: { assigneeId: user.id, status: { not: "DONE" } },
       orderBy: [{ status: "asc" }, { dueDate: "asc" }],
+      take: 50,
       select: { id: true, title: true, status: true, priority: true, dueDate: true, points: true },
     }),
     prisma.activityPass.findMany({
@@ -604,25 +605,28 @@ export async function consoleOverview() {
   const [
     studentCount,
     activeCount,
-    todayRows,
     worklogsToday,
     pendingPasses,
     flaggedWorklogs,
     openTasks,
-    trendRows,
+    dailyAttendanceStats,
     domains,
   ] = await Promise.all([
     prisma.user.count({ where: { role: { in: ["STUDENT", "STUDENT_ADMIN"] } } }),
     prisma.user.count({ where: { systemStatus: "ACTIVE" } }),
-    prisma.attendance.findMany({ where: { date: today }, select: { userId: true, hour: true } }),
     prisma.worklog.count({ where: { date: today } }),
     prisma.activityPass.count({ where: { status: "PENDING" } }),
     prisma.worklog.count({ where: { status: "FLAGGED" } }),
     prisma.task.count({ where: { status: { notIn: ["DONE"] } } }),
-    prisma.attendance.findMany({
-      where: { date: { gte: window[0], lte: today } },
-      select: { date: true, userId: true },
-    }),
+    prisma.$queryRaw<Array<{ date: string; present_count: number; total_hours: number }>>`
+      SELECT
+        date,
+        COUNT(DISTINCT "userId")::int AS present_count,
+        COUNT(*)::int AS total_hours
+      FROM "Attendance"
+      WHERE date >= ${window[0]} AND date <= ${today}
+      GROUP BY date
+    `,
     prisma.user.groupBy({
       by: ["domain"],
       where: { role: { in: ["STUDENT", "STUDENT_ADMIN"] } },
@@ -631,22 +635,22 @@ export async function consoleOverview() {
     }),
   ]);
 
-  const presentToday = new Set(todayRows.map((r) => r.userId)).size;
-
-  // Unique students per day for the 14-day trend.
-  const perDay = new Map<string, Set<string>>();
-  for (const row of trendRows) {
-    const set = perDay.get(row.date) ?? new Set<string>();
-    set.add(row.userId);
-    perDay.set(row.date, set);
+  const byDate = new Map<string, { present: number; hours: number }>();
+  for (const row of dailyAttendanceStats) {
+    byDate.set(row.date, {
+      present: Number(row.present_count ?? 0),
+      hours: Number(row.total_hours ?? 0),
+    });
   }
+  const todayStats = byDate.get(today) ?? { present: 0, hours: 0 };
+  const presentToday = todayStats.present;
 
   return {
     studentCount,
     activeCount,
     presentToday,
     attendanceRateToday: pct(presentToday, studentCount),
-    hoursLoggedToday: todayRows.length,
+    hoursLoggedToday: todayStats.hours,
     worklogsToday,
     worklogRateToday: pct(worklogsToday, studentCount),
     pendingPasses,
@@ -654,7 +658,7 @@ export async function consoleOverview() {
     openTasks,
     trend: window.map((key) => ({
       key,
-      value: perDay.get(key)?.size ?? 0,
+      value: byDate.get(key)?.present ?? 0,
       max: studentCount,
     })),
     domains: domains.map((d) => ({ domain: d.domain, count: d._count.domain })),

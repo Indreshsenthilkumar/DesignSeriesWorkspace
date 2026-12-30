@@ -77,6 +77,8 @@ export default async function PortalLayout({ children }: { children: React.React
                 status: "PENDING",
                 createdAt: { gt: consoleLeavesThreshold },
               },
+              orderBy: { createdAt: "desc" },
+              take: 250,
               select: { user: { select: { mentorName: true } } },
             })
             .then((list) => list.filter((l) => matchesMentor(l.user?.mentorName, user.name)).length)

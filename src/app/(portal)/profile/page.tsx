@@ -16,7 +16,7 @@ import { getExportSummary, listUserExportJobs } from "@/lib/user-export";
 import { cn, titleCase } from "@/lib/utils";
 
 import { DownloadInfoCard } from "./DownloadInfoCard";
-import { PasswordForm, ProfileLinksForm, ProfilePreferencesCard } from "./ProfileClient";
+import { ProfileLinksForm, ProfilePreferencesCard } from "./ProfileClient";
 
 export const metadata: Metadata = { title: "Profile" };
 export const dynamic = "force-dynamic";
@@ -344,11 +344,6 @@ export default async function ProfilePage() {
 
           {/* App Preferences & PWA Download */}
           <ProfilePreferencesCard />
-
-          {/* Password Security Form */}
-          <div id="security" className="scroll-mt-20">
-            <PasswordForm mustChange={user.mustChangePassword} />
-          </div>
         </div>
       </div>
     </div>

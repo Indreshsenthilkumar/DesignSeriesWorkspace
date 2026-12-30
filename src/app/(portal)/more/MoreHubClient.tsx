@@ -360,7 +360,7 @@ export function MoreHubClient({
             No matching sections found
           </p>
           <p className="mt-1 text-xs text-[var(--text-muted)]">
-            Try searching for Leave, Check-In, Worklog, Tasks, or Rewards.
+            Try searching for Leave, Activity&apos;s, Worklog, Tasks, or Rewards.
           </p>
         </div>
       ) : (

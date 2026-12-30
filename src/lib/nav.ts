@@ -24,9 +24,9 @@ export const STUDENT_NAV: NavItem[] = [
   },
   {
     href: "/checkin",
-    label: "Check-In / Out",
+    label: "Activity's",
     icon: "qr",
-    description: "Scan dynamic QR codes for daily Check-In & Check-Out and view hours.",
+    description: "Book activities, view schedule, and scan QR codes for Check-In / Out.",
   },
   {
     href: "/attendance",

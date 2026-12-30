@@ -90,6 +90,8 @@ export const GET = handler(async (request: Request) => {
     }),
     prisma.activityPass.findMany({
       where: { userId: user.id, category: "ACTIVITY" },
+      orderBy: { date: "desc" },
+      take: 200,
       select: { id: true, date: true, fromTime: true, toTime: true, status: true },
     }),
   ]);

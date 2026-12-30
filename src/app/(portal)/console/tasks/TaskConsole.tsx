@@ -74,6 +74,10 @@ export function TaskConsole({
 
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"ALL" | "OVERDUE">("ALL");
+  const [priorityFilter, setPriorityFilter] = useState<string>("ALL");
+  const [yearFilter, setYearFilter] = useState<string>("ALL");
+  const [domainFilter, setDomainFilter] = useState<string>("ALL");
+  const [authorFilter, setAuthorFilter] = useState<string>("ALL");
   const [creating, setCreating] = useState(false);
   const [editingTask, setEditingTask] = useState<ConsoleTaskRow | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -101,16 +105,45 @@ export function TaskConsole({
     [tasks, isOverdueTask]
   );
 
+  const authorOptions = useMemo(
+    () =>
+      Array.from(new Set(tasks.map((t) => t.authorName).filter(Boolean))).sort((a, b) =>
+        a.localeCompare(b)
+      ),
+    [tasks]
+  );
+
+  const hasActiveFilters =
+    Boolean(query.trim()) ||
+    status !== "ALL" ||
+    priorityFilter !== "ALL" ||
+    yearFilter !== "ALL" ||
+    domainFilter !== "ALL" ||
+    authorFilter !== "ALL";
+
+  const clearFilters = () => {
+    setQuery("");
+    setStatus("ALL");
+    setPriorityFilter("ALL");
+    setYearFilter("ALL");
+    setDomainFilter("ALL");
+    setAuthorFilter("ALL");
+  };
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return tasks.filter((task) => {
       if (status === "OVERDUE" && !isOverdueTask(task)) return false;
+      if (priorityFilter !== "ALL" && task.priority !== priorityFilter) return false;
+      if (yearFilter !== "ALL" && (task.assignee?.year ?? "") !== yearFilter) return false;
+      if (domainFilter !== "ALL" && (task.assignee?.domain ?? "") !== domainFilter) return false;
+      if (authorFilter !== "ALL" && task.authorName !== authorFilter) return false;
       if (!q) return true;
-      return `${task.title} ${task.description} ${task.authorName} ${task.assignee?.name ?? ""} ${task.assignee?.rollNo ?? ""}`
+      return `${task.title} ${task.description} ${task.authorName} ${task.assignee?.name ?? ""} ${task.assignee?.rollNo ?? ""} ${task.assignee?.domain ?? ""}`
         .toLowerCase()
         .includes(q);
     });
-  }, [tasks, query, status, isOverdueTask]);
+  }, [tasks, query, status, priorityFilter, yearFilter, domainFilter, authorFilter, isOverdueTask]);
 
   const remove = async () => {
     if (!deleting) return;
@@ -150,42 +183,114 @@ export function TaskConsole({
             </Button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5" data-testid="console-task-status-tabs">
-            {(
-              [
-                { key: "ALL", label: `All (${tasks.length})` },
-                { key: "OVERDUE", label: `Overdue (${overdueCount})` },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setStatus(tab.key)}
-                className="h-7 rounded-full border px-3 text-[11.5px] font-semibold transition-colors cursor-pointer"
-                style={{
-                  borderColor:
-                    status === tab.key
-                      ? tab.key === "OVERDUE"
-                        ? "var(--color-brand-red)"
-                        : "var(--accent)"
-                      : "var(--line-default)",
-                  background:
-                    status === tab.key
-                      ? tab.key === "OVERDUE"
-                        ? "var(--color-brand-red)"
-                        : "var(--accent)"
-                      : "var(--surface-inset)",
-                  color:
-                    status === tab.key
-                      ? "#fff"
-                      : tab.key === "OVERDUE" && overdueCount > 0
-                        ? "var(--color-brand-red)"
-                        : "var(--text-muted)",
-                }}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5" data-testid="console-task-status-tabs">
+              {(
+                [
+                  { key: "ALL", label: `All (${tasks.length})` },
+                  { key: "OVERDUE", label: `Overdue (${overdueCount})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setStatus(tab.key)}
+                  className="h-7 rounded-full border px-3 text-[11.5px] font-semibold transition-colors cursor-pointer"
+                  style={{
+                    borderColor:
+                      status === tab.key
+                        ? tab.key === "OVERDUE"
+                          ? "var(--color-brand-red)"
+                          : "var(--accent)"
+                        : "var(--line-default)",
+                    background:
+                      status === tab.key
+                        ? tab.key === "OVERDUE"
+                          ? "var(--color-brand-red)"
+                          : "var(--accent)"
+                        : "var(--surface-inset)",
+                    color:
+                      status === tab.key
+                        ? "#fff"
+                        : tab.key === "OVERDUE" && overdueCount > 0
+                          ? "var(--color-brand-red)"
+                          : "var(--text-muted)",
+                  }}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2 text-[11.5px]" style={{ color: "var(--text-faint)" }}>
+              <span className="tabular-nums">
+                Showing {filtered.length} of {tasks.length}
+              </span>
+              {hasActiveFilters ? (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="font-semibold hover:underline cursor-pointer"
+                  style={{ color: "var(--color-brand-blue)" }}
+                >
+                  Clear filters
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <Select
+              aria-label="Filter by priority"
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value)}
+            >
+              <option value="ALL">All priorities</option>
+              {TASK_PRIORITY.map((p) => (
+                <option key={p} value={p}>
+                  {p.charAt(0) + p.slice(1).toLowerCase()} priority
+                </option>
+              ))}
+            </Select>
+
+            <Select
+              aria-label="Filter by year"
+              value={yearFilter}
+              onChange={(e) => setYearFilter(e.target.value)}
+            >
+              <option value="ALL">All years</option>
+              {options.years.map((y) => (
+                <option key={y} value={y}>
+                  {shortYear(y)}
+                </option>
+              ))}
+            </Select>
+
+            <Select
+              aria-label="Filter by domain"
+              value={domainFilter}
+              onChange={(e) => setDomainFilter(e.target.value)}
+            >
+              <option value="ALL">All domains</option>
+              {options.domains.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </Select>
+
+            <Select
+              aria-label="Filter by author"
+              value={authorFilter}
+              onChange={(e) => setAuthorFilter(e.target.value)}
+            >
+              <option value="ALL">All authors</option>
+              {authorOptions.map((a) => (
+                <option key={a} value={a}>
+                  by {a}
+                </option>
+              ))}
+            </Select>
           </div>
         </div>
       </Card>
@@ -193,12 +298,22 @@ export function TaskConsole({
       {filtered.length === 0 ? (
         <EmptyState
           icon="target"
-          title="No tasks here"
-          description="Assign work to a single student, or broadcast it across a whole domain or year in one go."
+          title={hasActiveFilters ? "No matching tasks" : "No tasks here"}
+          description={
+            hasActiveFilters
+              ? "Try adjusting your search or filter criteria."
+              : "Assign work to a single student, or broadcast it across a whole domain or year in one go."
+          }
           action={
-            <Button icon="plus" onClick={() => setCreating(true)}>
-              Assign a task
-            </Button>
+            hasActiveFilters ? (
+              <Button variant="ghost" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            ) : (
+              <Button icon="plus" onClick={() => setCreating(true)}>
+                Assign a task
+              </Button>
+            )
           }
         />
       ) : (

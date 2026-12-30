@@ -13,11 +13,11 @@ export function GreetingText({ initialGreeting }: { initialGreeting: string }) {
 
   useEffect(() => {
     const sync = () => {
-      const next = greeting(new Date());
-      setText(next);
+      if (document.hidden) return;
+      setText(greeting(new Date()));
     };
     sync();
-    const id = window.setInterval(sync, 30_000);
+    const id = window.setInterval(sync, 60_000);
     return () => window.clearInterval(id);
   }, []);
 

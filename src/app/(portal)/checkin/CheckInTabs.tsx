@@ -45,7 +45,7 @@ export function CheckInTabs({
               : "text-[#5f6368] hover:text-[#202124]"
           }`}
         >
-          Regular Attendance
+          CheckIn/Out
         </button>
       </div>
 

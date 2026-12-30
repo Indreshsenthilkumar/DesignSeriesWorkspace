@@ -9,7 +9,7 @@ import {
 import { GreetingText } from "@/components/features/GreetingText";
 import { SmartActionCenter, type SmartActionItem } from "@/components/features/SmartActionCenter";
 import { Badge, StatusBadge } from "@/components/ui/Badge";
-import { Button, LinkButton } from "@/components/ui/Button";
+import { LinkButton } from "@/components/ui/Button";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
@@ -19,7 +19,6 @@ import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { PersonCell } from "@/components/ui/Avatar";
 import { requireUser } from "@/lib/auth";
 import {
-  ATTENDANCE_CUTOFF_MINUTES,
   ATTENDANCE_HOURS,
   CHECKOUT_CUTOFF_MINUTES,
   formatRewardPercent,
@@ -36,7 +35,6 @@ import {
   startOfSundayWeek,
   toDayKey,
   toDayKeyFromAny,
-  weekdayShort,
 } from "@/lib/dates";
 import { doesHolidayApplyToUser } from "@/lib/holidays";
 import { WEEKLY_LINKEDIN_TARGET } from "@/lib/linkedin";
@@ -985,14 +983,8 @@ async function StudentDashboard({
     todayHolidays.some((h) => doesHolidayApplyToUser(h, user));
 
   const nowMins = minutesSinceMidnight();
-  const closed = nowMins > ATTENDANCE_CUTOFF_MINUTES;
-  const attendanceDelta =
-    data.attendance.previousRate > 0
-      ? data.attendance.rate - data.attendance.previousRate
-      : null;
 
   const worklogDone = Boolean(data.worklog.todayLog);
-  const attendanceDone = data.attendance.todayHours.length >= ATTENDANCE_HOURS.length;
 
   const showCheckIn = isPortalModuleEnabled(user.portalNavDisabled, "/checkin");
   const showAttendance = isPortalModuleEnabled(user.portalNavDisabled, "/attendance");
@@ -1000,11 +992,9 @@ async function StudentDashboard({
   const showRewards = isPortalModuleEnabled(user.portalNavDisabled, "/rewards");
   const showTasks = showWorklog;
   const showLeaves = isPortalModuleEnabled(user.portalNavDisabled, "/leaves");
-  const showAnnouncements = isPortalModuleEnabled(user.portalNavDisabled, "/announcements");
   const showPasses = isPortalModuleEnabled(user.portalNavDisabled, "/personalized-skill");
   const showLinkedin = isPortalModuleEnabled(user.portalNavDisabled, "/linkedin");
   const showSupport = isPortalModuleEnabled(user.portalNavDisabled, "/support");
-  const rewardsStatHref = showRewards ? "/rewards" : undefined;
 
   const isCheckedInActive =
     todayCheckIn?.status === "CHECKED_IN" ||
@@ -1458,97 +1448,6 @@ async function StudentDashboard({
       <SmartActionCenter items={smartActionItems} />
 
       {/* ------------------------------------------------------------------ */}
-      {/* KPI row: Full StatGrid on desktop, compact metric bar on mobile      */}
-      {/* ------------------------------------------------------------------ */}
-      {showAttendance || showWorklog || rewardsStatHref || showTasks ? (
-        <div className="hidden md:block">
-          <StatGrid>
-            {showAttendance ? (
-              <StatTile
-                label="Missed OTP Attendance"
-                value={`${data.attendance.rate}%`}
-                icon="check-circle"
-                tone={data.attendance.rate >= 85 ? "green" : data.attendance.rate >= 70 ? "amber" : "red"}
-                delta={attendanceDelta}
-                caption={`${data.attendance.hoursLogged} of ${data.attendance.hoursPossible} hrs · 30 days`}
-                href="/attendance"
-              />
-            ) : null}
-            {showWorklog ? (
-              <StatTile
-                label="Worklogs this week"
-                value={data.worklog.thisWeek}
-                unit="/ 6"
-                icon="clipboard"
-                tone={data.worklog.thisWeek >= 5 ? "green" : data.worklog.thisWeek >= 3 ? "amber" : "red"}
-                caption={data.worklog.flagged > 0 ? `${data.worklog.flagged} flagged for revision` : `${data.worklog.thisMonth} this month`}
-                href="/worklog"
-              />
-            ) : null}
-            {rewardsStatHref ? (
-              <StatTile
-                label="Reward points"
-                value={formatRewardPercent(user.rewardPoints)}
-                icon="trophy"
-                tone="amber"
-                caption={data.rank ? `Rank ${data.rank.position} of ${data.rank.total}` : "Not ranked"}
-                href={rewardsStatHref}
-              />
-            ) : null}
-            {showTasks ? (
-              <StatTile
-                label="Open tasks"
-                value={data.openTaskCount}
-                icon="target"
-                tone={data.openTaskCount === 0 ? "green" : data.openTaskCount > 3 ? "red" : "blue"}
-                caption={data.openTaskCount === 0 ? "Nothing pending" : "Assigned by your mentor"}
-                href="/worklog"
-              />
-            ) : null}
-          </StatGrid>
-        </div>
-      ) : null}
-
-      {/* Mobile-Only Android-Style Compact Metric Bar */}
-      {showAttendance || showWorklog || rewardsStatHref || showTasks ? (
-        <div
-          className="md:hidden grid gap-1 rounded-2xl bg-[var(--surface-raised)] border border-[var(--line-default)] p-2.5 shadow-xs"
-          style={{
-            gridTemplateColumns: `repeat(${[showAttendance, showWorklog, Boolean(rewardsStatHref), showTasks].filter(Boolean).length}, minmax(0, 1fr))`,
-          }}
-        >
-          {showAttendance ? (
-            <Link href="/attendance" prefetch={false} className="flex flex-col items-center justify-center text-center">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-green-500 truncate w-full">Attendance</span>
-              <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{data.attendance.rate}%</span>
-              <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">30 days</span>
-            </Link>
-          ) : null}
-          {showWorklog ? (
-            <Link href="/worklog" prefetch={false} className="flex flex-col items-center justify-center text-center border-l first:border-l-0 border-[var(--line-soft)]">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-blue-500 truncate w-full">Worklog</span>
-              <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{data.worklog.thisWeek}<span className="text-[10px] font-semibold text-[var(--text-muted)] ml-0.5">/6</span></span>
-              <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">This week</span>
-            </Link>
-          ) : null}
-          {rewardsStatHref ? (
-            <Link href={rewardsStatHref} prefetch={false} className="flex flex-col items-center justify-center text-center border-l first:border-l-0 border-[var(--line-soft)]">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-500 truncate w-full">Rewards</span>
-              <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{formatRewardPercent(user.rewardPoints)}</span>
-              <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">{data.rank ? `#${data.rank.position}` : "Rank"}</span>
-            </Link>
-          ) : null}
-          {showTasks ? (
-            <Link href="/worklog" prefetch={false} className="flex flex-col items-center justify-center text-center border-l first:border-l-0 border-[var(--line-soft)]">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-rose-500 truncate w-full">Tasks</span>
-              <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{data.openTaskCount}</span>
-              <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">Pending</span>
-            </Link>
-          ) : null}
-        </div>
-      ) : null}
-
-      {/* ------------------------------------------------------------------ */}
       {/* Main grid                                                           */}
       {/* ------------------------------------------------------------------ */}
       <div className="space-y-4 sm:space-y-5">
@@ -1618,79 +1517,6 @@ function TodayChip({
       </span>
       <span className="text-[10.5px] font-medium tabular-nums" style={{ color: "var(--text-muted)" }}>
         {detail}
-      </span>
-    </Link>
-  );
-}
-
-function StudentQuickLinks({
-  isStaff,
-  portalNavDisabled,
-}: {
-  isStaff: boolean;
-  portalNavDisabled?: string | null;
-}) {
-  const links = [
-    isPortalModuleEnabled(portalNavDisabled, "/worklog")
-      ? { href: "/worklog", icon: "clipboard" as const, label: "Log today's work", tone: "blue" as const }
-      : null,
-    isPortalModuleEnabled(portalNavDisabled, "/personalized-skill")
-      ? { href: "/personalized-skill", icon: "skill-head" as const, label: "Book Personalized Skill", tone: "amber" as const }
-      : null,
-    { href: "/linkedin", icon: "linkedin" as const, label: "Submit LinkedIn post", tone: "green" as const },
-    isStaff
-      ? { href: "/console", icon: "chart" as const, label: "Admin console", tone: "red" as const }
-      : isPortalModuleEnabled(portalNavDisabled, "/rewards")
-        ? { href: "/rewards?leaderboard=1", icon: "trophy" as const, label: "Leaderboard", tone: "red" as const }
-        : null,
-  ].filter((x): x is NonNullable<typeof x> => Boolean(x));
-
-  if (links.length === 0) return null;
-
-  return (
-    <Card className="animate-rise">
-      <CardHeader icon="sparkle" title="Quick actions" />
-      <div className="grid grid-cols-2 gap-2">
-        {links.map((item) => (
-          <StudentQuickLink
-            key={item.href}
-            href={item.href}
-            icon={item.icon}
-            label={item.label}
-            tone={item.tone}
-          />
-        ))}
-      </div>
-    </Card>
-  );
-}
-
-function StudentQuickLink({
-  href,
-  icon,
-  label,
-  tone,
-}: {
-  href: string;
-  icon: "clipboard" | "ticket" | "note" | "chart" | "trophy" | "linkedin" | "skill-head";
-  label: string;
-  tone: "blue" | "red" | "amber" | "green";
-}) {
-  return (
-    <Link
-      href={href}
-      prefetch={false}
-      data-accent={tone}
-      className="inset-panel flex flex-col gap-2 p-3 transition-colors hover:border-[var(--tone)]"
-    >
-      <span
-        className="grid h-8 w-8 place-items-center rounded-[9px]"
-        style={{ background: "var(--tone-soft)", color: "var(--tone)" }}
-      >
-        <Icon name={icon} className="h-[17px] w-[17px]" />
-      </span>
-      <span className="text-[12.5px] font-semibold leading-snug" style={{ color: "var(--text-strong)" }}>
-        {label}
       </span>
     </Link>
   );

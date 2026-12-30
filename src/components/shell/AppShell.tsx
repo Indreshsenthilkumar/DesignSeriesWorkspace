@@ -419,10 +419,7 @@ function UserMenu({ user }: { user: ShellUser }) {
 
           <div className="border-t p-1.5" style={{ borderColor: "var(--line-soft)" }}>
             {isPortalModuleEnabled(user.portalNavDisabled, "/profile") ? (
-              <>
-                <MenuLink href="/profile" icon="user" label="My profile" />
-                <MenuLink href="/profile#security" icon="lock" label="Password & security" />
-              </>
+              <MenuLink href="/profile" icon="user" label="My profile" />
             ) : null}
             <button
               role="menuitem"
