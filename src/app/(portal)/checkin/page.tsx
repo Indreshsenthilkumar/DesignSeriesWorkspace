@@ -12,7 +12,7 @@ import { resolvePolicyForYear } from "@/lib/rewards-engine";
 import { CheckInClient, type CheckInRow } from "./CheckInClient";
 import { CheckInTabs } from "./CheckInTabs";
 
-export const metadata: Metadata = { title: "Check-In / Out" };
+export const metadata: Metadata = { title: "Activity's" };
 export const dynamic = "force-dynamic";
 
 const DAILY_EXPECTED_MINUTES = CHECKOUT_CUTOFF_MINUTES - CHECKIN_OPEN_MINUTES; // 465 mins (8:45 AM - 4:30 PM)
@@ -228,7 +228,7 @@ export default async function CheckInPage({
   return (
     <div>
       <PageHeader
-        title="Check-In / Out"
+        title="Activity's"
         description="Multi-session studio attendance · 8:45 AM – 4:30 PM IST."
       />
 

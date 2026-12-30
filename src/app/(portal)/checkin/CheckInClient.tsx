@@ -105,11 +105,14 @@ export function CheckInClient({
 
   const consumedInitialQrRef = useRef(false);
 
-  // Live 15s clock tick for active session elapsed duration & deadline countdown
+  // Live 30s clock tick for active session elapsed duration & deadline countdown (paused when hidden)
   useEffect(() => {
     const offset = Date.now() - serverNow;
-    const tick = () => setNowMs(Date.now() - offset);
-    const id = window.setInterval(tick, 15_000);
+    const tick = () => {
+      if (document.hidden) return;
+      setNowMs(Date.now() - offset);
+    };
+    const id = window.setInterval(tick, 30_000);
     return () => window.clearInterval(id);
   }, [serverNow]);
 

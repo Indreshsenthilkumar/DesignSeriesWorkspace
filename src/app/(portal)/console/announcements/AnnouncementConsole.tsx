@@ -13,6 +13,7 @@ import type {
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field, Input, Select } from "@/components/ui/Field";
 import { Icon, type IconName } from "@/components/ui/Icon";
@@ -139,6 +140,11 @@ export function AnnouncementConsole({
   const [busy, setBusy] = useState(false);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [searchQuery, setSearchQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
+  const [audienceFilter, setAudienceFilter] = useState<string>("ALL");
+  const [typeFilter, setTypeFilter] = useState<"ALL" | "PINNED" | "POLL" | "ATTACHMENTS">("ALL");
+  const [authorFilter, setAuthorFilter] = useState<string>("ALL");
 
   const menuContainerRef = useRef<HTMLUListElement>(null);
 
@@ -186,28 +192,191 @@ export function AnnouncementConsole({
     }
   };
 
+  const authorOptions = useMemo(
+    () =>
+      Array.from(new Set(published.map((item) => item.authorName).filter(Boolean))).sort((a, b) =>
+        a.localeCompare(b)
+      ),
+    [published]
+  );
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { ALL: published.length };
+    for (const c of NOTIFICATION_CATEGORY) counts[c] = 0;
+    for (const item of published) {
+      counts[item.category] = (counts[item.category] ?? 0) + 1;
+    }
+    return counts;
+  }, [published]);
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    categoryFilter !== "ALL" ||
+    audienceFilter !== "ALL" ||
+    typeFilter !== "ALL" ||
+    authorFilter !== "ALL";
+
+  const clearFilters = () => {
+    setSearchQuery("");
+    setCategoryFilter("ALL");
+    setAudienceFilter("ALL");
+    setTypeFilter("ALL");
+    setAuthorFilter("ALL");
+  };
+
+  const filteredPublished = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return published.filter((item) => {
+      if (categoryFilter !== "ALL" && item.category !== categoryFilter) return false;
+      if (audienceFilter === "ALL_TARGET") {
+        if (item.audience !== "ALL") return false;
+      } else if (audienceFilter !== "ALL" && item.audience !== audienceFilter) {
+        return false;
+      }
+      if (typeFilter === "PINNED" && !item.pinned) return false;
+      if (typeFilter === "POLL" && !(item.formFields && item.formFields.length > 0)) return false;
+      if (typeFilter === "ATTACHMENTS" && !(item.attachments && item.attachments.length > 0)) return false;
+      if (authorFilter !== "ALL" && item.authorName !== authorFilter) return false;
+      if (!q) return true;
+      return `${item.title} ${item.body} ${item.authorName} ${item.audienceSummary}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [published, searchQuery, categoryFilter, audienceFilter, typeFilter, authorFilter]);
+
   return (
     <>
-      <div className="mb-4 hidden sm:flex justify-end">
-        <Button icon="plus" onClick={() => setComposing(true)}>
-          New announcement
-        </Button>
-      </div>
+      <Card className="mb-4">
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="min-w-[220px] flex-1 sm:max-w-sm">
+              <Input
+                icon="search"
+                placeholder="Search title, message, or author…"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Search announcements"
+              />
+            </div>
+            <Button icon="plus" onClick={() => setComposing(true)} className="ml-auto hidden sm:inline-flex">
+              New announcement
+            </Button>
+          </div>
 
-      {published.length === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5" data-testid="console-announcement-category-tabs">
+              {(["ALL", ...NOTIFICATION_CATEGORY] as const).map((cat) => {
+                const active = categoryFilter === cat;
+                const count = categoryCounts[cat] ?? 0;
+                const tone = cat === "ALL" ? "blue" : CATEGORY_TONE[cat] ?? "blue";
+                const accentVar =
+                  tone === "red"
+                    ? "var(--color-brand-red)"
+                    : tone === "green"
+                      ? "var(--color-brand-green)"
+                      : tone === "amber"
+                        ? "var(--color-brand-amber)"
+                        : "var(--accent)";
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategoryFilter(cat)}
+                    className="h-7 rounded-full border px-3 text-[11.5px] font-semibold transition-colors cursor-pointer"
+                    style={{
+                      borderColor: active ? accentVar : "var(--line-default)",
+                      background: active ? accentVar : "var(--surface-inset)",
+                      color: active ? "#fff" : "var(--text-muted)",
+                    }}
+                  >
+                    {cat === "ALL" ? "All" : cat.charAt(0) + cat.slice(1).toLowerCase()} ({count})
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2 text-[11.5px]" style={{ color: "var(--text-faint)" }}>
+              <span className="tabular-nums">
+                Showing {filteredPublished.length} of {published.length}
+              </span>
+              {hasActiveFilters ? (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="font-semibold hover:underline cursor-pointer"
+                  style={{ color: "var(--color-brand-blue)" }}
+                >
+                  Clear filters
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <Select
+              aria-label="Filter by audience"
+              value={audienceFilter}
+              onChange={(e) => setAudienceFilter(e.target.value)}
+            >
+              <option value="ALL">All audiences</option>
+              <option value="ALL_TARGET">Everyone</option>
+              <option value="YEAR">Targeted by year</option>
+              <option value="DOMAIN">Targeted by domain</option>
+              <option value="ROLE">Targeted by role</option>
+              <option value="USER">Specific users</option>
+            </Select>
+
+            <Select
+              aria-label="Filter by announcement type"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value as "ALL" | "PINNED" | "POLL" | "ATTACHMENTS")}
+            >
+              <option value="ALL">All notice types</option>
+              <option value="PINNED">Pinned only</option>
+              <option value="POLL">With poll / form</option>
+              <option value="ATTACHMENTS">With attachments</option>
+            </Select>
+
+            <Select
+              aria-label="Filter by author"
+              value={authorFilter}
+              onChange={(e) => setAuthorFilter(e.target.value)}
+            >
+              <option value="ALL">All authors</option>
+              {authorOptions.map((a) => (
+                <option key={a} value={a}>
+                  by {a}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </div>
+      </Card>
+
+      {filteredPublished.length === 0 ? (
         <EmptyState
           icon="bell"
-          title="Nothing published yet"
-          description="Announcements reach students on their dashboard, in the bell menu and on the announcements page. Newest notices appear at the top."
+          title={hasActiveFilters ? "No matching announcements" : "Nothing published yet"}
+          description={
+            hasActiveFilters
+              ? "Try adjusting your search or filter selections."
+              : "Announcements reach students on their dashboard, in the bell menu and on the announcements page. Newest notices appear at the top."
+          }
           action={
-            <Button icon="plus" onClick={() => setComposing(true)}>
-              Write the first one
-            </Button>
+            hasActiveFilters ? (
+              <Button variant="ghost" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            ) : (
+              <Button icon="plus" onClick={() => setComposing(true)}>
+                Write the first one
+              </Button>
+            )
           }
         />
       ) : (
         <ul ref={menuContainerRef} className="flex flex-col gap-3">
-          {published.map((item) => {
+          {filteredPublished.map((item) => {
             const tone = CATEGORY_TONE[item.category] ?? "blue";
             const denom = item.targetCount || audienceSize;
             const readRate = denom > 0 ? Math.min(100, Math.round((item.readCount / denom) * 100)) : 0;

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/Button";
@@ -133,173 +132,6 @@ export function ProfileLinksForm({
 
 // ---------------------------------------------------------------------------
 
-/** Password change. The only place a password is ever set after seeding. */
-export function PasswordForm({ mustChange }: { mustChange: boolean }) {
-  const router = useRouter();
-  const toast = useToast();
-
-  const [form, setForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
-  const [show, setShow] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState(false);
-
-  const strength = scorePassword(form.newPassword);
-
-  const save = async () => {
-    const next: Record<string, string> = {};
-    if (!form.currentPassword) next.currentPassword = "Enter your current password.";
-    if (form.newPassword.length < 10) next.newPassword = "Use at least 10 characters.";
-    else if (!/[a-z]/.test(form.newPassword)) next.newPassword = "Include a lower-case letter.";
-    else if (!/[A-Z0-9]/.test(form.newPassword)) next.newPassword = "Include a capital letter or a number.";
-    if (form.newPassword !== form.confirmPassword) next.confirmPassword = "The two passwords do not match.";
-    setErrors(next);
-    if (Object.keys(next).length > 0) return;
-
-    setSaving(true);
-    try {
-      const response = await fetch("/api/auth/password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
-      });
-      const payload = await response.json();
-      if (!payload.ok) {
-        toast.error("Could not change your password", payload.error);
-        return;
-      }
-      toast.success("Password changed", "Use the new one next time you sign in.");
-      setForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
-      router.refresh();
-    } catch {
-      toast.error("Network problem");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Card thread={mustChange}>
-      <CardHeader
-        icon="lock"
-        title="Password"
-        subtitle={
-          mustChange
-            ? "You are still on the password your mentor issued. Set your own now."
-            : "Change your password. You will stay signed in on this device."
-        }
-      />
-
-      {mustChange ? (
-        <div
-          data-accent="amber"
-          className="mb-4 flex items-start gap-2.5 rounded-[10px] p-3"
-          style={{ background: "var(--tone-soft)" }}
-        >
-          <Icon name="alert" className="mt-px h-4 w-4 shrink-0" style={{ color: "var(--tone)" }} />
-          <p className="text-[12px] leading-snug" style={{ color: "var(--tone)" }}>
-            Shared default passwords are the single most common way a portal account gets misused.
-            Change it before you log anything else.
-          </p>
-        </div>
-      ) : null}
-
-      <div className="flex flex-col gap-4">
-        <Field label="Current password" htmlFor="pw-current" required error={errors.currentPassword}>
-          <Input
-            id="pw-current"
-            type={show ? "text" : "password"}
-            icon="lock"
-            autoComplete="current-password"
-            value={form.currentPassword}
-            onChange={(e) => setForm({ ...form, currentPassword: e.target.value })}
-            invalid={Boolean(errors.currentPassword)}
-          />
-        </Field>
-
-        <Field
-          label="New password"
-          htmlFor="pw-new"
-          required
-          error={errors.newPassword}
-          help="At least 10 characters, with a lower-case letter and either a capital or a number."
-        >
-          <Input
-            id="pw-new"
-            type={show ? "text" : "password"}
-            icon="lock"
-            autoComplete="new-password"
-            value={form.newPassword}
-            onChange={(e) => setForm({ ...form, newPassword: e.target.value })}
-            invalid={Boolean(errors.newPassword)}
-          />
-        </Field>
-
-        {form.newPassword ? (
-          <div className="flex items-center gap-2">
-            <div className="flex flex-1 gap-1">
-              {[0, 1, 2, 3].map((index) => (
-                <span
-                  key={index}
-                  data-accent={strength.tone}
-                  className="h-1.5 flex-1 rounded-full"
-                  style={{
-                    background: index < strength.score ? "var(--tone)" : "var(--surface-sunken)",
-                    transition: "background 200ms",
-                  }}
-                />
-              ))}
-            </div>
-            <span data-accent={strength.tone} className="w-16 text-right text-[11px] font-bold" style={{ color: "var(--tone)" }}>
-              {strength.label}
-            </span>
-          </div>
-        ) : null}
-
-        <Field label="Confirm new password" htmlFor="pw-confirm" required error={errors.confirmPassword}>
-          <Input
-            id="pw-confirm"
-            type={show ? "text" : "password"}
-            icon="lock"
-            autoComplete="new-password"
-            value={form.confirmPassword}
-            onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
-            invalid={Boolean(errors.confirmPassword)}
-          />
-        </Field>
-
-        <label className="flex cursor-pointer items-center gap-2.5 text-[12.5px]" style={{ color: "var(--text-muted)" }}>
-          <input
-            type="checkbox"
-            checked={show}
-            onChange={(e) => setShow(e.target.checked)}
-            className="h-4 w-4 cursor-pointer rounded-[4px] accent-[var(--color-brand-blue)]"
-          />
-          Show passwords
-        </label>
-
-        <div className="flex justify-end">
-          <Button onClick={save} loading={saving} icon={saving ? undefined : "lock"}>
-            Change password
-          </Button>
-        </div>
-      </div>
-    </Card>
-  );
-}
-
-function scorePassword(value: string): { score: number; label: string; tone: "red" | "amber" | "green" } {
-  let score = 0;
-  if (value.length >= 10) score += 1;
-  if (value.length >= 14) score += 1;
-  if (/[A-Z]/.test(value) && /[a-z]/.test(value)) score += 1;
-  if (/\d/.test(value) && /[^A-Za-z0-9]/.test(value)) score += 1;
-
-  if (score <= 1) return { score: Math.max(score, 1), label: "Weak", tone: "red" };
-  if (score === 2) return { score, label: "Fair", tone: "amber" };
-  if (score === 3) return { score, label: "Good", tone: "green" };
-  return { score: 4, label: "Strong", tone: "green" };
-}
-
 /**
  * App Preferences & Standalone Installation Card for the Profile section.
  * Houses Theme mode, Download App (PWA install), and Account Sign Out.
@@ -307,7 +139,7 @@ function scorePassword(value: string): { score: number; label: string; tone: "re
 export function ProfilePreferencesCard() {
   const router = useRouter();
   const toast = useToast();
-  const { canInstall, isInstalled, triggerInstall } = usePwaInstall();
+  const { isInstalled, triggerInstall } = usePwaInstall();
   const [installing, setInstalling] = useState(false);
   const [showIosGuide, setShowIosGuide] = useState(false);
   const [signingOut, setSigningOut] = useState(false);

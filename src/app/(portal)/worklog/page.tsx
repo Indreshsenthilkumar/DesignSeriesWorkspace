@@ -2,11 +2,10 @@ import type { Metadata } from "next";
 import { after } from "next/server";
 
 import { PageHeader } from "@/components/shell/PageHeader";
-import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { isWorklogExtensionActive, WORKLOG_CUTOFF_MINUTES } from "@/lib/constants";
 import { requirePortalModule } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { minutesSinceMidnight, startOfMonth, startOfWeek, toDayKey } from "@/lib/dates";
+import { minutesSinceMidnight, toDayKey } from "@/lib/dates";
 import { markSectionViewed } from "@/lib/badge-tracking";
 
 import { WorklogClient, type WorklogRow } from "./WorklogClient";
@@ -28,8 +27,6 @@ export default async function WorklogPage({
     ]);
   });
   const today = toDayKey();
-  const weekStart = startOfWeek(today);
-  const monthStart = startOfMonth(today);
   const sp = (await searchParams) ?? {};
   const rawDate = typeof sp.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : null;
   const initialAction =
@@ -41,7 +38,7 @@ export default async function WorklogPage({
         }
       : undefined;
 
-  const [openTasks, allAssignedTasks, reviewed, flaggedCount, extensionRows, allRecentLogs] = await Promise.all([
+  const [openTasks, allAssignedTasks, extensionRows, allRecentLogs] = await Promise.all([
     prisma.task.findMany({
       where: { assigneeId: user.id, status: { notIn: ["DONE"] } },
       select: { id: true, title: true },
@@ -71,8 +68,6 @@ export default async function WorklogPage({
         },
       },
     }),
-    prisma.worklog.count({ where: { userId: user.id, status: "REVIEWED" } }),
-    prisma.worklog.count({ where: { userId: user.id, status: "FLAGGED" } }),
     prisma.extensionRequest.findMany({
       where: { userId: user.id, type: "WORKLOG" },
       orderBy: { date: "desc" },
@@ -85,16 +80,6 @@ export default async function WorklogPage({
       include: { task: { select: { id: true, title: true } } },
     }),
   ]);
-
-  let thisWeek = 0;
-  let thisMonth = 0;
-  for (const row of allRecentLogs) {
-    if (row.date <= today) {
-      if (row.date >= weekStart) thisWeek += 1;
-      if (row.date >= monthStart) thisMonth += 1;
-    }
-  }
-  const summary = { thisWeek, thisMonth, flagged: flaggedCount };
 
   const nowMs = Date.now();
   const normalizedExtensionRows = extensionRows.map((row) => {
@@ -139,71 +124,9 @@ export default async function WorklogPage({
 
   const todayLog = logs.find((log) => log.date === today) ?? null;
 
-  // Six working days a week (Mon–Sat), so that is the weekly target.
-  const weekTarget = 6;
-
   return (
     <div>
       <PageHeader title="Tasks & Worklog" />
-
-      {/* Desktop StatGrid */}
-      <div className="hidden md:block">
-        <StatGrid>
-          <StatTile
-            label="This week"
-            value={summary.thisWeek}
-            unit={`/ ${weekTarget}`}
-            icon="calendar"
-            tone={summary.thisWeek >= 5 ? "green" : summary.thisWeek >= 3 ? "amber" : "red"}
-            caption={`Week of ${weekStart.slice(8)}${weekStart.slice(5, 7) === today.slice(5, 7) ? "" : "/" + weekStart.slice(5, 7)}`}
-          />
-          <StatTile
-            label="This month"
-            value={summary.thisMonth}
-            icon="clipboard"
-            tone="blue"
-            caption="Logs submitted"
-          />
-          <StatTile
-            label="Reviewed"
-            value={reviewed}
-            icon="check-circle"
-            tone="green"
-            caption="Signed off by a mentor"
-          />
-          <StatTile
-            label="Needs revision"
-            value={summary.flagged}
-            icon="alert"
-            tone={summary.flagged > 0 ? "red" : "slate"}
-            caption={summary.flagged > 0 ? "Open them and add detail" : "Nothing flagged"}
-          />
-        </StatGrid>
-      </div>
-
-      {/* Mobile-Only Android-Style Compact Metric Bar */}
-      <div className="md:hidden grid grid-cols-4 gap-1 rounded-2xl bg-[var(--surface-raised)] border border-[var(--line-default)] p-2.5 shadow-xs mb-4">
-        <div className="flex flex-col items-center justify-center text-center">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-green-500 truncate w-full">This Week</span>
-          <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{summary.thisWeek}<span className="text-[10px] font-semibold text-[var(--text-muted)] ml-0.5">/6</span></span>
-          <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">Logs</span>
-        </div>
-        <div className="flex flex-col items-center justify-center text-center border-l border-[var(--line-soft)]">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-blue-500 truncate w-full">Month</span>
-          <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{summary.thisMonth}</span>
-          <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">Submitted</span>
-        </div>
-        <div className="flex flex-col items-center justify-center text-center border-l border-[var(--line-soft)]">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-500 truncate w-full">Reviewed</span>
-          <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{reviewed}</span>
-          <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">Approved</span>
-        </div>
-        <div className="flex flex-col items-center justify-center text-center border-l border-[var(--line-soft)]">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-rose-500 truncate w-full">Revision</span>
-          <span className="text-[16px] font-extrabold text-[var(--text-strong)] tabular-nums leading-tight mt-0.5">{summary.flagged}</span>
-          <span className="text-[9.5px] font-medium text-[var(--text-faint)] truncate w-full">Flagged</span>
-        </div>
-      </div>
 
       <WorklogClient
         logs={logs}

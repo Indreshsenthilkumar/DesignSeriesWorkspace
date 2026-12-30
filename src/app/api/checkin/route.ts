@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { z } from "zod";
 
 import { audit, fail, handler, ok } from "@/lib/api";
@@ -217,15 +218,15 @@ export const POST = handler(async (request: Request) => {
         qrId: qrSession.id,
       });
 
-      await Promise.all([
-        audit(user.id, "QR_CHECKIN", "CheckInRecord", record.id, {
+      await markUserRewardDirtyOp(user.id);
+      after(async () => {
+        await audit(user.id, "QR_CHECKIN", "CheckInRecord", record.id, {
           date: today,
           qrId: qrSession.id,
           sessionNumber: session.sessionNumber,
           time: now.toISOString(),
-        }),
-        prisma.$transaction([markUserRewardDirtyOp(user.id)]),
-      ]);
+        }).catch(() => {});
+      });
 
       return ok({
         action: "CHECK_IN",
@@ -243,16 +244,16 @@ export const POST = handler(async (request: Request) => {
         qrId: qrSession.id,
       });
 
-      await Promise.all([
-        audit(user.id, "QR_CHECKOUT", "CheckInRecord", record.id, {
+      await markUserRewardDirtyOp(user.id);
+      after(async () => {
+        await audit(user.id, "QR_CHECKOUT", "CheckInRecord", record.id, {
           date: today,
           qrId: qrSession.id,
           sessionNumber: session.sessionNumber,
           durationMinutes: session.durationMinutes,
           totalMinutes: record.totalMinutes,
-        }),
-        prisma.$transaction([markUserRewardDirtyOp(user.id)]),
-      ]);
+        }).catch(() => {});
+      });
 
       const durText = formatDurationMinutes(session.durationMinutes ?? 0);
       return ok({

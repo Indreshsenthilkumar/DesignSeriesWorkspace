@@ -48,6 +48,7 @@ export const GET = handler(async () => {
       { activity: { date: "desc" } },
       { activity: { startTime: "desc" } },
     ],
+    take: 100,
   });
 
   const now = new Date();
