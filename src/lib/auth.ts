@@ -101,11 +101,44 @@ export async function readSession(): Promise<SessionPayload | null> {
 /** Everything the shell and pages need about the signed-in user. */
 export type CurrentUser = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
 
+function isTransientDbError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const name = (err as { name?: string }).name ?? "";
+  const code = (err as { errorCode?: string; code?: string }).errorCode ?? (err as { code?: string }).code ?? "";
+  const msg = (err as { message?: string }).message ?? "";
+  return (
+    name === "PrismaClientInitializationError" ||
+    code === "P1001" ||
+    code === "P1002" ||
+    code === "P1017" ||
+    /Can't reach database server|Connection terminated|ECONNRESET|ETIMEDOUT/i.test(msg)
+  );
+}
+
+async function withDbRetry<T>(fn: () => Promise<T>): Promise<T> {
+  const delays = [400, 1000];
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < delays.length && isTransientDbError(err)) {
+        await new Promise((r) => setTimeout(r, delays[attempt]));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
+}
+
 export const getCurrentUser = cache(async () => {
   const session = await readSession();
   if (!session) return null;
 
-  const user = await prisma.user.findUnique({
+  const user = await withDbRetry(() =>
+    prisma.user.findUnique({
     where: { id: session.sub },
     select: {
       id: true,
@@ -148,7 +181,7 @@ export const getCurrentUser = cache(async () => {
       permCheckIn: true,
       portalNavDisabled: true,
     },
-  });
+  }));
 
   if (!user || user.systemStatus === "SUSPENDED") return null;
   const validTokenVersion =
