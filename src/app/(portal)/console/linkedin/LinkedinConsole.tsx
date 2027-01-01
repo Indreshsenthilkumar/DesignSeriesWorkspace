@@ -818,8 +818,7 @@ export function LinkedinConsole({
                           {post.caption ? truncate(post.caption, 200) : "No caption submitted."}
                         </p>
                         <div className="flex items-center gap-3 text-[11.5px] text-[var(--text-muted)] shrink-0 tabular-nums">
-                          <span>👍 {post.reactions.total}</span>
-                          <span>💬 {post.comments.length}</span>
+                          <span>👁️ {post.viewCount}</span>
                           <span suppressHydrationWarning>Sent {relativeTime(post.createdAt)}</span>
                         </div>
                       </div>
@@ -896,7 +895,7 @@ export function LinkedinConsole({
                     <span suppressHydrationWarning>{relativeTime(post.createdAt)}</span>
                   </span>
                   <span className="tabular-nums">
-                    👍 {post.reactions.total} reactions · 💬 {post.comments.length} comments
+                    👁️ {post.viewCount} {post.viewCount === 1 ? "view" : "views"}
                   </span>
                 </div>
 

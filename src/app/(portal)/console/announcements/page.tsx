@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { requirePermission } from "@/lib/auth";
 import { doesUserMatchTargets, parseAudienceTargets, summarizeAudienceTargets } from "@/lib/notifications";
-import { parseAnnouncementFormSchema } from "@/lib/announcement-form";
+import { parseAnnouncementFormSchemaWithMeta } from "@/lib/announcement-form";
 import { prisma } from "@/lib/prisma";
 import { filterOptions } from "@/lib/queries";
 
@@ -99,6 +99,7 @@ export default async function ConsoleAnnouncementsPage() {
       const summaryInfo = summarizeAudienceTargets(targets);
       const threadFollowUps = followUpsByNotif.get(item.id) ?? [];
 
+      const formMeta = parseAnnouncementFormSchemaWithMeta(item.formSchemaJson);
       return {
         id: item.id,
         title: item.title,
@@ -114,7 +115,8 @@ export default async function ConsoleAnnouncementsPage() {
         authorName: item.author.name,
         readCount: item._count.reads,
         responseCount: item._count.responses,
-        formFields: parseAnnouncementFormSchema(item.formSchemaJson),
+        formFields: formMeta.fields,
+        formDeadline: formMeta.deadline,
         allowResponseEdit: item.allowResponseEdit,
         targetCount: Math.max(targetedCount, item._count.reads),
         attachments: item.attachments,

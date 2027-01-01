@@ -3,7 +3,7 @@ import { z } from "zod";
 import { audit, fail, handler, ok } from "@/lib/api";
 import {
   computePollTallies,
-  parseAnnouncementFormSchema,
+  parseAnnouncementFormSchemaWithMeta,
   parseFormAnswersJson,
   validateAnnouncementFormAnswers,
 } from "@/lib/announcement-form";
@@ -40,7 +40,9 @@ export const GET = handler(async (request: Request) => {
   });
   if (!notification) return fail("Announcement not found.", 404);
 
-  const fields = parseAnnouncementFormSchema(notification.formSchemaJson);
+  const { deadline: formDeadline, fields } = parseAnnouncementFormSchemaWithMeta(
+    notification.formSchemaJson
+  );
   const targets = parseAudienceTargets(notification);
 
   const isAdminViewer = isAdminLike(user) || can(user, "permNotifications");
@@ -96,6 +98,7 @@ export const GET = handler(async (request: Request) => {
     return ok({
       notificationId: notification.id,
       title: notification.title,
+      formDeadline,
       fields,
       totalResponses: responses.length,
       targetedCount,
@@ -129,6 +132,7 @@ export const GET = handler(async (request: Request) => {
     const pollTallies = computePollTallies(fields, allRaw);
     return ok({
       notificationId: notification.id,
+      formDeadline,
       fields,
       allowResponseEdit: notification.allowResponseEdit,
       myAnswers: myResp ? parseFormAnswersJson(myResp.answersJson) : null,
@@ -140,6 +144,7 @@ export const GET = handler(async (request: Request) => {
 
   return ok({
     notificationId: notification.id,
+    formDeadline,
     fields,
     allowResponseEdit: notification.allowResponseEdit,
     myAnswers: myResp ? parseFormAnswersJson(myResp.answersJson) : null,
@@ -171,7 +176,15 @@ export const POST = handler(async (request: Request) => {
     return fail("You are not in the target audience for this announcement.", 403);
   }
 
-  const fields = parseAnnouncementFormSchema(notification.formSchemaJson);
+  const { deadline: postDeadline, fields } = parseAnnouncementFormSchemaWithMeta(
+    notification.formSchemaJson
+  );
+  if (postDeadline) {
+    const deadlineMs = new Date(postDeadline).getTime();
+    if (Number.isFinite(deadlineMs) && Date.now() > deadlineMs) {
+      return fail("Form deadline has passed. Submissions are closed.", 400);
+    }
+  }
   const validated = validateAnnouncementFormAnswers(fields, data.answers);
   if (!validated.ok) {
     return fail(validated.error, 422);

@@ -23,6 +23,7 @@ export type AnnouncementRow = {
   pinned: boolean;
   link: string;
   formFields?: AnnouncementFormField[];
+  formDeadline?: string | null;
   allowResponseEdit?: boolean;
   createdAt: string;
   read: boolean;
@@ -360,6 +361,7 @@ export function AnnouncementsClient({
                         <AnnouncementFormCard
                           notificationId={item.id}
                           fields={item.formFields}
+                          formDeadline={item.formDeadline}
                           allowResponseEdit={item.allowResponseEdit}
                         />
                       ) : null}

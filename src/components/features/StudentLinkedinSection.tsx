@@ -304,7 +304,7 @@ export function StudentLinkedinSection({
     }
   };
 
-  const totalInteractions = analytics.totalReactions + analytics.totalComments;
+  const totalViews = analytics.totalViews;
   const flaggedPosts = useMemo(
     () => myPosts.filter((p) => !p.verified && p.reviewStatus === "FLAGGED"),
     [myPosts]
@@ -644,13 +644,12 @@ export function StudentLinkedinSection({
                 </p>
               </div>
               <div>
-                <p className="text-[11.5px] text-[var(--text-muted)]">Interactions</p>
+                <p className="text-[11.5px] text-[var(--text-muted)]">Unique Viewers</p>
                 <p className="mt-1 text-[22px] font-semibold text-[var(--text-strong)] tabular-nums">
-                  {totalInteractions}
+                  {analytics.uniqueViewers}
                 </p>
                 <p className="text-[11px] text-[var(--text-faint)] tabular-nums">
-                  {analytics.totalReactions} {analytics.totalReactions === 1 ? "reaction" : "reactions"} ·{" "}
-                  {analytics.totalComments} {analytics.totalComments === 1 ? "comment" : "comments"}
+                  of {totalViews} total {totalViews === 1 ? "view" : "views"}
                 </p>
               </div>
               <div>

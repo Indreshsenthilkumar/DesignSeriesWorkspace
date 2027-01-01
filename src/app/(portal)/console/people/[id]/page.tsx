@@ -130,7 +130,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
       where: { userId: person.id },
       orderBy: { postedOn: "desc" },
       take: 5,
-      select: { id: true, url: true, postedOn: true, verified: true, reactions: true },
+      select: { id: true, url: true, postedOn: true, verified: true },
     }),
     prisma.rewardTransaction.findMany({
       where: { userId: person.id },

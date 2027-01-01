@@ -419,6 +419,7 @@ type EvaluationUser = {
       endOtpGraceMinutes: number;
       requireBothOtps: boolean;
       allowLateStart: boolean;
+      rewardDeductionEnabled?: boolean;
     };
   }>;
   activityAttendances?: Array<{
@@ -1133,6 +1134,7 @@ export function evaluateUserCompliance(
       for (const assign of user.activityAssignments) {
         const act = assign.activity;
         if (!act || act.status === "CANCELLED" || act.status === "DRAFT") continue;
+        if (!act.rewardDeductionEnabled) continue;
         if (act.date < windowStart || act.date > windowEnd) continue;
         if (approvedLeaveActivityIds.has(act.id)) continue;
         if (user.leaveRequests.some((lr) => doesApprovedLeaveCoverActivity(lr, act))) {
@@ -1344,6 +1346,7 @@ export async function calculateUserRewardScore(
                 endOtpGraceMinutes: true,
                 requireBothOtps: true,
                 allowLateStart: true,
+                rewardDeductionEnabled: true,
               },
             },
           },
@@ -1573,6 +1576,7 @@ export async function recalculateAllRewardScores(_actorId?: string) {
                 endOtpGraceMinutes: true,
                 requireBothOtps: true,
                 allowLateStart: true,
+                rewardDeductionEnabled: true,
               },
             },
           },

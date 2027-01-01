@@ -260,6 +260,7 @@ describe("Rewards engine full-day self-booking exemption", () => {
               endOtpGraceMinutes: 15,
               requireBothOtps: true,
               allowLateStart: false,
+              rewardDeductionEnabled: true,
             },
           },
         ],

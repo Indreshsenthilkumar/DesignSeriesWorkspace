@@ -69,7 +69,6 @@ export type PersonDetailClientProps = {
     url: string;
     postedOn: string;
     verified: boolean;
-    reactions: number;
   }>;
   rewards: Array<{
     id: string;
