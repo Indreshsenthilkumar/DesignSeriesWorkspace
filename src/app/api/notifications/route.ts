@@ -12,7 +12,10 @@ import {
   summarizeAudienceTargets,
   type NotificationAudienceTargets,
 } from "@/lib/notifications";
-import { parseAnnouncementFormSchema } from "@/lib/announcement-form";
+import {
+  parseAnnouncementFormSchema,
+  serializeAnnouncementFormSchema,
+} from "@/lib/announcement-form";
 import { prisma } from "@/lib/prisma";
 import {
   recoverPendingAnnouncementPushes,
@@ -41,6 +44,7 @@ const basePayloadSchema = z.object({
   pinned: z.boolean().default(false),
   link: z.string().trim().max(400).default(""),
   allowResponseEdit: z.boolean().default(false),
+  formDeadline: z.string().trim().max(40).nullable().optional(),
   formFields: z
     .array(
       z.object({
@@ -51,6 +55,8 @@ const basePayloadSchema = z.object({
         options: z.array(z.string().trim()).default([]),
         placeholder: z.string().trim().max(120).default(""),
         description: z.string().trim().max(300).optional(),
+        nextSectionId: z.string().trim().max(60).nullable().optional(),
+        optionRoutes: z.record(z.string(), z.string()).optional(),
         condition: z
           .object({
             fieldId: z.string().trim().min(1).max(40),
@@ -209,7 +215,10 @@ export const POST = handler(async (request: Request) => {
   const parsedFields = data.formFields
     ? parseAnnouncementFormSchema(JSON.stringify(data.formFields))
     : [];
-  const formSchemaJson = parsedFields.length > 0 ? JSON.stringify(parsedFields) : "";
+  const formSchemaJson = serializeAnnouncementFormSchema({
+    deadline: data.formDeadline ?? null,
+    fields: parsedFields,
+  });
 
   const notification = await prisma.notification.create({
     data: {
@@ -282,9 +291,10 @@ export const PUT = handler(async (request: Request) => {
     : undefined;
   const formSchemaJson =
     parsedFields !== undefined
-      ? parsedFields.length > 0
-        ? JSON.stringify(parsedFields)
-        : ""
+      ? serializeAnnouncementFormSchema({
+          deadline: data.formDeadline ?? null,
+          fields: parsedFields,
+        })
       : undefined;
 
   const updated = await prisma.notification.update({

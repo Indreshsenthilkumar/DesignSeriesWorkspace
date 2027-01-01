@@ -7,19 +7,6 @@ import { getSundayWeekWindow, parseEmbedSubmission, WEEKLY_LINKEDIN_TARGET } fro
 import { prisma } from "./prisma";
 import { shortYear } from "./utils";
 
-export type FeedReactionSummary = {
-  total: number;
-  byType: Record<string, number>;
-  myReaction: string | null;
-};
-
-export type FeedCommentItem = {
-  id: string;
-  body: string;
-  createdAt: string;
-  author: { id: string; name: string; rollNo: string; role: string };
-};
-
 export type FeedPostItem = {
   id: string;
   userId: string;
@@ -44,8 +31,6 @@ export type FeedPostItem = {
   authorWeeklyCount: number;
   seenByMe: boolean;
   viewCount: number;
-  reactions: FeedReactionSummary;
-  comments: FeedCommentItem[];
 };
 
 export type DemographicsBucket = {
@@ -97,22 +82,6 @@ const postSelect = {
       user: { select: { id: true, domain: true, year: true, role: true } },
     },
   },
-  portalReactions: {
-    select: {
-      userId: true,
-      type: true,
-      user: { select: { id: true, domain: true, year: true, role: true } },
-    },
-  },
-  portalComments: {
-    orderBy: { createdAt: "asc" as const },
-    select: {
-      id: true,
-      body: true,
-      createdAt: true,
-      user: { select: { id: true, name: true, rollNo: true, role: true, domain: true, year: true } },
-    },
-  },
 };
 
 function hydratePost(
@@ -120,18 +89,6 @@ function hydratePost(
   viewerId: string,
   weeklyCountsByUser: Map<string, number>
 ): FeedPostItem {
-  const byType: Record<string, number> = {
-    LIKE: 0,
-    CELEBRATE: 0,
-    INSIGHTFUL: 0,
-    FIRE: 0,
-  };
-  let myReaction: string | null = null;
-  for (const r of row.portalReactions) {
-    byType[r.type] = (byType[r.type] ?? 0) + 1;
-    if (r.userId === viewerId) myReaction = r.type;
-  }
-
   const peerViews = row.views.filter((v) => v.userId !== row.userId);
   const seenByMe = row.userId === viewerId || row.views.some((v) => v.userId === viewerId);
 
@@ -156,22 +113,6 @@ function hydratePost(
     authorWeeklyCount: weeklyCountsByUser.get(row.userId) ?? 0,
     seenByMe,
     viewCount: peerViews.length,
-    reactions: {
-      total: row.portalReactions.length,
-      byType,
-      myReaction,
-    },
-    comments: row.portalComments.map((c) => ({
-      id: c.id,
-      body: c.body,
-      createdAt: c.createdAt.toISOString(),
-      author: {
-        id: c.user.id,
-        name: c.user.name,
-        rollNo: c.user.rollNo,
-        role: c.user.role,
-      },
-    })),
   };
 }
 
@@ -181,8 +122,6 @@ function buildDemographics(
 ): OwnerLinkedinAnalytics {
   const uniqueViewerIds = new Set<string>();
   let totalViews = 0;
-  let totalReactions = 0;
-  let totalComments = 0;
 
   type DemoUser = { id: string; domain: string; year: string; role: string };
   const domainCounts = new Map<string, { views: number; engagements: number }>();
@@ -212,14 +151,6 @@ function buildDemographics(
       uniqueViewerIds.add(v.userId);
       bump(v.user, "views");
     }
-    for (const r of post.portalReactions) {
-      totalReactions += 1;
-      if (r.userId !== ownerId) bump(r.user, "engagements");
-    }
-    for (const c of post.portalComments) {
-      totalComments += 1;
-      if (c.user.id !== ownerId) bump(c.user, "engagements");
-    }
   }
 
   const toBuckets = (map: Map<string, { views: number; engagements: number }>): DemographicsBucket[] => {
@@ -241,17 +172,13 @@ function buildDemographics(
       }));
   };
 
-  const totalEngagements = totalReactions + totalComments;
-  const engagementRate =
-    totalViews > 0 ? Math.min(100, Math.round((totalEngagements / totalViews) * 100)) : 0;
-
   return {
     totalPosts: myRaw.length,
     totalViews,
     uniqueViewers: uniqueViewerIds.size,
-    totalReactions,
-    totalComments,
-    engagementRate,
+    totalReactions: 0,
+    totalComments: 0,
+    engagementRate: 0,
     byDomain: toBuckets(domainCounts),
     byYear: toBuckets(yearCounts),
     byRole: toBuckets(roleCounts),
@@ -299,12 +226,6 @@ async function fetchPeerFeedRows(
         select: { userId: true },
         take: 1,
       },
-      portalReactions: {
-        where: { userId: viewerId },
-        select: { type: true },
-        take: 1,
-      },
-      portalComments: postSelect.portalComments,
     },
   });
 
@@ -319,7 +240,7 @@ async function fetchPeerFeedRows(
   const week = weekWindow ?? getSundayWeekWindow(toDayKey());
   const authorIds = Array.from(new Set(pageRows.map((r) => r.userId)));
 
-  const [peerViewRows, reactionGroups, authorWeekGroups] = await Promise.all([
+  const [peerViewRows, authorWeekGroups] = await Promise.all([
     prisma.$queryRaw<Array<{ postId: string; cnt: number }>>`
       SELECT v."postId", COUNT(*)::int AS cnt
       FROM "LinkedinPostView" v
@@ -328,11 +249,6 @@ async function fetchPeerFeedRows(
         AND v."userId" <> p."userId"
       GROUP BY v."postId"
     `,
-    prisma.linkedinReaction.groupBy({
-      by: ["postId", "type"],
-      where: { postId: { in: postIds } },
-      _count: { _all: true },
-    }),
     prisma.linkedinPost.groupBy({
       by: ["userId"],
       where: {
@@ -344,24 +260,9 @@ async function fetchPeerFeedRows(
   ]);
 
   const viewCountMap = new Map(peerViewRows.map((v) => [v.postId, Number(v.cnt)]));
-  const reactionMap = new Map<string, { total: number; byType: Record<string, number> }>();
-  for (const g of reactionGroups) {
-    const cur = reactionMap.get(g.postId) ?? {
-      total: 0,
-      byType: { LIKE: 0, CELEBRATE: 0, INSIGHTFUL: 0, FIRE: 0 },
-    };
-    const count = g._count._all;
-    cur.byType[g.type] = (cur.byType[g.type] ?? 0) + count;
-    cur.total += count;
-    reactionMap.set(g.postId, cur);
-  }
   const weeklyCountsByUser = new Map(authorWeekGroups.map((w) => [w.userId, w._count._all]));
 
   const items: FeedPostItem[] = pageRows.map((row) => {
-    const reactSummary = reactionMap.get(row.id) ?? {
-      total: 0,
-      byType: { LIKE: 0, CELEBRATE: 0, INSIGHTFUL: 0, FIRE: 0 },
-    };
     const parsedFallback = row.embedUrl ? null : parseEmbedSubmission(row.url);
     const resolvedEmbedUrl = row.embedUrl || parsedFallback?.embedUrl || row.url;
     const resolvedStatus = row.verified ? "APPROVED" : row.reviewStatus || "PENDING";
@@ -383,22 +284,6 @@ async function fetchPeerFeedRows(
       authorWeeklyCount: weeklyCountsByUser.get(row.userId) ?? 0,
       seenByMe: row.views.length > 0,
       viewCount: viewCountMap.get(row.id) ?? 0,
-      reactions: {
-        total: reactSummary.total,
-        byType: reactSummary.byType,
-        myReaction: row.portalReactions[0]?.type ?? null,
-      },
-      comments: row.portalComments.map((c) => ({
-        id: c.id,
-        body: c.body,
-        createdAt: c.createdAt.toISOString(),
-        author: {
-          id: c.user.id,
-          name: c.user.name,
-          rollNo: c.user.rollNo,
-          role: c.user.role,
-        },
-      })),
     };
   });
 

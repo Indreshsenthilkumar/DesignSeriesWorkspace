@@ -1318,8 +1318,6 @@ export async function buildUserDataExport(
       url: p.url,
       caption: p.caption,
       postedOn: p.postedOn,
-      reactions: p.reactions,
-      comments: p.comments,
       verified: p.verified,
       createdAt: p.createdAt.toISOString(),
     }));

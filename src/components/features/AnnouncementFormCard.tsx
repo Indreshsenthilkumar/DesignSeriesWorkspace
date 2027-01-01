@@ -8,27 +8,49 @@ import { Input, Textarea } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { useToast } from "@/components/ui/Toast";
 import {
-  isAnnouncementFieldVisible,
+  evaluateAnnouncementCondition,
+  FORM_SUBMIT_ROUTE,
+  groupFormSections,
+  resolveNextSectionId,
+  validateSectionAnswers,
   type AnnouncementFormField,
 } from "@/lib/announcement-form";
+import { formatIstDateLabel, formatIstTimeLabel } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
 export function AnnouncementFormCard({
   notificationId,
   fields,
+  formDeadline: initialDeadline = null,
   allowResponseEdit: initialAllowEdit = false,
 }: {
   notificationId: string;
   fields: AnnouncementFormField[];
+  formDeadline?: string | null;
   allowResponseEdit?: boolean;
 }) {
   const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [allowEdit, setAllowEdit] = useState(initialAllowEdit);
+  const [deadline, setDeadline] = useState<string | null>(initialDeadline);
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
   const [submittedAt, setSubmittedAt] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const sections = useMemo(() => groupFormSections(fields), [fields]);
+  const [currentSectionId, setCurrentSectionId] = useState<string>(
+    () => sections[0]?.id ?? "sec_default"
+  );
+  const [historyStack, setHistoryStack] = useState<string[]>([]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (!document.hidden) setNowMs(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -45,7 +67,12 @@ export function AnnouncementFormCard({
           if (typeof json.data.allowResponseEdit === "boolean") {
             setAllowEdit(json.data.allowResponseEdit);
           }
+          if (json.data.formDeadline !== undefined) {
+            setDeadline(json.data.formDeadline ?? null);
+          }
           setEditing(!json.data.mySubmittedAt);
+          setCurrentSectionId(sections[0]?.id ?? "sec_default");
+          setHistoryStack([]);
         }
       })
       .catch(() => {})
@@ -55,10 +82,35 @@ export function AnnouncementFormCard({
     return () => {
       cancelled = true;
     };
-  }, [notificationId]);
+  }, [notificationId, sections]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const deadlineMs = deadline ? new Date(deadline).getTime() : NaN;
+  const isPastDeadline = Boolean(deadline && Number.isFinite(deadlineMs) && nowMs > deadlineMs);
+  const canInteract = editing && !isPastDeadline;
+
+  const currentSectionIndex = Math.max(
+    0,
+    sections.findIndex((s) => s.id === currentSectionId)
+  );
+  const currentSection = sections[currentSectionIndex] ?? sections[0];
+
+  const predictedNextId = useMemo(() => {
+    if (!currentSection) return FORM_SUBMIT_ROUTE;
+    return resolveNextSectionId(currentSection.id, sections, answers);
+  }, [currentSection, sections, answers]);
+
+  const visibleQuestions = useMemo(() => {
+    if (!currentSection) return [];
+    return currentSection.questions.filter((q) =>
+      evaluateAnnouncementCondition(q.condition, answers)
+    );
+  }, [currentSection, answers]);
+
+  const submitForm = async () => {
+    if (isPastDeadline) {
+      toast.error("Deadline passed", "Submissions are closed for this form.");
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch("/api/notifications/responses", {
@@ -74,6 +126,8 @@ export function AnnouncementFormCard({
       setAnswers(json.data.myAnswers ?? {});
       setSubmittedAt(json.data.mySubmittedAt ?? null);
       setEditing(false);
+      setCurrentSectionId(sections[0]?.id ?? "sec_default");
+      setHistoryStack([]);
       toast.success("Response submitted");
     } catch {
       toast.error("Network error", "Could not submit your response.");
@@ -82,23 +136,38 @@ export function AnnouncementFormCard({
     }
   };
 
+  const handlePrimaryAction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentSection || !canInteract) return;
+
+    const check = validateSectionAnswers(currentSection.questions, answers);
+    if (!check.ok) {
+      toast.error("Required field", check.error);
+      return;
+    }
+
+    const nextId = resolveNextSectionId(currentSection.id, sections, answers);
+    if (!nextId || nextId === FORM_SUBMIT_ROUTE) {
+      await submitForm();
+      return;
+    }
+
+    setHistoryStack((prev) => [...prev, currentSection.id]);
+    setCurrentSectionId(nextId);
+  };
+
+  const handleBack = () => {
+    if (historyStack.length === 0) return;
+    const prevId = historyStack[historyStack.length - 1];
+    setHistoryStack((prev) => prev.slice(0, -1));
+    setCurrentSectionId(prevId);
+  };
+
   const toggleMulti = (fieldId: string, opt: string) => {
     const cur = Array.isArray(answers[fieldId]) ? (answers[fieldId] as string[]) : [];
     const next = cur.includes(opt) ? cur.filter((x) => x !== opt) : [...cur, opt];
     setAnswers((prev) => ({ ...prev, [fieldId]: next }));
   };
-
-  const questionNumberById = useMemo(() => {
-    const map = new Map<string, number>();
-    let n = 0;
-    for (const f of fields) {
-      if (f.type !== "SECTION" && isAnnouncementFieldVisible(f.id, fields, answers)) {
-        n += 1;
-        map.set(f.id, n);
-      }
-    }
-    return map;
-  }, [fields, answers]);
 
   if (loading) {
     return (
@@ -108,173 +177,254 @@ export function AnnouncementFormCard({
     );
   }
 
+  if (!currentSection) return null;
+
+  const isMultiSection = sections.length > 1;
+  const isSubmitStep = !predictedNextId || predictedNextId === FORM_SUBMIT_ROUTE;
+
   return (
     <form
-      onSubmit={handleSubmit}
+      onSubmit={handlePrimaryAction}
       className="mt-3 rounded-xl border border-[var(--line-default)] bg-[var(--surface-sunken)]/55 p-3.5 space-y-3"
     >
+      {/* Form Header + Deadline Badge */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Icon name="clipboard" className="h-4 w-4 text-[#1a73e8]" />
           <span className="text-[12.5px] font-bold text-[var(--text-strong)]">
             Poll &amp; Response Form
           </span>
           {submittedAt ? (
             <Badge tone="green">Submitted</Badge>
+          ) : isPastDeadline ? (
+            <Badge tone="red">Closed</Badge>
           ) : (
             <Badge tone="amber">Action Required</Badge>
           )}
+          {deadline && Number.isFinite(deadlineMs) ? (
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-nums",
+                isPastDeadline
+                  ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                  : "bg-[var(--surface-raised)] text-[var(--text-muted)] border border-[var(--line-soft)]"
+              )}
+              suppressHydrationWarning
+            >
+              <Icon name="clock" className="h-3 w-3" />
+              {isPastDeadline ? "Closed" : "Closes"} {formatIstDateLabel(deadline)} ·{" "}
+              {formatIstTimeLabel(deadline)}
+            </span>
+          ) : null}
         </div>
+
         <div className="flex items-center gap-2">
-          {submittedAt && !editing && allowEdit && (
-            <Button size="sm" variant="ghost" type="button" onClick={() => setEditing(true)}>
+          {submittedAt && !editing && allowEdit && !isPastDeadline && (
+            <Button
+              size="sm"
+              variant="ghost"
+              type="button"
+              onClick={() => {
+                setEditing(true);
+                setCurrentSectionId(sections[0]?.id ?? "sec_default");
+                setHistoryStack([]);
+              }}
+            >
               Edit Response
             </Button>
           )}
         </div>
       </div>
 
-      <div className="space-y-3">
-        {fields.map((f) => {
-          if (!isAnnouncementFieldVisible(f.id, fields, answers)) {
-            return null;
-          }
-          if (f.type === "SECTION") {
-            return (
-              <div
-                key={f.id}
-                className="rounded-xl border border-[#1a73e8]/30 bg-[var(--surface-raised)] px-3.5 py-2.5 border-l-4 border-l-[#1a73e8]"
-              >
-                <p className="text-[13px] font-bold text-[var(--text-strong)]">{f.label}</p>
-                {f.description ? (
-                  <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">{f.description}</p>
-                ) : null}
-              </div>
-            );
-          }
-          const currentNum = questionNumberById.get(f.id) ?? 0;
-          return (
-            <div
-              key={f.id}
-              className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-raised)] p-3 space-y-2"
-            >
-              <p className="text-[12.5px] font-semibold text-[var(--text-strong)]">
-                <span className="mr-1.5 text-[var(--text-faint)] tabular-nums">{currentNum}.</span>
-                {f.label}
-                {f.required && <span className="ml-1 text-rose-500">*</span>}
-              </p>
-
-              {(f.type === "POLL" || f.type === "SINGLE_CHOICE") && (
-                <div className="space-y-1.5">
-                  {f.options.map((opt) => {
-                    const selected = answers[f.id] === opt;
-
-                    return (
-                      <button
-                        key={opt}
-                        type="button"
-                        disabled={!editing}
-                        onClick={() => setAnswers((p) => ({ ...p, [f.id]: opt }))}
-                        className={cn(
-                          "relative flex w-full items-center justify-between gap-2 overflow-hidden rounded-lg border px-3 py-2 text-left text-[12px] transition-colors",
-                          editing ? "cursor-pointer" : "cursor-default",
-                          selected
-                            ? "border-[#1a73e8] bg-[#e8f0fe]/60 font-semibold text-[#1a73e8]"
-                            : "border-[var(--line-soft)] bg-[var(--surface-sunken)]/40 text-[var(--text-strong)]"
-                        )}
-                      >
-                        <span className="relative flex items-center gap-2">
-                          <span
-                            className={cn(
-                              "h-3.5 w-3.5 rounded-full border flex items-center justify-center",
-                              selected ? "border-[#1a73e8]" : "border-[var(--line-strong)]"
-                            )}
-                          >
-                            {selected && <span className="h-2 w-2 rounded-full bg-[#1a73e8]" />}
-                          </span>
-                          <span>{opt}</span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {f.type === "MULTI_CHOICE" && (
-                <div className="flex flex-wrap gap-1.5">
-                  {f.options.map((opt) => {
-                    const arr = Array.isArray(answers[f.id]) ? (answers[f.id] as string[]) : [];
-                    const selected = arr.includes(opt);
-                    return (
-                      <button
-                        key={opt}
-                        type="button"
-                        disabled={!editing}
-                        onClick={() => toggleMulti(f.id, opt)}
-                        className={cn(
-                          "rounded-full border px-3 py-1 text-[12px] font-medium transition-colors",
-                          editing ? "cursor-pointer" : "cursor-default",
-                          selected
-                            ? "border-[#1a73e8] bg-[#e8f0fe] text-[#1a73e8]"
-                            : "border-[var(--line-soft)] bg-[var(--surface-sunken)] text-[var(--text-muted)]"
-                        )}
-                      >
-                        {opt}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {f.type === "TEXT" && (
-                <Input
-                  disabled={!editing}
-                  placeholder={f.placeholder || "Your answer..."}
-                  value={typeof answers[f.id] === "string" ? (answers[f.id] as string) : ""}
-                  onChange={(e) => setAnswers((p) => ({ ...p, [f.id]: e.target.value }))}
-                />
-              )}
-
-              {f.type === "NUMBER" && (
-                <Input
-                  type="number"
-                  disabled={!editing}
-                  placeholder={f.placeholder || "Enter a number..."}
-                  value={
-                    answers[f.id] !== undefined && answers[f.id] !== null
-                      ? String(answers[f.id])
-                      : ""
-                  }
-                  onChange={(e) => setAnswers((p) => ({ ...p, [f.id]: e.target.value }))}
-                />
-              )}
-
-              {f.type === "TEXTAREA" && (
-                <Textarea
-                  rows={2}
-                  disabled={!editing}
-                  placeholder={f.placeholder || "Write your response..."}
-                  value={typeof answers[f.id] === "string" ? (answers[f.id] as string) : ""}
-                  onChange={(e) => setAnswers((p) => ({ ...p, [f.id]: e.target.value }))}
-                />
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {editing && (
-        <div className="flex justify-end gap-2">
-          {submittedAt && (
-            <Button size="sm" variant="ghost" type="button" onClick={() => setEditing(false)}>
-              Cancel
-            </Button>
-          )}
-          <Button size="sm" type="submit" icon="check" loading={submitting}>
-            {submittedAt ? "Update Response" : "Submit Response"}
-          </Button>
+      {/* Google Forms Section Header */}
+      {isMultiSection && (
+        <div className="rounded-xl border border-[#1a73e8]/30 bg-[var(--surface-raised)] px-3.5 py-2.5 border-t-4 border-t-[#1a73e8]">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[13.5px] font-bold text-[var(--text-strong)]">
+              {currentSection.title}
+            </p>
+            <span className="text-[11px] font-semibold text-[#1a73e8] tabular-nums">
+              Section {currentSectionIndex + 1} of {sections.length}
+            </span>
+          </div>
+          {currentSection.description ? (
+            <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+              {currentSection.description}
+            </p>
+          ) : null}
         </div>
       )}
+
+      {/* Current Section Questions */}
+      <div className="space-y-3">
+        {visibleQuestions.map((f, idx) => (
+          <div
+            key={f.id}
+            className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-raised)] p-3 space-y-2"
+          >
+            <p className="text-[12.5px] font-semibold text-[var(--text-strong)]">
+              <span className="mr-1.5 text-[var(--text-faint)] tabular-nums">{idx + 1}.</span>
+              {f.label}
+              {f.required && <span className="ml-1 text-rose-500">*</span>}
+            </p>
+
+            {(f.type === "POLL" || f.type === "SINGLE_CHOICE") && (
+              <div className="space-y-1.5">
+                {f.options.map((opt) => {
+                  const selected = answers[f.id] === opt;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      disabled={!canInteract}
+                      onClick={() => setAnswers((p) => ({ ...p, [f.id]: opt }))}
+                      className={cn(
+                        "relative flex w-full items-center justify-between gap-2 overflow-hidden rounded-lg border px-3 py-2 text-left text-[12px] transition-colors",
+                        canInteract ? "cursor-pointer" : "cursor-default",
+                        selected
+                          ? "border-[#1a73e8] bg-[#e8f0fe]/60 font-semibold text-[#1a73e8]"
+                          : "border-[var(--line-soft)] bg-[var(--surface-sunken)]/40 text-[var(--text-strong)]"
+                      )}
+                    >
+                      <span className="relative flex items-center gap-2">
+                        <span
+                          className={cn(
+                            "h-3.5 w-3.5 rounded-full border flex items-center justify-center",
+                            selected ? "border-[#1a73e8]" : "border-[var(--line-strong)]"
+                          )}
+                        >
+                          {selected && <span className="h-2 w-2 rounded-full bg-[#1a73e8]" />}
+                        </span>
+                        <span>{opt}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {f.type === "MULTI_CHOICE" && (
+              <div className="flex flex-wrap gap-1.5">
+                {f.options.map((opt) => {
+                  const arr = Array.isArray(answers[f.id]) ? (answers[f.id] as string[]) : [];
+                  const selected = arr.includes(opt);
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      disabled={!canInteract}
+                      onClick={() => toggleMulti(f.id, opt)}
+                      className={cn(
+                        "rounded-full border px-3 py-1 text-[12px] font-medium transition-colors",
+                        canInteract ? "cursor-pointer" : "cursor-default",
+                        selected
+                          ? "border-[#1a73e8] bg-[#e8f0fe] text-[#1a73e8]"
+                          : "border-[var(--line-soft)] bg-[var(--surface-sunken)] text-[var(--text-muted)]"
+                      )}
+                    >
+                      {opt}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {f.type === "TEXT" && (
+              <Input
+                disabled={!canInteract}
+                placeholder={f.placeholder || "Your answer..."}
+                value={typeof answers[f.id] === "string" ? (answers[f.id] as string) : ""}
+                onChange={(e) => setAnswers((p) => ({ ...p, [f.id]: e.target.value }))}
+              />
+            )}
+
+            {f.type === "NUMBER" && (
+              <Input
+                type="number"
+                disabled={!canInteract}
+                placeholder={f.placeholder || "Enter a number..."}
+                value={
+                  answers[f.id] !== undefined && answers[f.id] !== null
+                    ? String(answers[f.id])
+                    : ""
+                }
+                onChange={(e) => setAnswers((p) => ({ ...p, [f.id]: e.target.value }))}
+              />
+            )}
+
+            {f.type === "TEXTAREA" && (
+              <Textarea
+                rows={2}
+                disabled={!canInteract}
+                placeholder={f.placeholder || "Write your response..."}
+                value={typeof answers[f.id] === "string" ? (answers[f.id] as string) : ""}
+                onChange={(e) => setAnswers((p) => ({ ...p, [f.id]: e.target.value }))}
+              />
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* Deadline Closed Banner */}
+      {isPastDeadline && (
+        <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[12px] font-medium text-rose-600 dark:text-rose-400">
+          Form deadline has passed. Submissions and edits are closed.
+        </div>
+      )}
+
+      {/* Google Forms Stepper Footer: Back / Next / Submit */}
+      {canInteract ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex items-center gap-2">
+            {historyStack.length > 0 && (
+              <Button size="sm" variant="secondary" type="button" onClick={handleBack}>
+                Back
+              </Button>
+            )}
+            {submittedAt && (
+              <Button size="sm" variant="ghost" type="button" onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+            )}
+          </div>
+
+          <Button
+            size="sm"
+            type="submit"
+            icon={isSubmitStep ? "check" : "arrow-right"}
+            loading={submitting}
+          >
+            {isSubmitStep ? (submittedAt ? "Update Response" : "Submit Response") : "Next"}
+          </Button>
+        </div>
+      ) : isMultiSection && submittedAt ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <Button
+            size="sm"
+            variant="ghost"
+            type="button"
+            disabled={historyStack.length === 0}
+            onClick={handleBack}
+          >
+            Back
+          </Button>
+          {!isSubmitStep && (
+            <Button
+              size="sm"
+              variant="secondary"
+              type="button"
+              onClick={() => {
+                if (predictedNextId && predictedNextId !== FORM_SUBMIT_ROUTE) {
+                  setHistoryStack((p) => [...p, currentSection.id]);
+                  setCurrentSectionId(predictedNextId);
+                }
+              }}
+            >
+              Next Section
+            </Button>
+          )}
+        </div>
+      ) : null}
     </form>
   );
 }

@@ -4,7 +4,7 @@ import { after } from "next/server";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { requirePortalModule } from "@/lib/auth";
 import { markSectionViewed } from "@/lib/badge-tracking";
-import { parseAnnouncementFormSchema } from "@/lib/announcement-form";
+import { parseAnnouncementFormSchemaWithMeta } from "@/lib/announcement-form";
 import { visibleNotifications } from "@/lib/queries";
 
 import { AnnouncementsClient, type AnnouncementRow } from "./AnnouncementsClient";
@@ -24,20 +24,24 @@ export default async function AnnouncementsPage({
     await markSectionViewed(user.id, "announcements");
   });
 
-  const rows: AnnouncementRow[] = items.map((item) => ({
-    id: item.id,
-    title: item.title,
-    body: item.body,
-    category: item.category,
-    pinned: item.pinned,
-    link: item.link,
-    formFields: parseAnnouncementFormSchema(item.formSchemaJson),
-    allowResponseEdit: item.allowResponseEdit,
-    createdAt: item.createdAt.toISOString(),
-    read: item.read,
-    attachments: item.attachments,
-    followUps: item.followUps ?? [],
-  }));
+  const rows: AnnouncementRow[] = items.map((item) => {
+    const formMeta = parseAnnouncementFormSchemaWithMeta(item.formSchemaJson);
+    return {
+      id: item.id,
+      title: item.title,
+      body: item.body,
+      category: item.category,
+      pinned: item.pinned,
+      link: item.link,
+      formFields: formMeta.fields,
+      formDeadline: formMeta.deadline,
+      allowResponseEdit: item.allowResponseEdit,
+      createdAt: item.createdAt.toISOString(),
+      read: item.read,
+      attachments: item.attachments,
+      followUps: item.followUps ?? [],
+    };
+  });
 
   const unread = rows.filter((row) => !row.read).length;
 

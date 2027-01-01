@@ -219,15 +219,15 @@ export const GET = handler(async (request: Request) => {
         orderBy: { postedOn: "desc" },
         take: 20_000,
         select: {
-          url: true, caption: true, postedOn: true, reactions: true, comments: true, verified: true,
+          url: true, caption: true, postedOn: true, verified: true,
           user: { select: { name: true, rollNo: true, domain: true } },
         },
       });
       csv = toCsv(
-        ["Posted on", "Name", "Roll No", "Domain", "URL", "Caption", "Reactions", "Comments", "Verified"],
+        ["Posted on", "Name", "Roll No", "Domain", "URL", "Caption", "Verified"],
         rows.map((r) => [
           r.postedOn, r.user.name, r.user.rollNo, r.user.domain, r.url, r.caption,
-          r.reactions, r.comments, r.verified ? "TRUE" : "FALSE",
+          r.verified ? "TRUE" : "FALSE",
         ])
       );
       break;

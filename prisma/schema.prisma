@@ -65,8 +65,6 @@ model User {
   reviewedLeaves       LeaveRequest[]     @relation("LeaveReviewer")
   linkedinPosts        LinkedinPost[]     @relation("LinkedinOwner")
   reviewedLinkedinPosts LinkedinPost[]    @relation("LinkedinReviewer")
-  linkedinReactions    LinkedinReaction[]
-  linkedinComments     LinkedinComment[]
   linkedinViews        LinkedinPostView[]
   linkedinPeerAssignments LinkedinPeerAssignment[] @relation("LinkedinPeerEvaluator")
   notifications        Notification[]     @relation("NotificationAuthor")
@@ -307,8 +305,6 @@ model LinkedinPost {
   embedUrl        String             @default("")
   caption         String             @default("")
   postedOn        String
-  reactions       Int                @default(0)
-  comments        Int                @default(0)
   verified        Boolean            @default(false)
   reviewStatus    String             @default("PENDING") // PENDING | APPROVED | FLAGGED
   adminRemark     String             @default("")
@@ -317,39 +313,11 @@ model LinkedinPost {
   createdAt       DateTime           @default(now())
   user            User               @relation("LinkedinOwner", fields: [userId], references: [id], onDelete: Cascade)
   reviewer        User?              @relation("LinkedinReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-  portalReactions LinkedinReaction[]
-  portalComments  LinkedinComment[]
   views           LinkedinPostView[]
   peerAssignments LinkedinPeerAssignment[]
 
   @@index([userId, postedOn])
   @@index([reviewStatus, postedOn])
-}
-
-model LinkedinReaction {
-  id        String       @id @default(cuid())
-  postId    String
-  userId    String
-  type      String       @default("LIKE") // LIKE | CELEBRATE | INSIGHTFUL | FIRE
-  createdAt DateTime     @default(now())
-  post      LinkedinPost @relation(fields: [postId], references: [id], onDelete: Cascade)
-  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([postId, userId])
-  @@index([postId])
-}
-
-model LinkedinComment {
-  id        String       @id @default(cuid())
-  postId    String
-  userId    String
-  body      String
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
-  post      LinkedinPost @relation(fields: [postId], references: [id], onDelete: Cascade)
-  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([postId, createdAt])
 }
 
 model LinkedinPostView {
