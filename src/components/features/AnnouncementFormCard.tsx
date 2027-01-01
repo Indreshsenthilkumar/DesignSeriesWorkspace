@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input, Textarea } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { useToast } from "@/components/ui/Toast";
-import type { AnnouncementFormField } from "@/lib/announcement-form";
+import {
+  isAnnouncementFieldVisible,
+  type AnnouncementFormField,
+} from "@/lib/announcement-form";
 import { cn } from "@/lib/utils";
 
 export function AnnouncementFormCard({
@@ -85,6 +88,18 @@ export function AnnouncementFormCard({
     setAnswers((prev) => ({ ...prev, [fieldId]: next }));
   };
 
+  const questionNumberById = useMemo(() => {
+    const map = new Map<string, number>();
+    let n = 0;
+    for (const f of fields) {
+      if (f.type !== "SECTION" && isAnnouncementFieldVisible(f.id, fields, answers)) {
+        n += 1;
+        map.set(f.id, n);
+      }
+    }
+    return map;
+  }, [fields, answers]);
+
   if (loading) {
     return (
       <div className="mt-3 rounded-xl border border-[var(--line-soft)] bg-[var(--surface-sunken)]/50 p-3 text-[12px] text-[var(--text-muted)]">
@@ -120,14 +135,31 @@ export function AnnouncementFormCard({
       </div>
 
       <div className="space-y-3">
-        {fields.map((f, idx) => {
+        {fields.map((f) => {
+          if (!isAnnouncementFieldVisible(f.id, fields, answers)) {
+            return null;
+          }
+          if (f.type === "SECTION") {
+            return (
+              <div
+                key={f.id}
+                className="rounded-xl border border-[#1a73e8]/30 bg-[var(--surface-raised)] px-3.5 py-2.5 border-l-4 border-l-[#1a73e8]"
+              >
+                <p className="text-[13px] font-bold text-[var(--text-strong)]">{f.label}</p>
+                {f.description ? (
+                  <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">{f.description}</p>
+                ) : null}
+              </div>
+            );
+          }
+          const currentNum = questionNumberById.get(f.id) ?? 0;
           return (
             <div
               key={f.id}
               className="rounded-xl border border-[var(--line-soft)] bg-[var(--surface-raised)] p-3 space-y-2"
             >
               <p className="text-[12.5px] font-semibold text-[var(--text-strong)]">
-                <span className="mr-1.5 text-[var(--text-faint)] tabular-nums">{idx + 1}.</span>
+                <span className="mr-1.5 text-[var(--text-faint)] tabular-nums">{currentNum}.</span>
                 {f.label}
                 {f.required && <span className="ml-1 text-rose-500">*</span>}
               </p>

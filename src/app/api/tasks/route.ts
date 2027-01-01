@@ -83,7 +83,7 @@ export const POST = handler(async (request: Request) => {
         title: "New Task Assigned",
         body: `${data.title}${data.dueDate ? ` · Due ${data.dueDate}` : ""}`,
         tag: `task-assigned-${createdTasks[0]?.id ?? "new"}`,
-        url: "/tasks",
+        url: "/worklog",
       })
     )
   );
@@ -183,7 +183,7 @@ export const PATCH = handler(async (request: Request) => {
         title: "New Task Assigned",
         body: `${parsed.title}${parsed.dueDate ? ` · Due ${parsed.dueDate}` : ""}`,
         tag: `task-assigned-${parsed.id}`,
-        url: "/tasks",
+        url: "/worklog",
       });
     }
 

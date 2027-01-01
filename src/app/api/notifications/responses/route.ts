@@ -72,11 +72,25 @@ export const GET = handler(async (request: Request) => {
       }),
       prisma.user.findMany({
         where: { systemStatus: "ACTIVE" },
-        select: { id: true, year: true, domain: true, role: true },
+        select: {
+          id: true,
+          name: true,
+          rollNo: true,
+          year: true,
+          department: true,
+          domain: true,
+          email: true,
+          role: true,
+        },
       }),
     ]);
 
-    const targetedCount = activeUsers.filter((u) => doesUserMatchTargets(u, targets)).length;
+    const targetedUsers = activeUsers.filter((u) => doesUserMatchTargets(u, targets));
+    const targetedCount = targetedUsers.length;
+    const respondedUserIds = new Set(responses.map((r) => r.user.id));
+    const nonResponders = targetedUsers
+      .filter((u) => !respondedUserIds.has(u.id))
+      .sort((a, b) => a.year.localeCompare(b.year) || a.name.localeCompare(b.name));
     const pollTallies = computePollTallies(fields, responses);
 
     return ok({
@@ -86,6 +100,7 @@ export const GET = handler(async (request: Request) => {
       totalResponses: responses.length,
       targetedCount,
       pollTallies,
+      nonResponders,
       responses: responses.map((r) => ({
         id: r.id,
         submittedAt: r.submittedAt.toISOString(),

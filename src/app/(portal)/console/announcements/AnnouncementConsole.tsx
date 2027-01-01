@@ -1356,29 +1356,55 @@ function AnnouncementEditorDialog({
                 Poll / Response Form {formFields.length > 0 ? `(${formFields.length})` : ""}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {formBuilderOpen && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  icon="plus"
-                  onClick={() =>
-                    setFormFields((prev) => [
-                      ...prev,
-                      {
-                        id: `q_${Date.now().toString(36)}`,
-                        label: "",
-                        type: "POLL",
-                        required: true,
-                        options: ["Yes", "No"],
-                        placeholder: "",
-                      },
-                    ])
-                  }
-                >
-                  Add Question
-                </Button>
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    icon="layers"
+                    onClick={() =>
+                      setFormFields((prev) => [
+                        ...prev,
+                        {
+                          id: `sec_${Date.now().toString(36)}`,
+                          label: `Section ${prev.filter((f) => f.type === "SECTION").length + 1}`,
+                          type: "SECTION",
+                          required: false,
+                          options: [],
+                          placeholder: "",
+                          description: "",
+                          condition: null,
+                        },
+                      ])
+                    }
+                  >
+                    + Section
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    icon="plus"
+                    onClick={() =>
+                      setFormFields((prev) => [
+                        ...prev,
+                        {
+                          id: `q_${Date.now().toString(36)}`,
+                          label: "",
+                          type: "POLL",
+                          required: true,
+                          options: ["Yes", "No"],
+                          placeholder: "",
+                          condition: null,
+                        },
+                      ])
+                    }
+                  >
+                    Add Question
+                  </Button>
+                </>
               )}
               <Button
                 type="button"
@@ -1426,10 +1452,191 @@ function AnnouncementEditorDialog({
               </label>
 
               {formFields.map((field, idx) => {
+                const isSection = field.type === "SECTION";
                 const isChoice =
                   field.type === "POLL" ||
                   field.type === "SINGLE_CHOICE" ||
                   field.type === "MULTI_CHOICE";
+                const earlierQuestions = formFields
+                  .slice(0, idx)
+                  .filter((f) => f.type !== "SECTION" && f.label.trim());
+                const condSource = field.condition?.fieldId
+                  ? earlierQuestions.find((q) => q.id === field.condition?.fieldId)
+                  : undefined;
+
+                if (isSection) {
+                  return (
+                    <div
+                      key={field.id}
+                      className="rounded-xl border-2 border-[#1a73e8]/30 bg-[var(--surface-raised)] p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#1a73e8]">
+                          <Icon name="layers" className="h-3.5 w-3.5" />
+                          Form Section
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormFields((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="grid h-7 w-7 place-items-center rounded-full text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                          aria-label="Remove section"
+                        >
+                          <Icon name="trash" className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      <Input
+                        placeholder="Section title (e.g., Part 2: Internship Details)"
+                        value={field.label}
+                        onChange={(e) =>
+                          setFormFields((prev) =>
+                            prev.map((f, i) =>
+                              i === idx ? { ...f, label: e.target.value } : f
+                            )
+                          )
+                        }
+                      />
+                      <Input
+                        placeholder="Section description (optional)"
+                        value={field.description ?? ""}
+                        onChange={(e) =>
+                          setFormFields((prev) =>
+                            prev.map((f, i) =>
+                              i === idx ? { ...f, description: e.target.value } : f
+                            )
+                          )
+                        }
+                      />
+
+                      {earlierQuestions.length > 0 && (
+                        <div className="rounded-lg border border-[var(--line-soft)] bg-[var(--surface-inset)] p-2.5 space-y-2">
+                          <label className="flex items-center gap-2 text-[11.5px] font-semibold text-[var(--text-strong)] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(field.condition?.fieldId)}
+                              onChange={(e) =>
+                                setFormFields((prev) =>
+                                  prev.map((f, i) =>
+                                    i === idx
+                                      ? {
+                                          ...f,
+                                          condition: e.target.checked
+                                            ? {
+                                                fieldId: earlierQuestions[0].id,
+                                                operator: "equals",
+                                                value: earlierQuestions[0].options[0] ?? "",
+                                              }
+                                            : null,
+                                        }
+                                      : f
+                                  )
+                                )
+                              }
+                              className="h-3.5 w-3.5 accent-[#1a73e8]"
+                            />
+                            If / Else Branching: Show this section only when…
+                          </label>
+                          {field.condition?.fieldId && (
+                            <div className="grid gap-2 sm:grid-cols-3">
+                              <Select
+                                value={field.condition.fieldId}
+                                onChange={(e) => {
+                                  const src = earlierQuestions.find((q) => q.id === e.target.value);
+                                  setFormFields((prev) =>
+                                    prev.map((f, i) =>
+                                      i === idx
+                                        ? {
+                                            ...f,
+                                            condition: {
+                                              fieldId: e.target.value,
+                                              operator: f.condition?.operator ?? "equals",
+                                              value: src?.options[0] ?? "",
+                                            },
+                                          }
+                                        : f
+                                    )
+                                  );
+                                }}
+                              >
+                                {earlierQuestions.map((q) => (
+                                  <option key={q.id} value={q.id}>
+                                    {q.label}
+                                  </option>
+                                ))}
+                              </Select>
+                              <Select
+                                value={field.condition.operator}
+                                onChange={(e) =>
+                                  setFormFields((prev) =>
+                                    prev.map((f, i) =>
+                                      i === idx && f.condition
+                                        ? {
+                                            ...f,
+                                            condition: {
+                                              ...f.condition,
+                                              operator:
+                                                e.target.value === "not_equals"
+                                                  ? "not_equals"
+                                                  : "equals",
+                                            },
+                                          }
+                                        : f
+                                    )
+                                  )
+                                }
+                              >
+                                <option value="equals">equals (if)</option>
+                                <option value="not_equals">not equals (else)</option>
+                              </Select>
+                              {condSource && condSource.options.length > 0 ? (
+                                <Select
+                                  value={field.condition.value}
+                                  onChange={(e) =>
+                                    setFormFields((prev) =>
+                                      prev.map((f, i) =>
+                                        i === idx && f.condition
+                                          ? {
+                                              ...f,
+                                              condition: { ...f.condition, value: e.target.value },
+                                            }
+                                          : f
+                                      )
+                                    )
+                                  }
+                                >
+                                  {condSource.options.map((o) => (
+                                    <option key={o} value={o}>
+                                      {o}
+                                    </option>
+                                  ))}
+                                </Select>
+                              ) : (
+                                <Input
+                                  placeholder="Target value..."
+                                  value={field.condition.value}
+                                  onChange={(e) =>
+                                    setFormFields((prev) =>
+                                      prev.map((f, i) =>
+                                        i === idx && f.condition
+                                          ? {
+                                              ...f,
+                                              condition: { ...f.condition, value: e.target.value },
+                                            }
+                                          : f
+                                      )
+                                    )
+                                  }
+                                />
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
 
                 return (
                   <div
@@ -1575,6 +1782,131 @@ function AnnouncementEditorDialog({
                         </button>
                       </div>
                     ) : null}
+
+                    {earlierQuestions.length > 0 && (
+                      <div className="rounded-lg border border-[var(--line-soft)] bg-[var(--surface-inset)] p-2.5 space-y-2">
+                        <label className="flex items-center gap-2 text-[11.5px] font-medium text-[var(--text-muted)] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(field.condition?.fieldId)}
+                            onChange={(e) =>
+                              setFormFields((prev) =>
+                                prev.map((f, i) =>
+                                  i === idx
+                                    ? {
+                                        ...f,
+                                        condition: e.target.checked
+                                          ? {
+                                              fieldId: earlierQuestions[0].id,
+                                              operator: "equals",
+                                              value: earlierQuestions[0].options[0] ?? "",
+                                            }
+                                          : null,
+                                      }
+                                    : f
+                                )
+                              )
+                            }
+                            className="h-3.5 w-3.5 accent-[#1a73e8]"
+                          />
+                          If / Else Condition (show only when earlier answer matches)
+                        </label>
+                        {field.condition?.fieldId && (
+                          <div className="grid gap-2 sm:grid-cols-3">
+                            <Select
+                              value={field.condition.fieldId}
+                              onChange={(e) => {
+                                const src = earlierQuestions.find((q) => q.id === e.target.value);
+                                setFormFields((prev) =>
+                                  prev.map((f, i) =>
+                                    i === idx
+                                      ? {
+                                          ...f,
+                                          condition: {
+                                            fieldId: e.target.value,
+                                            operator: f.condition?.operator ?? "equals",
+                                            value: src?.options[0] ?? "",
+                                          },
+                                        }
+                                      : f
+                                  )
+                                );
+                              }}
+                            >
+                              {earlierQuestions.map((q) => (
+                                <option key={q.id} value={q.id}>
+                                  {q.label}
+                                </option>
+                              ))}
+                            </Select>
+                            <Select
+                              value={field.condition.operator}
+                              onChange={(e) =>
+                                setFormFields((prev) =>
+                                  prev.map((f, i) =>
+                                    i === idx && f.condition
+                                      ? {
+                                          ...f,
+                                          condition: {
+                                            ...f.condition,
+                                            operator:
+                                              e.target.value === "not_equals"
+                                                ? "not_equals"
+                                                : "equals",
+                                          },
+                                        }
+                                      : f
+                                  )
+                                )
+                              }
+                            >
+                              <option value="equals">equals (if)</option>
+                              <option value="not_equals">not equals (else)</option>
+                            </Select>
+                            {condSource && condSource.options.length > 0 ? (
+                              <Select
+                                value={field.condition.value}
+                                onChange={(e) =>
+                                  setFormFields((prev) =>
+                                    prev.map((f, i) =>
+                                      i === idx && f.condition
+                                        ? {
+                                            ...f,
+                                            condition: { ...f.condition, value: e.target.value },
+                                          }
+                                        : f
+                                    )
+                                  )
+                                }
+                              >
+                                {condSource.options.map((o) => (
+                                  <option key={o} value={o}>
+                                    {o}
+                                  </option>
+                                ))}
+                              </Select>
+                            ) : (
+                              <Input
+                                placeholder="Target value..."
+                                value={field.condition.value}
+                                onChange={(e) =>
+                                  setFormFields((prev) =>
+                                    prev.map((f, i) =>
+                                      i === idx && f.condition
+                                        ? {
+                                            ...f,
+                                            condition: { ...f.condition, value: e.target.value },
+                                          }
+                                        : f
+                                    )
+                                  )
+                                }
+                              />
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}

@@ -24,6 +24,16 @@ type ResponsePayload = {
   totalResponses: number;
   targetedCount: number;
   pollTallies: Record<string, PollFieldTally>;
+  nonResponders?: Array<{
+    id: string;
+    name: string;
+    rollNo: string;
+    year: string;
+    department: string;
+    domain: string;
+    email: string;
+    role: string;
+  }>;
   responses: Array<{
     id: string;
     submittedAt: string;
@@ -64,6 +74,7 @@ export function AnnouncementResponsesModal({
   const toast = useToast();
   const [data, setData] = useState<ResponsePayload | null>(null);
   const [loading, setLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState<"RESPONDED" | "NOT_RESPONDED">("RESPONDED");
   const [search, setSearch] = useState("");
   const [exportOpen, setExportOpen] = useState(false);
   const [selectedUserCols, setSelectedUserCols] = useState<string[]>([
@@ -91,7 +102,11 @@ export function AnnouncementResponsesModal({
         if (cancelled) return;
         if (json.ok && json.data) {
           setData(json.data);
-          setSelectedFieldIds((json.data.fields as AnnouncementFormField[]).map((f) => f.id));
+          setSelectedFieldIds(
+            (json.data.fields as AnnouncementFormField[])
+              .filter((f) => f.type !== "SECTION")
+              .map((f) => f.id)
+          );
         } else {
           toast.error("Failed to load responses", json.error || "Please try again.");
         }
@@ -120,6 +135,19 @@ export function AnnouncementResponsesModal({
     );
   }, [data, search]);
 
+  const filteredNonResponders = useMemo(() => {
+    const list = data?.nonResponders ?? [];
+    const q = search.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) ||
+        u.rollNo.toLowerCase().includes(q) ||
+        u.department.toLowerCase().includes(q) ||
+        u.year.toLowerCase().includes(q)
+    );
+  }, [data, search]);
+
   const toggleCol = (list: string[], setList: (v: string[]) => void, key: string) => {
     setList(list.includes(key) ? list.filter((x) => x !== key) : [...list, key]);
   };
@@ -143,7 +171,7 @@ export function AnnouncementResponsesModal({
         row["Submitted At"] = `${formatIstDateLabel(r.updatedAt)} ${formatIstTimeLabel(r.updatedAt)}`;
       }
       for (const f of data.fields) {
-        if (selectedFieldIds.includes(f.id)) {
+        if (f.type !== "SECTION" && selectedFieldIds.includes(f.id)) {
           row[f.label] = formatAnswerForExport(r.answers[f.id]);
         }
       }
@@ -165,6 +193,34 @@ export function AnnouncementResponsesModal({
       XLSX.writeFile(wb, `${safeName}-responses.xlsx`);
     }
     toast.success("Downloaded responses", `${rows.length} rows exported as ${exportFormat.toUpperCase()}.`);
+  };
+
+  const handleDownloadPending = () => {
+    if (!data) return;
+    const list = data.nonResponders ?? [];
+    if (list.length === 0) return;
+    const rows = list.map((u) => ({
+      Name: u.name,
+      "Roll Number": u.rollNo,
+      Year: shortYear(u.year),
+      Department: u.department,
+      Domain: u.domain,
+      Email: u.email,
+    }));
+    const sheet = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, sheet, "Not Responded");
+    const safeName = (data.title || "announcement")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 40);
+    if (exportFormat === "csv") {
+      XLSX.writeFile(wb, `${safeName}-not-responded.csv`, { bookType: "csv" });
+    } else {
+      XLSX.writeFile(wb, `${safeName}-not-responded.xlsx`);
+    }
+    toast.success("Downloaded pending list", `${rows.length} student(s) exported.`);
   };
 
   return (
@@ -266,7 +322,9 @@ export function AnnouncementResponsesModal({
                   Poll / Form Questions
                 </p>
                 <div className="flex flex-wrap gap-1.5">
-                  {data.fields.map((f) => {
+                  {data.fields
+                    .filter((f) => f.type !== "SECTION")
+                    .map((f) => {
                     const active = selectedFieldIds.includes(f.id);
                     return (
                       <button
@@ -338,7 +396,42 @@ export function AnnouncementResponsesModal({
               );
             })}
 
-          {/* Individual Responses */}
+          {/* Responded vs Not Responded Tabs */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-full border border-[var(--line-soft)] bg-[var(--surface-sunken)] p-0.5 text-[12px]">
+              <button
+                type="button"
+                onClick={() => setActiveTab("RESPONDED")}
+                className={cn(
+                  "rounded-full px-3.5 py-1 font-semibold transition-colors cursor-pointer",
+                  activeTab === "RESPONDED"
+                    ? "bg-[var(--surface-raised)] text-[var(--text-strong)] shadow-xs"
+                    : "text-[var(--text-muted)]"
+                )}
+              >
+                Responded ({data.totalResponses})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("NOT_RESPONDED")}
+                className={cn(
+                  "rounded-full px-3.5 py-1 font-semibold transition-colors cursor-pointer",
+                  activeTab === "NOT_RESPONDED"
+                    ? "bg-[var(--surface-raised)] text-[var(--text-strong)] shadow-xs"
+                    : "text-[var(--text-muted)]"
+                )}
+              >
+                Not Responded ({data.nonResponders?.length ?? 0})
+              </button>
+            </div>
+
+            {activeTab === "NOT_RESPONDED" && (data.nonResponders?.length ?? 0) > 0 && (
+              <Button size="sm" variant="secondary" icon="download" onClick={handleDownloadPending}>
+                Export Not Responded
+              </Button>
+            )}
+          </div>
+
           <Input
             icon="search"
             placeholder="Search by name, roll no, year, department..."
@@ -346,7 +439,36 @@ export function AnnouncementResponsesModal({
             onChange={(e) => setSearch(e.target.value)}
           />
 
-          {filteredResponses.length === 0 ? (
+          {activeTab === "NOT_RESPONDED" ? (
+            filteredNonResponders.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[var(--line-default)] py-8 text-center text-[12.5px] text-[var(--text-muted)]">
+                <Icon name="check-circle" className="mx-auto mb-2 h-5 w-5 text-emerald-500" />
+                {(data.nonResponders?.length ?? 0) === 0
+                  ? "All targeted users have responded!"
+                  : "No matching pending users."}
+              </div>
+            ) : (
+              <div className="max-h-80 overflow-y-auto divide-y divide-[var(--line-soft)] rounded-xl border border-[var(--line-soft)]">
+                {filteredNonResponders.map((u) => (
+                  <div
+                    key={u.id}
+                    className="flex flex-wrap items-center justify-between gap-2 bg-[var(--surface-raised)] px-3.5 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-semibold text-[var(--text-strong)]">
+                        {u.name}{" "}
+                        <span className="font-normal text-[var(--text-muted)]">({u.rollNo})</span>
+                      </p>
+                      <p className="text-[11px] text-[var(--text-faint)]">
+                        {shortYear(u.year)} · {u.department} · {u.domain}
+                      </p>
+                    </div>
+                    <Badge tone="amber">Pending</Badge>
+                  </div>
+                ))}
+              </div>
+            )
+          ) : filteredResponses.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[var(--line-default)] py-8 text-center text-[12.5px] text-[var(--text-muted)]">
               <Icon name="clipboard" className="mx-auto mb-2 h-5 w-5 opacity-60" />
               No responses yet.
@@ -375,19 +497,21 @@ export function AnnouncementResponsesModal({
                     </span>
                   </div>
                   <div className="grid gap-1.5 sm:grid-cols-2">
-                    {data.fields.map((f) => (
-                      <div
-                        key={f.id}
-                        className="rounded-lg bg-[var(--surface-sunken)] px-2.5 py-1.5 text-[12px]"
-                      >
-                        <p className="text-[10.5px] font-semibold text-[var(--text-faint)]">
-                          {f.label}
-                        </p>
-                        <p className="font-medium text-[var(--text-strong)]">
-                          {formatAnswerForExport(r.answers[f.id]) || "—"}
-                        </p>
-                      </div>
-                    ))}
+                    {data.fields
+                      .filter((f) => f.type !== "SECTION")
+                      .map((f) => (
+                        <div
+                          key={f.id}
+                          className="rounded-lg bg-[var(--surface-sunken)] px-2.5 py-1.5 text-[12px]"
+                        >
+                          <p className="text-[10.5px] font-semibold text-[var(--text-faint)]">
+                            {f.label}
+                          </p>
+                          <p className="font-medium text-[var(--text-strong)]">
+                            {formatAnswerForExport(r.answers[f.id]) || "—"}
+                          </p>
+                        </div>
+                      ))}
                   </div>
                 </div>
               ))}

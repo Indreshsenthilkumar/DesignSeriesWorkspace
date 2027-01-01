@@ -112,6 +112,7 @@ export function WorklogClient({
   const [showCalendar, setShowCalendar] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(() => today.slice(0, 7));
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [showAllHistory, setShowAllHistory] = useState(false);
 
   const flaggedLogs = logs.filter((l) => l.status === "FLAGGED");
   const logByDate = useMemo(() => {
@@ -757,8 +758,9 @@ export function WorklogClient({
             />
           )
         ) : (
-          <ul className="flex flex-col gap-2">
-            {filteredLogs.map((log) => {
+          <>
+            <ul className="flex flex-col gap-2">
+              {(showAllHistory ? filteredLogs : filteredLogs.slice(0, 7)).map((log) => {
               const isOpen = expanded === log.id;
               const isFlagged = log.status === "FLAGGED";
               const editable = (log.date === today && !todayClosed) || isFlagged || extensions[log.date] === "APPROVED";
@@ -895,7 +897,20 @@ export function WorklogClient({
                 </li>
               );
             })}
-          </ul>
+            </ul>
+            {filteredLogs.length > 7 ? (
+              <div className="mt-3 flex justify-center">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setShowAllHistory((v) => !v)}
+                >
+                  {showAllHistory ? "Show recent 7" : `Show all (${filteredLogs.length})`}
+                </Button>
+              </div>
+            ) : null}
+          </>
         )}
       </Card>
 
