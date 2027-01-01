@@ -13,13 +13,10 @@ import { LinkButton } from "@/components/ui/Button";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
-import { AnalyticsChart } from "@/components/ui/AnalyticsChart";
-import { ProgressRing } from "@/components/ui/Progress";
 import { StatGrid, StatTile } from "@/components/ui/StatTile";
 import { PersonCell } from "@/components/ui/Avatar";
 import { requireUser } from "@/lib/auth";
 import {
-  ATTENDANCE_HOURS,
   CHECKOUT_CUTOFF_MINUTES,
   formatRewardPercent,
 } from "@/lib/constants";
@@ -987,7 +984,6 @@ async function StudentDashboard({
   const worklogDone = Boolean(data.worklog.todayLog);
 
   const showCheckIn = isPortalModuleEnabled(user.portalNavDisabled, "/checkin");
-  const showAttendance = isPortalModuleEnabled(user.portalNavDisabled, "/attendance");
   const showWorklog = isPortalModuleEnabled(user.portalNavDisabled, "/worklog");
   const showRewards = isPortalModuleEnabled(user.portalNavDisabled, "/rewards");
   const showTasks = showWorklog;
@@ -1452,36 +1448,6 @@ async function StudentDashboard({
       {/* ------------------------------------------------------------------ */}
       <div className="space-y-4 sm:space-y-5">
         <DashboardActivitiesCard today={today} items={dashboardActivityItems} />
-
-        {showAttendance ? (
-          <Card className="animate-rise">
-            <CardHeader
-              icon="chart"
-              title="Last 30 days"
-              subtitle={`${data.attendance.daysPresent} days present · ${data.attendance.fullDays} full days · ${data.attendance.streak}-day streak`}
-            />
-            <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-5">
-              <div className="shrink-0 flex items-center justify-center">
-                <ProgressRing
-                  value={data.attendance.rate}
-                  size={104}
-                  tone={data.attendance.rate >= 85 ? "green" : data.attendance.rate >= 70 ? "amber" : "red"}
-                  sublabel="attended"
-                />
-              </div>
-              <div className="min-w-0 w-full flex-1">
-                <AnalyticsChart
-                  data={data.attendance.byDay}
-                  tone="blue"
-                  height={150}
-                  unit=" hrs"
-                  target={ATTENDANCE_HOURS.length}
-                  denominator={ATTENDANCE_HOURS.length}
-                />
-              </div>
-            </div>
-          </Card>
-        ) : null}
       </div>
     </div>
   );

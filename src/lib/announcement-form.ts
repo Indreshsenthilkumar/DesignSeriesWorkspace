@@ -1,10 +1,17 @@
 export type AnnouncementFieldType =
+  | "SECTION"
   | "POLL"
   | "SINGLE_CHOICE"
   | "MULTI_CHOICE"
   | "TEXT"
   | "TEXTAREA"
   | "NUMBER";
+
+export type AnnouncementFieldCondition = {
+  fieldId: string;
+  operator: "equals" | "not_equals";
+  value: string;
+};
 
 export type AnnouncementFormField = {
   id: string;
@@ -13,9 +20,12 @@ export type AnnouncementFormField = {
   required: boolean;
   options: string[];
   placeholder: string;
+  description?: string;
+  condition?: AnnouncementFieldCondition | null;
 };
 
 const VALID_TYPES = new Set<AnnouncementFieldType>([
+  "SECTION",
   "POLL",
   "SINGLE_CHOICE",
   "MULTI_CHOICE",
@@ -41,6 +51,7 @@ export function parseAnnouncementFormSchema(raw: string | null | undefined): Ann
       if (seen.has(id)) id = `${id}_${i + 1}`;
       seen.add(id);
 
+      const isSection = type === "SECTION";
       const isChoice = type === "POLL" || type === "SINGLE_CHOICE" || type === "MULTI_CHOICE";
       const rawOptions = Array.isArray(item.options)
         ? item.options
@@ -50,13 +61,36 @@ export function parseAnnouncementFormSchema(raw: string | null | undefined): Ann
       const options = Array.from(new Set(rawOptions)) as string[];
       if (isChoice && options.length < 2) continue;
 
+      let condition: AnnouncementFieldCondition | null = null;
+      if (
+        item.condition &&
+        typeof item.condition === "object" &&
+        typeof item.condition.fieldId === "string" &&
+        item.condition.fieldId.trim()
+      ) {
+        condition = {
+          fieldId: item.condition.fieldId.trim().slice(0, 40),
+          operator: item.condition.operator === "not_equals" ? "not_equals" : "equals",
+          value: typeof item.condition.value === "string" ? item.condition.value.trim().slice(0, 200) : "",
+        };
+      }
+
       fields.push({
         id,
         label,
         type,
-        required: Boolean(item.required),
+        required: isSection ? false : Boolean(item.required),
         options: isChoice ? options : [],
-        placeholder: typeof item.placeholder === "string" ? item.placeholder.trim().slice(0, 120) : "",
+        placeholder: isSection
+          ? ""
+          : typeof item.placeholder === "string"
+            ? item.placeholder.trim().slice(0, 120)
+            : "",
+        description:
+          typeof item.description === "string" && item.description.trim()
+            ? item.description.trim().slice(0, 300)
+            : undefined,
+        condition,
       });
     }
     return fields;
@@ -77,19 +111,68 @@ export function parseFormAnswersJson(raw: string | null | undefined): Record<str
   }
 }
 
+export function evaluateAnnouncementCondition(
+  condition: AnnouncementFieldCondition | null | undefined,
+  answers: Record<string, unknown>
+): boolean {
+  if (!condition || !condition.fieldId) return true;
+  const raw = answers?.[condition.fieldId];
+  const target = condition.value.trim();
+
+  let matches = false;
+  if (Array.isArray(raw)) {
+    matches = raw.some((v) => String(v).trim() === target);
+  } else if (raw !== undefined && raw !== null) {
+    matches = String(raw).trim() === target;
+  }
+
+  return condition.operator === "not_equals" ? !matches : matches;
+}
+
+/**
+ * Computes whether a field or section is currently visible given answers.
+ * Questions inside a conditional SECTION inherit that section's visibility.
+ */
+export function isAnnouncementFieldVisible(
+  fieldId: string,
+  fields: AnnouncementFormField[],
+  answers: Record<string, unknown>
+): boolean {
+  let activeSectionCondition: AnnouncementFieldCondition | null | undefined = null;
+  for (const item of fields) {
+    if (item.type === "SECTION") {
+      activeSectionCondition = item.condition ?? null;
+      if (item.id === fieldId) {
+        return evaluateAnnouncementCondition(item.condition, answers);
+      }
+      continue;
+    }
+    if (item.id === fieldId) {
+      if (activeSectionCondition && !evaluateAnnouncementCondition(activeSectionCondition, answers)) {
+        return false;
+      }
+      return evaluateAnnouncementCondition(item.condition, answers);
+    }
+  }
+  return true;
+}
+
 export function validateAnnouncementFormAnswers(
   fields: AnnouncementFormField[],
   rawAnswers: Record<string, unknown>
 ):
   | { ok: true; answers: Record<string, string | string[] | number> }
   | { ok: false; error: string } {
-  if (fields.length === 0) {
+  const questionFields = fields.filter((f) => f.type !== "SECTION");
+  if (questionFields.length === 0) {
     return { ok: false, error: "This announcement has no form or poll attached." };
   }
 
   const clean: Record<string, string | string[] | number> = {};
 
   for (const field of fields) {
+    if (field.type === "SECTION") continue;
+    if (!isAnnouncementFieldVisible(field.id, fields, rawAnswers)) continue;
     const val = rawAnswers?.[field.id];
 
     if (field.type === "POLL" || field.type === "SINGLE_CHOICE") {

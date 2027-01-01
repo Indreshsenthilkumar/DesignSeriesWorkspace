@@ -45,6 +45,8 @@ type ActivitySummaryRow = {
   endOtpGraceMinutes: number;
   requireBothOtps: boolean;
   allowLateStart: boolean;
+  rewardDeductionEnabled?: boolean;
+  rewardDeductionPoints?: number;
   assignedCount: number;
   completedCount: number;
   inProgressCount: number;
@@ -254,6 +256,8 @@ export function AdminActivitiesConsole() {
   const [startOtpGraceMinutes, setStartOtpGraceMinutes] = useState(15);
   const [endOtpGraceMinutes, setEndOtpGraceMinutes] = useState(15);
   const [allowLateStart, setAllowLateStart] = useState(true);
+  const [rewardDeductionEnabled, setRewardDeductionEnabled] = useState(false);
+  const [rewardDeductionPoints, setRewardDeductionPoints] = useState(1);
   const [submitting, setSubmitting] = useState(false);
 
   // Live 1s countdown tick while viewing Detail OTPs or QR Modal
@@ -433,6 +437,8 @@ export function AdminActivitiesConsole() {
     setStartOtpGraceMinutes(15);
     setEndOtpGraceMinutes(15);
     setAllowLateStart(true);
+    setRewardDeductionEnabled(false);
+    setRewardDeductionPoints(1);
   };
 
   const openManageParticipants = useCallback(
@@ -563,6 +569,12 @@ export function AdminActivitiesConsole() {
     setStartOtpGraceMinutes(act.startOtpGraceMinutes);
     setEndOtpGraceMinutes(act.endOtpGraceMinutes);
     setAllowLateStart(act.allowLateStart);
+    setRewardDeductionEnabled(Boolean(act.rewardDeductionEnabled));
+    setRewardDeductionPoints(
+      typeof act.rewardDeductionPoints === "number" && act.rewardDeductionPoints > 0
+        ? act.rewardDeductionPoints
+        : 1
+    );
     setView("create");
   };
 
@@ -588,6 +600,8 @@ export function AdminActivitiesConsole() {
             startOtpGraceMinutes,
             endOtpGraceMinutes,
             allowLateStart,
+            rewardDeductionEnabled,
+            rewardDeductionPoints: rewardDeductionEnabled ? rewardDeductionPoints : 0,
           }),
         });
         const json = await res.json();
@@ -624,8 +638,8 @@ export function AdminActivitiesConsole() {
             endOtpGraceMinutes,
             requireBothOtps: true,
             allowLateStart,
-            rewardDeductionEnabled: false,
-            rewardDeductionPoints: 0,
+            rewardDeductionEnabled,
+            rewardDeductionPoints: rewardDeductionEnabled ? rewardDeductionPoints : 0,
           }),
         });
         const json = await res.json();
@@ -1374,8 +1388,8 @@ export function AdminActivitiesConsole() {
               />
             </Field>
 
-            <div className="md:col-span-2 rounded-xl border border-[#dadce0] bg-[#f8f9fa] p-3 text-sm">
-              <label className="flex items-center gap-2">
+            <div className="md:col-span-2 space-y-3 rounded-xl border border-[#dadce0] bg-[#f8f9fa] p-3 text-sm">
+              <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={allowLateStart}
@@ -1383,6 +1397,31 @@ export function AdminActivitiesConsole() {
                 />
                 Allow late start after grace window
               </label>
+
+              <div className="border-t border-[#dadce0] pt-3 flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-2 font-medium text-[#202124] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rewardDeductionEnabled}
+                    onChange={(e) => setRewardDeductionEnabled(e.target.checked)}
+                  />
+                  Missed Assigned Activity (deduct reward points if missed to start/end)
+                </label>
+                {rewardDeductionEnabled && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium text-[#5f6368]">Points (%):</span>
+                    <Input
+                      type="number"
+                      min={0.25}
+                      max={100}
+                      step={0.25}
+                      value={rewardDeductionPoints}
+                      onChange={(e) => setRewardDeductionPoints(Number(e.target.value) || 0)}
+                      className="w-24"
+                    />
+                  </div>
+                )}
+              </div>
             </div>
 
             {editingId ? (

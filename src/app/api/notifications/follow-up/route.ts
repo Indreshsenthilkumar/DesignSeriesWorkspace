@@ -1,4 +1,3 @@
-import { after } from "next/server";
 import { revalidateTag } from "next/cache";
 import { z } from "zod";
 
@@ -70,7 +69,7 @@ export const POST = handler(async (request: Request) => {
   const targets = parseAudienceTargets(notification);
   const preview = stripAnnouncementFormatting(data.body).replace(/\s+/g, " ").trim().slice(0, 140);
 
-  after(async () => {
+  const sendFollowUpPushes = async () => {
     const candidates = await prisma.user.findMany({
       where: {
         systemStatus: "ACTIVE",
@@ -86,10 +85,10 @@ export const POST = handler(async (request: Request) => {
     });
 
     const eligible = candidates.filter((u) => doesUserMatchTargets(u, targets));
-    const BATCH = 10;
+    const BATCH = 15;
     for (let i = 0; i < eligible.length; i += BATCH) {
       const slice = eligible.slice(i, i + BATCH);
-      await Promise.all(
+      await Promise.allSettled(
         slice.map((u) =>
           sendUserPush({
             userId: u.id,
@@ -101,7 +100,12 @@ export const POST = handler(async (request: Request) => {
         )
       );
     }
-  });
+  };
+
+  await Promise.race([
+    sendFollowUpPushes().catch(() => {}),
+    new Promise<void>((resolve) => setTimeout(resolve, 6000)),
+  ]);
 
   return ok(
     {

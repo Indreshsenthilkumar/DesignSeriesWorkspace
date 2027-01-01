@@ -46,13 +46,22 @@ const basePayloadSchema = z.object({
       z.object({
         id: z.string().trim().min(1).max(40),
         label: z.string().trim().min(1).max(200),
-        type: z.enum(["POLL", "SINGLE_CHOICE", "MULTI_CHOICE", "TEXT", "TEXTAREA", "NUMBER"]),
+        type: z.enum(["SECTION", "POLL", "SINGLE_CHOICE", "MULTI_CHOICE", "TEXT", "TEXTAREA", "NUMBER"]),
         required: z.boolean().default(false),
         options: z.array(z.string().trim()).default([]),
         placeholder: z.string().trim().max(120).default(""),
+        description: z.string().trim().max(300).optional(),
+        condition: z
+          .object({
+            fieldId: z.string().trim().min(1).max(40),
+            operator: z.enum(["equals", "not_equals"]),
+            value: z.string().trim().max(200),
+          })
+          .nullable()
+          .optional(),
       })
     )
-    .max(20)
+    .max(40)
     .optional(),
 });
 
@@ -233,13 +242,17 @@ export const POST = handler(async (request: Request) => {
     targets,
   });
 
-  after(async () => {
-    await sendAnnouncementPush({
+  await Promise.race([
+    sendAnnouncementPush({
       announcementId: notification.id,
       title: notification.title,
       targets,
       preseededSubscriptions,
-    }).catch(() => {});
+    }).catch(() => {}),
+    new Promise<void>((resolve) => setTimeout(resolve, 6000)),
+  ]);
+
+  after(async () => {
     await recoverPendingAnnouncementPushes({ limitAnnouncements: 5 }).catch(() => {});
   });
 
